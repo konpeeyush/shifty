@@ -3,17 +3,27 @@ import type { Project, Selection } from '../shared/types'
 import { TerminalView } from './TerminalView'
 import { Icon, type IconName } from './icons'
 import { markFrame } from './agentActivity'
+import mark from './assets/mark.svg?raw'
+import antigravityColor from './assets/antigravity-color.svg'
 
 /** Agent CLIs we know how to show; detection decides which appear in the rail. */
-const AGENTS: Record<string, { label: string; icon: IconName; color?: string }> = {
+/** `img`: full-colour brand mark used instead of the mono icon. */
+const AGENTS: Record<string, { label: string; icon: IconName; color?: string; img?: string }> = {
   claude: { label: 'Claude Code', icon: 'claude', color: '#D97757' },
   codex: { label: 'Codex', icon: 'chatgpt' },
+  agy: { label: 'Antigravity', icon: 'antigravity', img: antigravityColor },
   gemini: { label: 'Gemini CLI', icon: 'gemini', color: '#8AB4F8' },
   aider: { label: 'Aider', icon: 'commandLine' },
   opencode: { label: 'opencode', icon: 'commandLine' },
   shell: { label: 'Terminal', icon: 'terminal' }
 }
 const agentInfo = (id: string) => AGENTS[id] ?? { label: id, icon: 'commandLine' as IconName }
+
+function AgentIcon({ id, size }: { id: string; size: number }) {
+  const a = agentInfo(id)
+  if (a.img) return <img src={a.img} width={size} height={size} alt="" draggable={false} style={{ display: 'block' }} />
+  return <Icon name={a.icon} size={size} />
+}
 
 interface Session {
   /** Also the agent key: one session per agent */
@@ -89,8 +99,8 @@ export function Sidebar({ project, width, collapsed, onCollapsed }: Props) {
       }
       onCollapsed(false)
     }
-    window.addEventListener('driftcanvas:ask', onAsk)
-    return () => window.removeEventListener('driftcanvas:ask', onAsk)
+    window.addEventListener('shifty:ask', onAsk)
+    return () => window.removeEventListener('shifty:ask', onAsk)
   }, [onCollapsed])
 
   // A new project means new shells in the new folder.
@@ -119,7 +129,7 @@ export function Sidebar({ project, width, collapsed, onCollapsed }: Props) {
       {/* Always mounted so terminals keep running while collapsed; width animates. */}
       <div className={`agent-panel-wrap${collapsed ? ' collapsed' : ''}`} style={{ width: collapsed ? 0 : width }} aria-hidden={collapsed}>
         <aside className="agent-panel sidebar" style={{ width }}>
-          <div className="agent-head">
+          <div className="agent-head" hidden={!sessions.length}>
             <div className="agent-tabs">
               {sessions.map((s) => {
                 const a = agentInfo(s.id)
@@ -131,7 +141,7 @@ export function Sidebar({ project, width, collapsed, onCollapsed }: Props) {
                     title={a.label}
                   >
                     <span style={{ color: a.color }} className="agent-tab-icon">
-                      <Icon name={a.icon} size={14} />
+                      <AgentIcon id={s.id} size={14} />
                     </span>
                     <span className="agent-tab-label">{a.label}</span>
                     <button
@@ -161,21 +171,33 @@ export function Sidebar({ project, width, collapsed, onCollapsed }: Props) {
             ))}
             {!sessions.length && (
               <div className="agent-empty">
-                <p>Start an agent in this project</p>
+                <span className="agent-empty-mark" aria-hidden dangerouslySetInnerHTML={{ __html: mark }} />
+                <h3>Who’s designing today?</h3>
+                <p className="dim">
+                  Pick an agent. It runs here in {project ? <b>{project.name}</b> : 'this project'} and its edits
+                  show up live on the canvas.
+                </p>
                 <div className="agent-cards">
-                  {rail.map((id) => {
+                  {(agents ?? []).map((id) => {
                     const a = agentInfo(id)
                     return (
                       <button key={id} className="agent-card" onClick={() => open(id)}>
                         <span className="agent-card-icon" style={{ color: a.color }}>
-                          <Icon name={a.icon} size={22} />
+                          <AgentIcon id={id} size={40} />
                         </span>
-                        <span>{a.label}</span>
+                        <span className="agent-card-label">{a.label}</span>
                       </button>
                     )
                   })}
                 </div>
-                {agents?.length === 0 && <p className="dim">No agent CLI found on your PATH (claude, codex, gemini…).</p>}
+                {agents?.length === 0 && (
+                  <p className="agent-empty-hint dim">No agent CLI found on your PATH. Install Claude Code, Codex or Antigravity, then reopen the project.</p>
+                )}
+                <button className="agent-terminal-link" onClick={() => open('shell')}>
+                  <Icon name="terminal" size={14} />
+                  Open a plain terminal
+                </button>
+                <p className="agent-empty-foot dim">Uses your own CLI login. Nothing is sent through Shifty.</p>
               </div>
             )}
           </div>
@@ -193,7 +215,7 @@ export function Sidebar({ project, width, collapsed, onCollapsed }: Props) {
               onClick={() => open(id)}
               style={{ color: a.color }}
             >
-              <Icon name={a.icon} size={20} />
+              <AgentIcon id={id} size={20} />
               {running && <span className="rail-dot" />}
             </button>
           )

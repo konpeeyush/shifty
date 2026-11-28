@@ -70,6 +70,19 @@ import {
 } from '@hugeicons/core-free-icons'
 
 /** App UI icons — Hugeicons (free set), one place to swap them. */
+/** Antigravity mark (filled), from LobeHub icons (MIT), in Hugeicons' data format. */
+export const AntigravityIcon = [
+  [
+    'path',
+    {
+      d: 'M21.751 22.607c1.34 1.005 3.35.335 1.508-1.508C17.73 15.74 18.904 1 12.037 1 5.17 1 6.342 15.74.815 21.1c-2.01 2.009.167 2.511 1.507 1.506 5.192-3.517 4.857-9.714 9.715-9.714 4.857 0 4.522 6.197 9.714 9.715z',
+      fill: 'currentColor',
+      stroke: 'none',
+      key: '0'
+    }
+  ]
+] as const
+
 export const icons = {
   move: Cursor02Icon,
   hand: HandGrabIcon,
@@ -135,6 +148,7 @@ export const icons = {
   claude: ClaudeIcon,
   chatgpt: ChatGptIcon,
   gemini: GoogleGeminiIcon,
+  antigravity: AntigravityIcon as unknown as typeof GoogleGeminiIcon,
   commandLine: CommandLineIcon,
   terminal: ComputerTerminal01Icon,
   close: Cancel01Icon,

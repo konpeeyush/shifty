@@ -3,6 +3,7 @@ import { ChatGptIcon, CommandLineIcon, GoogleGeminiIcon } from '@hugeicons/core-
 import { adaptTint, frameLogoSolve, paintFrameTinted, parseTint, seatMap, SOLVE_OPTS, type LogoBinding } from './logo/engine'
 import { CLAUDE_POINTS } from './logo/claudePoints'
 import { bakeIcon } from './logo/bake'
+import { AntigravityIcon } from './icons'
 
 type IconData = Parameters<typeof bakeIcon>[0]
 
@@ -15,6 +16,7 @@ export const AGENT_LOOK: Record<string, { color: string; label: string; icon?: I
   claude: { color: '#D97757', label: 'Claude' },
   codex: { color: '#2FD3A3', label: 'Codex', icon: ChatGptIcon as unknown as IconData },
   gemini: { color: '#8AB4F8', label: 'Gemini', icon: GoogleGeminiIcon as unknown as IconData },
+  agy: { color: '#7FA6FF', label: 'Antigravity', icon: AntigravityIcon as unknown as IconData },
   agent: { color: '#C9C9D1', label: 'Agent', icon: CommandLineIcon as unknown as IconData }
 }
 

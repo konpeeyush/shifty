@@ -18,7 +18,9 @@ protocol.registerSchemesAsPrivileged([
   { scheme: 'canvas', privileges: { standard: true, secure: true, supportFetchAPI: true } }
 ])
 
-const AGENT_CANDIDATES = ['claude', 'codex', 'gemini', 'aider', 'opencode']
+const AGENT_CANDIDATES = ['claude', 'codex', 'agy', 'gemini', 'aider', 'opencode']
+/** Agents whose CLI takes the first prompt through a flag rather than as a bare argument. */
+const PROMPT_FLAG: Record<string, string> = { agy: '-i' }
 const DEFAULT_SIZE = { width: 1440, height: 900 }
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -628,7 +630,7 @@ function startPty(id: string, cols: number, rows: number, agent?: string, prompt
   // Run the agent as the shell's command (no echoed keystrokes); drop into a normal
   // login shell when it exits so the tab stays usable.
   // An initial prompt is passed as the agent's first argument (claude "…", codex "…").
-  const cmd = prompt ? `${agent} ${shQuote(prompt)}` : agent
+  const cmd = prompt ? [agent, PROMPT_FLAG[agent ?? ''], shQuote(prompt)].filter(Boolean).join(' ') : agent
   const args = process.platform === 'win32' ? [] : launch ? ['-ilc', `${cmd}; exec ${sh} -l`] : ['-l']
   const t = pty.spawn(sh, args, {
     name: 'xterm-256color',
