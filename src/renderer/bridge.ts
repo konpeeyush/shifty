@@ -68,6 +68,16 @@ export function onTextEdit(cb: (e: TextEvent) => void) {
   }
 }
 
+/** Light/dark preview: sets data-theme on every frame (and on frames that load later). */
+let frameTheme: 'light' | 'dark' = 'light'
+export function setFrameTheme(mode: 'light' | 'dark') {
+  frameTheme = mode
+  for (const file of frames.keys()) ask(file, { dc: 'theme', value: mode })
+}
+readyListeners.add((file) => {
+  if (frameTheme === 'dark') ask(file, { dc: 'theme', value: 'dark' })
+})
+
 export function focusFrame(file: string) {
   frames.get(file)?.focus()
 }

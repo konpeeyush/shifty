@@ -1,6 +1,7 @@
 import { promises as fs } from 'node:fs'
 import { join } from 'node:path'
 import type { ProjectStatus } from '../shared/types'
+import { DESIGN_MD_TEMPLATE } from './design'
 
 /**
  * Step 3 — project generator. Deterministic, idempotent, never overwrites user content:
@@ -55,6 +56,12 @@ export function upsertBlock(existing: string | null, body: string): string {
 export async function scaffoldProject(root: string): Promise<string[]> {
   const written: string[] = []
   await fs.mkdir(join(root, 'design'), { recursive: true })
+
+  const brief = join(root, 'DESIGN.md')
+  if (!(await exists(brief))) {
+    await fs.writeFile(brief, DESIGN_MD_TEMPLATE)
+    written.push('DESIGN.md')
+  }
 
   const tokens = join(root, 'tokens.css')
   if (!(await exists(tokens))) {
@@ -119,6 +126,13 @@ The user sees this folder live on a design canvas next to your terminal. Every
 - "this", "selected", "here" = what the user selected on the canvas. Read
   \`.canvas/selection.json\` (file, CSS selector from \`<body>\`, layer path, HTML snippet)
   and edit that element in that file. No file means nothing is selected.
+
+### Design context (read before designing a new screen)
+- \`DESIGN.md\` — the brief, tone, principles and agreed decisions. Follow it; when the user
+  agrees on a new direction, record it there.
+- \`references/\` — inspiration images (look at the relevant ones) and
+  \`references/references.json\` (links with notes).
+- \`tokens.css\` — light values in \`:root\`, dark values in \`[data-theme="dark"]\`.
 
 ### Design research
 - Before designing a new screen or visual direction, research references first: use the

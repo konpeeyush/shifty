@@ -147,3 +147,27 @@ export interface RecentProject {
   /** Up to 8 frames of its first page, with saved canvas positions when present */
   frames: { file: string; name: string; width: number; height: number; x?: number; y?: number; version: string }[]
 }
+
+export type TokenGroup = 'color' | 'radius' | 'space' | 'font' | 'fontSize' | 'shadow' | 'other'
+
+/** A CSS variable from tokens.css: light value from :root, dark from [data-theme="dark"]. */
+export interface DesignToken {
+  name: string
+  value: string
+  dark?: string
+  /** only defined in the dark block */
+  darkOnly?: boolean
+  group: TokenGroup
+}
+
+/** An inspiration reference in references/ (image) or references.json (link). */
+export interface Reference {
+  id: string
+  type: 'image' | 'link'
+  /** project-relative path for images, e.g. references/hero.png */
+  file?: string
+  url?: string
+  title: string
+  note: string
+  addedAt: number
+}

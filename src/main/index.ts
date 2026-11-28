@@ -8,6 +8,7 @@ import { watch, type FSWatcher } from 'chokidar'
 import type { Artboard, EditOp, FramePreset, Page, Project, RecentProject, Selection, Token } from '../shared/types'
 import { FRAME_PRESETS } from '../shared/types'
 import { applyEdits, readSource, redo, resetHistory, undo } from './edits'
+import * as design from './design'
 import { INSPECTOR_JS } from './inspector'
 import { projectStatus, scaffoldProject } from './scaffold'
 
@@ -211,7 +212,7 @@ async function watchProject(root: string) {
   watcher.on('all', (_event, p) => {
     if (project?.root !== root) return
     const rel = relative(root, p).split(sep).join('/')
-    if (rel === 'tokens.css' || rel === 'design' || rel.startsWith('design/')) {
+    if (rel === 'tokens.css' || rel === 'DESIGN.md' || rel === 'design' || rel.startsWith('design/') || rel.startsWith('references')) {
       clearTimeout(timer)
       timer = setTimeout(() => win?.webContents.send('project:changed'), 40)
     }
@@ -453,7 +454,7 @@ async function importAssets(paths: string[]): Promise<{ path: string; width: num
 }
 
 /** Saves an image on the clipboard (e.g. a screenshot) as assets/pasted-N.png. */
-async function clipboardImageToAsset() {
+async function clipboardImageToAsset(folder = 'assets') {
   if (!project) return null
   // Electron's clipboard is the async web-style API: find an image item and read its blob.
   for (const item of await clipboard.read()) {
@@ -464,12 +465,12 @@ async function clipboardImageToAsset() {
     const bytes = Buffer.from(await blob.arrayBuffer())
     const img = nativeImage.createFromBuffer(bytes)
     if (img.isEmpty()) continue
-    const dir = join(project.root, 'assets')
+    const dir = join(project.root, folder)
     await fs.mkdir(dir, { recursive: true })
     const name = await uniqueAssetName(dir, 'pasted.png')
     await fs.writeFile(join(dir, name), img.toPNG())
     const { width, height } = img.getSize()
-    return { path: `assets/${name}`, width, height }
+    return { path: `${folder}/${name}`, width, height }
   }
   return null
 }
@@ -691,6 +692,52 @@ function registerIpc() {
   ipcMain.handle('artboard:create', (_e, page: string, preset: FramePreset) => createArtboard(page ?? '', preset))
   ipcMain.handle('selection:set', (_e, sel: Selection | null) => writeSelection(sel))
   ipcMain.handle('tokens:list', () => listTokens())
+  // ---------- design context (Design tab) ----------
+  const inProject = <T,>(fn: (root: string) => Promise<T>) => async () => {
+    if (!project) return { error: 'No project open' }
+    try {
+      return { ok: await fn(project.root) }
+    } catch (e) {
+      return { error: errorText(e) }
+    }
+  }
+  ipcMain.handle('design:tokens', () => (project ? design.readTokens(project.root) : { tokens: [], hasDark: false, exists: false }))
+  ipcMain.handle('design:setToken', (_e, name: string, value: string, mode: 'light' | 'dark') =>
+    inProject((root) => design.editTokens(root, (css) => design.setTokenCss(css, String(name), String(value), mode)))()
+  )
+  ipcMain.handle('design:deleteToken', (_e, name: string) =>
+    inProject((root) => design.editTokens(root, (css) => design.deleteTokenCss(css, String(name))))()
+  )
+  ipcMain.handle('design:renameToken', (_e, from: string, to: string) =>
+    inProject((root) => design.renameToken(root, String(from), String(to)))()
+  )
+  ipcMain.handle('design:readMd', () => (project ? design.readDesignMd(project.root) : null))
+  ipcMain.handle('design:writeMd', (_e, text: string) => inProject((root) => design.writeDesignMd(root, String(text)))())
+  ipcMain.handle('design:createMd', () =>
+    inProject(async (root) => {
+      if ((await design.readDesignMd(root)) === null) await design.writeDesignMd(root, design.DESIGN_MD_TEMPLATE)
+      return design.readDesignMd(root)
+    })()
+  )
+  ipcMain.handle('refs:list', () => (project ? design.listReferences(project.root) : []))
+  ipcMain.handle('refs:addImages', (_e, paths: string[]) => inProject((root) => design.addReferenceImages(root, paths.map(String)))())
+  ipcMain.handle('refs:pickImages', async () => {
+    const r = await dialog.showOpenDialog(win!, {
+      title: 'Add references',
+      properties: ['openFile', 'multiSelections'],
+      filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'avif'] }]
+    })
+    return r.canceled ? { ok: [] } : inProject((root) => design.addReferenceImages(root, r.filePaths))()
+  })
+  ipcMain.handle('refs:addLink', (_e, url: string, title: string) => inProject((root) => design.addReferenceLink(root, String(url), String(title ?? '')))())
+  ipcMain.handle('refs:update', (_e, id: string, p: { title?: string; note?: string }) =>
+    inProject((root) => design.updateReference(root, String(id), { title: p?.title, note: p?.note }))()
+  )
+  ipcMain.handle('refs:remove', (_e, id: string) => inProject((root) => design.removeReference(root, String(id), (p) => shell.trashItem(p)))())
+  ipcMain.handle('refs:clipboardImage', async () => {
+    const a = await clipboardImageToAsset('references')
+    return a ? inProject((root) => design.listReferences(root))() : { ok: null }
+  })
   ipcMain.handle('edit:apply', async (_e, file: string, ops: EditOp[]) => {
     if (!project) return { error: 'No project open' }
     try {
@@ -730,7 +777,7 @@ function registerIpc() {
     })
     return r.canceled ? [] : importAssets(r.filePaths)
   })
-  ipcMain.handle('assets:clipboardImage', () => clipboardImageToAsset())
+  ipcMain.handle('assets:clipboardImage', () => clipboardImageToAsset('assets'))
   ipcMain.on('pty:kill', (_e, id: string) => killPty(String(id)))
   ipcMain.on('pty:input', (_e, id: string, data: string) => terms.get(id)?.write(data))
   ipcMain.on('pty:resize', (_e, id: string, cols: number, rows: number) => {

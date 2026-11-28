@@ -1,5 +1,7 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
-import type { Artboard, EditOp, FramePreset, Page, Project, ProjectStatus, RecentProject, Selection, Token } from '../shared/types'
+import type { Artboard, DesignToken, EditOp, FramePreset, Page, Project, ProjectStatus, RecentProject, Reference, Selection, Token } from '../shared/types'
+
+type Result<T> = { ok?: T; error?: string }
 
 type Asset = { path: string; width: number; height: number }
 
@@ -35,6 +37,22 @@ const api = {
     ipcRenderer.invoke('artboard:create', page, preset),
   setSelection: (sel: Selection | null): Promise<void> => ipcRenderer.invoke('selection:set', sel),
   listTokens: (): Promise<Token[]> => ipcRenderer.invoke('tokens:list'),
+  designTokens: (): Promise<{ tokens: DesignToken[]; hasDark: boolean; exists: boolean }> => ipcRenderer.invoke('design:tokens'),
+  setToken: (name: string, value: string, mode: 'light' | 'dark'): Promise<Result<void>> =>
+    ipcRenderer.invoke('design:setToken', name, value, mode),
+  deleteToken: (name: string): Promise<Result<void>> => ipcRenderer.invoke('design:deleteToken', name),
+  renameToken: (from: string, to: string): Promise<Result<{ files: number }>> => ipcRenderer.invoke('design:renameToken', from, to),
+  readDesignMd: (): Promise<string | null> => ipcRenderer.invoke('design:readMd'),
+  writeDesignMd: (text: string): Promise<Result<void>> => ipcRenderer.invoke('design:writeMd', text),
+  createDesignMd: (): Promise<Result<string | null>> => ipcRenderer.invoke('design:createMd'),
+  listRefs: (): Promise<Reference[]> => ipcRenderer.invoke('refs:list'),
+  addRefImages: (paths: string[]): Promise<Result<Reference[]>> => ipcRenderer.invoke('refs:addImages', paths),
+  pickRefImages: (): Promise<Result<Reference[]>> => ipcRenderer.invoke('refs:pickImages'),
+  addRefLink: (url: string, title: string): Promise<Result<Reference>> => ipcRenderer.invoke('refs:addLink', url, title),
+  updateRef: (id: string, patch: { title?: string; note?: string }): Promise<Result<void>> =>
+    ipcRenderer.invoke('refs:update', id, patch),
+  removeRef: (id: string): Promise<Result<void>> => ipcRenderer.invoke('refs:remove', id),
+  pasteRefImage: (): Promise<Result<Reference[] | null>> => ipcRenderer.invoke('refs:clipboardImage'),
   applyEdits: (file: string, ops: EditOp[]): Promise<{ error?: string; index?: number; selector?: string }> =>
     ipcRenderer.invoke('edit:apply', file, ops),
   readSource: (file: string, selector: string): Promise<{ html?: string; error?: string }> =>

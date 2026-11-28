@@ -20,6 +20,10 @@ interface Props {
   onRenamePage: (id: string, name: string) => void
   /** Drag & drop in the tree: move `selector` to child `index` of `parent` */
   onMoveNode: (file: string, selector: string, parent: string, index: number) => void
+  projectName: string
+  /** Content of the Theme tab (the token list) */
+  theme: React.ReactNode
+  onCollapse: () => void
 }
 
 type Zone = 'before' | 'after' | 'inside'
@@ -43,7 +47,19 @@ const contains = (ancestor: string, selector: string) => selector.startsWith(anc
 
 export function LayersPanel(props: Props) {
   const { pages, page, onPage, onCreatePage, artboards, selection, onSelect, onHover, onContextMenu, onPageMenu } = props
-  const { renamingPage, onRenamingPage, onRenamePage, onMoveNode } = props
+  const { renamingPage, onRenamingPage, onRenamePage, onMoveNode, projectName, theme, onCollapse } = props
+  const [tab, setTab] = useState<'design' | 'theme'>(() => (localStorage.getItem('leftTab') as 'design' | 'theme') || 'design')
+  const [pagesOpen, setPagesOpen] = useState(() => localStorage.getItem('pagesOpen') !== '0')
+  const pickTab = (t: 'design' | 'theme') => {
+    setTab(t)
+    localStorage.setItem('leftTab', t)
+  }
+  const togglePages = () => {
+    setPagesOpen((o) => {
+      localStorage.setItem('pagesOpen', o ? '0' : '1')
+      return !o
+    })
+  }
   const dragged = useRef<{ file: string; selector: string } | null>(null)
   const [hint, setHint] = useState<{ key: string; zone: Zone } | null>(null)
 
@@ -164,14 +180,39 @@ export function LayersPanel(props: Props) {
 
   return (
     <aside className="layers">
+      <div className="left-head">
+        <span className="left-title" title={projectName}>
+          {projectName}
+        </span>
+        <button className="icon-btn" title="Hide sidebar" onClick={onCollapse}>
+          <Icon name="sidebarLeft" size={16} />
+        </button>
+      </div>
+      <div className="left-tabs seg">
+        <button className={tab === 'design' ? 'on' : ''} onClick={() => pickTab('design')}>
+          Design
+        </button>
+        <button className={tab === 'theme' ? 'on' : ''} onClick={() => pickTab('theme')}>
+          Theme
+        </button>
+      </div>
+      {tab === 'theme' ? (
+        theme
+      ) : (
+      <>
       <div className="panel-section">
         <div className="panel-head">
-          <span>Pages</span>
-          <button className="btn icon small" title="Add page" onClick={() => setAdding(true)}>
+          <button className="section-toggle" onClick={togglePages} aria-expanded={pagesOpen}>
+            <span className={`chevron${pagesOpen ? ' open' : ''}`}>
+              <Icon name="chevron" size={10} strokeWidth={2} />
+            </span>
+            Pages
+          </button>
+          <button className="btn icon small" title="Add page" onClick={() => (setPagesOpen(true), setAdding(true))}>
             <Icon name="add" size={14} />
           </button>
         </div>
-        {pages.map((p) =>
+        {pagesOpen && pages.map((p) =>
           renamingPage === p.id ? (
             <input
               key={p.id || '(root)'}
@@ -268,6 +309,8 @@ export function LayersPanel(props: Props) {
           {!artboards.length && <div className="layer-empty">No frames on this page</div>}
         </div>
       </div>
+      </>
+      )}
     </aside>
   )
 }

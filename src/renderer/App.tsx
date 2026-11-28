@@ -18,6 +18,9 @@ import { Inspector } from './Inspector'
 import { useEditing } from './useEditing'
 import { ContextMenu, type MenuItem } from './ContextMenu'
 import { Home } from './Home'
+import { DesignView, type DesignSection } from './DesignView'
+import { ThemeList, type ThemeMode } from './Theme'
+import { setFrameTheme } from './bridge'
 import { Icon } from './icons'
 import { ConfirmDialog } from './controls'
 import { placeAt, isContainer } from './placement'
@@ -36,6 +39,8 @@ export function App() {
   /** Home is shown when no project is open, or when its tab is picked. */
   const [onHome, setOnHome] = useState(true)
   const home = onHome || !project
+  const onHomeRef = useRef(home)
+  onHomeRef.current = home
   const [notice, setNotice] = useState('')
   const notify = (msg: string) => {
     setNotice(msg)
@@ -53,6 +58,18 @@ export function App() {
   const [preset, setPreset] = useState<FramePreset>(FRAME_PRESETS[0])
   const [reveal, setReveal] = useState<{ file: string; n: number } | null>(null)
   const [positions, setPositions] = useState<Record<string, { x: number; y: number }>>({})
+  /** Canvas (frames) or Design (brief, theme, references) */
+  const [stageMode, setStageMode] = useState<'canvas' | 'design'>('canvas')
+  const [designSection, setDesignSection] = useState<DesignSection>('brief')
+  const [themeMode, setThemeMode] = useState<ThemeMode>('light')
+  const [leftCollapsed, setLeftCollapsedState] = useState(() => localStorage.getItem('leftCollapsed') === '1')
+  const setLeftCollapsed = (v: boolean) => {
+    setLeftCollapsedState(v)
+    localStorage.setItem('leftCollapsed', v ? '1' : '0')
+  }
+  useEffect(() => setFrameTheme(themeMode), [themeMode])
+  const stageModeRef = useRef(stageMode)
+  stageModeRef.current = stageMode
   const pendingSelect = useRef<string | null>(null)
 
   const [sidebarWidth, setSidebarWidth] = useState(
@@ -101,6 +118,8 @@ export function App() {
     select(null)
     if (!project) return
     refreshStatus()
+    setStageMode('canvas')
+    setThemeMode('light')
     window.api.getLayout().then(setPositions)
     window.api.listPages().then((ps) => {
       setPages(ps)
@@ -259,7 +278,7 @@ export function App() {
   const act = useMemo(
     () => ({
       rename: () => {
-        const input = document.querySelector<HTMLInputElement>('.inspector-wrap.open .name-input')
+        const input = document.querySelector<HTMLInputElement>('.right-panel .name-input')
         input?.focus()
         input?.select()
       },
@@ -294,7 +313,8 @@ export function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (isTyping(e.target) || document.querySelector('.context-menu')) return
+      // Canvas shortcuts only act while the canvas is showing.
+      if (isTyping(e.target) || document.querySelector('.context-menu') || stageModeRef.current !== 'canvas' || onHomeRef.current) return
       const cmd = e.metaKey || e.ctrlKey
       const code = e.code
       const run = (fn: () => unknown) => {
@@ -339,11 +359,13 @@ export function App() {
     }
     // ⌘C / ⌘V arrive as copy/paste events from the Edit menu.
     const onCopy = (e: ClipboardEvent) => {
+      if (stageModeRef.current !== 'canvas' || onHomeRef.current) return
       if (isTyping(document.activeElement) || !selectionRef.current?.node) return
       e.preventDefault()
       editing.copy()
     }
     const onPaste = async (e: ClipboardEvent) => {
+      if (stageModeRef.current !== 'canvas' || onHomeRef.current) return
       if (isTyping(document.activeElement)) return
       // A copied image (screenshot, image from a browser) becomes an <img> in the design.
       if ([...(e.clipboardData?.items ?? [])].some((i) => i.type.startsWith('image/'))) {
@@ -553,8 +575,19 @@ export function App() {
       />
       {notice && <div className="toast app-toast">{notice}</div>}
       <main className="workspace" style={{ display: home ? 'none' : undefined }}>
-        {project && (
+        {project && stageMode === 'canvas' && leftCollapsed && (
+          <div className="left-rail">
+            <button className="rail-btn" title="Show sidebar" onClick={() => setLeftCollapsed(false)}>
+              <Icon name="sidebarLeftOpen" size={18} />
+            </button>
+          </div>
+        )}
+        {project && stageMode === 'canvas' && (
+          <div className={`left-wrap${leftCollapsed ? ' collapsed' : ''}`} aria-hidden={leftCollapsed}>
           <LayersPanel
+            projectName={project.name}
+            onCollapse={() => setLeftCollapsed(true)}
+            theme={<ThemeList mode={themeMode} onMode={setThemeMode} />}
             pages={pages}
             page={page}
             onPage={(id) => {
@@ -573,6 +606,7 @@ export function App() {
             onRenamePage={renamePage}
             onMoveNode={editing.moveNodeTo}
           />
+          </div>
         )}
         {pageMenu && (
           <ContextMenu
@@ -605,6 +639,27 @@ export function App() {
           />
         )}
         <section className="stage">
+          {project && (
+            <div className="stage-switch seg" role="tablist">
+              <button role="tab" className={stageMode === 'canvas' ? 'on' : ''} onClick={() => setStageMode('canvas')}>
+                <Icon name="frame" size={14} />
+                Canvas
+              </button>
+              <button role="tab" className={stageMode === 'design' ? 'on' : ''} onClick={() => setStageMode('design')}>
+                <Icon name="palette" size={14} />
+                Design
+              </button>
+            </div>
+          )}
+          {project && stageMode === 'design' && (
+            <DesignView
+              section={designSection}
+              onSection={setDesignSection}
+              mode={themeMode}
+              onMode={setThemeMode}
+              notify={notify}
+            />
+          )}
           <Canvas
             project={project}
             artboards={artboards}
@@ -641,7 +696,7 @@ export function App() {
           />
           {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems()} onClose={() => setMenu(null)} />}
           {editing.toast && <div className="toast">{editing.toast}</div>}
-          {project && (
+          {project && stageMode === 'canvas' && (
             <Toolbar tool={tool} onTool={setTool} preset={preset} onPreset={setPreset} onImage={pickImage} />
           )}
           {status && !status.rulesCurrent && (
@@ -670,8 +725,8 @@ export function App() {
             </div>
           )}
         </section>
-        <div className={`inspector-wrap${selection ? ' open' : ''}`} aria-hidden={!selection}>
-          {shown && (
+        <div className={`inspector-wrap right-panel${project && stageMode === 'canvas' ? ' open' : ''}`} aria-hidden={stageMode !== 'canvas'}>
+          {selection && shown ? (
             <Inspector
               selection={shown}
               artboard={artboards.find((a) => a.file === shown.file) ?? null}
@@ -682,6 +737,14 @@ export function App() {
               onFrameSize={(w, h) => editing.resizeFrame(shown.file, w, h)}
               onFrameTitle={(t) => editing.renameFrame(shown.file, t)}
             />
+          ) : (
+            <div className="right-empty dim">
+              <Icon name="move" size={20} />
+              <p>Select a frame or layer to edit its layout, fill, text and effects.</p>
+              <p>
+                Press <kbd>/</kbd> on a selection to ask {agentName}.
+              </p>
+            </div>
           )}
         </div>
         {!agentsCollapsed && (

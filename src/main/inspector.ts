@@ -223,6 +223,11 @@ export const INSPECTOR_JS = String.raw`
     else if (m.dc === 'query') data = info(find(m.selector));
     else if (m.dc === 'styles') data = styles(find(m.selector));
     else if (m.dc === 'preview') data = preview(find(m.selector), m.changes || {});
+    else if (m.dc === 'theme') {
+      if (m.value === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
+      else document.documentElement.removeAttribute('data-theme');
+      data = true;
+    }
     else if (m.dc === 'children') {
       const box = m.selector === 'body' ? document.body : find(m.selector);
       if (box) {
