@@ -13,6 +13,7 @@ import { DESIGN_MD_TEMPLATE } from './design'
 const START = '<!-- driftcanvas:start (managed by driftcanvas; edits inside are overwritten) -->'
 const END = '<!-- driftcanvas:end -->'
 const RULE_FILES = ['CLAUDE.md', 'AGENTS.md']
+const GUIDE = join('.canvas', 'agent-guide.md')
 
 const exists = (p: string) =>
   fs.access(p).then(
@@ -30,16 +31,17 @@ async function blockState(p: string): Promise<'none' | 'old' | 'current'> {
 }
 
 export async function projectStatus(root: string): Promise<ProjectStatus> {
-  const [hasDesignDir, hasTokens, ...rules] = await Promise.all([
+  const [hasDesignDir, hasTokens, guide, ...rules] = await Promise.all([
     exists(join(root, 'design')),
     exists(join(root, 'tokens.css')),
+    fs.readFile(join(root, GUIDE), 'utf8').catch(() => null),
     ...RULE_FILES.map((f) => blockState(join(root, f)))
   ])
   return {
     hasDesignDir,
     hasTokens,
     hasRules: rules.every((r) => r !== 'none'),
-    rulesCurrent: rules.every((r) => r === 'current')
+    rulesCurrent: rules.every((r) => r === 'current') && guide === AGENT_GUIDE
   }
 }
 
@@ -78,66 +80,88 @@ export async function scaffoldProject(root: string): Promise<string[]> {
       written.push(f)
     }
   }
+  // The detailed guide the rules point to (read on demand, so it costs nothing per session).
+  const guide = join(root, GUIDE)
+  if ((await fs.readFile(guide, 'utf8').catch(() => null)) !== AGENT_GUIDE) {
+    await fs.mkdir(join(root, '.canvas'), { recursive: true })
+    await fs.writeFile(guide, AGENT_GUIDE)
+    written.push(GUIDE)
+  }
   return written
 }
 
-// Kept short on purpose: this text is loaded into the agent's context every session.
+// Loaded into the agent's context EVERY session (CLAUDE.md / AGENTS.md), so it stays tiny.
+// The details live in .canvas/agent-guide.md, which the agent reads only when it needs them.
 export const RULES_MD = `
 ## Driftcanvas design project
 
-The user sees this folder live on a design canvas next to your terminal. Every
-\`design/*.html\` file is one artboard; saving a file updates the canvas instantly.
+The user sees every \`design/**/*.html\` file live as a frame on a canvas next to this terminal;
+saved changes appear instantly.
 
-### Files
-- \`design/<page>/<NN-name>.html\` — one artboard per file, a complete HTML document. Each
-  subfolder of \`design/\` is a page (e.g. \`design/onboarding/\`); files directly in \`design/\`
-  are "Page 1". Artboards are laid out left to right by file name, so prefix numbers
-  (\`01-home.html\`, \`02-pricing.html\`).
-- \`tokens.css\` — the design system as CSS variables. Every artboard links it
-  (\`../tokens.css\` from \`design/\`, \`../../tokens.css\` from a page folder).
-- Images/fonts: put them in \`assets/\` and reference them relatively (\`../assets/x.png\`).
+- Work cheaply: don't screenshot, run servers or builds, or re-read a file to check your edit.
+- "this" / "selected" / "here" = \`.canvas/selection.json\` (file, CSS selector, HTML snippet).
+  Read it first and edit only that element.
+- Before your first new screen in a session, read \`.canvas/agent-guide.md\` (conventions,
+  template, tips) and \`DESIGN.md\`. Don't re-read them for small edits.
+- Change existing files with small targeted edits; write a new screen in one write.
+- Use \`var(--…)\` from \`tokens.css\`; to restyle everything, change a token, not every file.
+- Don't edit \`.canvas/\` or this block; the app manages them.
+- Reply in a line or two: what changed, in which frame.
+`
 
-### Artboard template
+/** Read on demand (see RULES_MD). Managed by the app: rewritten when it changes. */
+export const AGENT_GUIDE = `# Driftcanvas agent guide
+
+Managed by driftcanvas (overwritten on update). Read when creating new screens.
+
+## Files
+- \`design/<page>/<NN-name>.html\`: one frame per file, a complete HTML document. Each
+  subfolder of \`design/\` is a page; files directly in \`design/\` are "Page 1". Frames are
+  ordered by file name, so prefix numbers (\`01-home.html\`, \`02-pricing.html\`).
+- \`tokens.css\`: design tokens as CSS variables. Light values in \`:root\`, dark values in
+  \`[data-theme="dark"]\`. Link it as \`../tokens.css\` from \`design/\`, \`../../tokens.css\` from a page.
+- \`DESIGN.md\`: brief, tone, principles, decisions. Record directions the user agrees on.
+- \`references/\`: inspiration images; \`references/references.json\` lists links and notes
+  saying what to take from each. Look only at the ones relevant to the task.
+- \`assets/\`: images used in designs; reference them relatively (\`../assets/x.png\`).
+- \`.canvas/\`: app state (selection, frame positions). Read \`selection.json\`; never edit.
+
+## Frame template
 \`\`\`html
 <!doctype html>
 <html>
   <head>
     <meta charset="utf-8" />
-    <meta name="artboard" content="1440x900" /> <!-- canvas size: 1440x900 desktop, 390x844 mobile -->
-    <title>Home — Desktop</title>              <!-- label shown on the canvas -->
+    <meta name="artboard" content="1440x1024" /> <!-- frame size: 1440x1024 desktop, 393x852 phone -->
+    <title>Home — Desktop</title>                <!-- frame name on the canvas -->
     <link rel="stylesheet" href="../tokens.css" />
   </head>
   <body>
-    <div layer-name="Page" style="display: flex; flex-direction: column; height: 100%;">…</div>
+    <div layer-name="Home" style="display: flex; flex-direction: column; height: 100%;">…</div>
   </body>
 </html>
 \`\`\`
 
-### Rules
+## Markup rules
 - Inline styles only, flexbox layout (\`display: flex\`, \`gap\`, \`padding\`). No margins, grid,
-  tables, or \`<style>\` blocks. Name meaningful elements with \`layer-name="…"\`.
-- Use \`var(--token)\` from tokens.css for colors, type, spacing and radius. Add new tokens
-  to tokens.css instead of hard-coding values; change a token to restyle every artboard.
-- Icons as inline \`<svg>\`. No JavaScript, frameworks or external CDNs.
-- Write a whole screen in one file write; make later changes as small edits.
-- Don't screenshot or re-read files just to check the result — the user sees it live.
+  tables, \`<style>\` blocks, JavaScript, frameworks or CDNs.
+- Name meaningful elements with \`layer-name="…"\` (shown in the Layers panel).
+- Colors, type, spacing and radius come from tokens. Add a token to \`tokens.css\` instead of
+  repeating a raw value.
+- Icons as inline \`<svg>\`; images as \`<img>\` from \`assets/\`.
 
-### Selection
-- "this", "selected", "here" = what the user selected on the canvas. Read
-  \`.canvas/selection.json\` (file, CSS selector from \`<body>\`, layer path, HTML snippet)
-  and edit that element in that file. No file means nothing is selected.
+## Working efficiently
+- Find things with search (e.g. grep for a \`layer-name\` or text) instead of reading whole files.
+- For a new screen in an existing page, read one existing frame of that page to match its
+  structure and spacing; don't read every frame.
+- Several screens: write each file once; don't draft and then rewrite.
+- Edits: replace the smallest unique snippet (one element or one style value).
+- Restyling across screens: change tokens; only touch frames for layout changes.
+- Don't add comments, explanations or placeholder text the user didn't ask for.
 
-### Design context (read before designing a new screen)
-- \`DESIGN.md\` — the brief, tone, principles and agreed decisions. Follow it; when the user
-  agrees on a new direction, record it there.
-- \`references/\` — inspiration images (look at the relevant ones) and
-  \`references/references.json\` (links with notes).
-- \`tokens.css\` — light values in \`:root\`, dark values in \`[data-theme="dark"]\`.
-
-### Design research
-- Before designing a new screen or visual direction, research references first: use the
-  \`refero-design\` skill / Refero MCP tools when available. Don't design from generic taste.
-- tokens.css starts as a neutral placeholder; replace its values once a direction is chosen.
+## Design research
+- Before a new screen or visual direction, look at \`DESIGN.md\` and relevant references; use
+  the \`refero-design\` skill or Refero MCP tools if available. Don't design from generic taste.
 `
 
 const TOKENS_CSS = `/* Design tokens — starter placeholder. Replace the values once a direction is chosen. */
