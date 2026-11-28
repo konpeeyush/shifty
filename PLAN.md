@@ -152,14 +152,27 @@ Electron `capturePage` for screenshots.
     userData/settings.json. The app now starts on Home (flag/env still open a project).
   - New project: save dialog → folder + rules + tokens.css + first Desktop frame → opens.
   - Empty page shows frame-size presets (Desktop, Laptop, Tablet, iPhone, Android).
+  - Rename page: double-click a page or right-click → Rename (inline field; Enter saves,
+    Esc cancels). Renames design/<page>/; "Page 1" moves its root frames into the new folder
+    and gets one more ../ in relative links. Saved positions follow the files.
   - Delete page: right-click a page → Delete page → in-app confirm dialog (frame count +
     path) → folder (or Page 1's root frame files) moved to the Trash; saved positions
     cleaned from layout.json; lands on the first remaining page.
   - Menus size to their content and support icons (page, frame and Home card menus use
     them); no "…" on items whose submenu chevron already says there is more.
-  - Remaining for step 5: reorder by dragging in Layers, page rename,
-    Rectangle/Text/Image insert tools, multi-select + marquee, snapping/smart guides,
-    selection-colors editing, per-corner radius, lock.
+  - Drag to reorder: Layers rows (top/bottom = before/after, middle of a container =
+    inside) and on the canvas (drag the selected element; flex children reorder with a
+    blue insertion line, absolute ones move). Engine: `moveElementTo` / `insertAt` in
+    patch.ts (any parent, keeps indentation, returns the new selector).
+  - Insert tools: Rectangle (R), Text (T, starts editing), Image (toolbar / ⇧⌘K, drop
+    files from Finder, paste images). Images are copied into assets/ and inserted as <img>
+    with a relative src. Placement: inside the container under the pointer at the pointer's
+    position, else next to the element (`placement.ts`).
+  - Ask bar: "Ask" pill on the selection ("/" opens it). Sends "[selected: …] request" to
+    the agent tab in use, or starts the first installed agent (Claude first) with the
+    request as its first prompt (shell-quoted argument).
+  - Remaining for step 5: multi-select + marquee, snapping/smart guides, drawing a
+    rectangle by dragging, selection-colors editing, per-corner radius, lock.
 
 ## App spec — Figma-style editor (Refero research, 2026-11-28)
 References: Figma UI3 file view (left Pages + Layers, bottom floating toolbar, right
