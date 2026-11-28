@@ -111,7 +111,55 @@ Electron `capturePage` for screenshots.
   - App icons: Hugeicons free set via `src/renderer/icons.tsx` (one place to swap).
   - Verified by driving the app over CDP (`--remoteDebuggingPort`): select, Esc/Enter,
     hover, frame tool, new page, send selection, rules update.
-- [ ] Step 5 — in-app editing (see spec below) — next up
+- [~] Step 5 — in-app editing (2026-11-28), most of it done:
+  - Write-back engine `src/main/patch.ts` (parse5 source locations): style merge, attribute,
+    inner HTML, remove, duplicate, frame size (`<meta name="artboard">`), title. Only the
+    touched range changes. History + undo/redo in `src/main/edits.ts` (rapid edits merge;
+    refuses to undo over outside/agent changes). Edit menu ⌘Z/⇧⌘Z routed to the canvas.
+  - Live preview: inspector script applies styles in the frame instantly; the file write is
+    debounced (250 ms) and the frame is not reloaded for our own writes.
+  - Inspector (`Inspector.tsx`, Paper/Figma sections): layer name; Layout (X/Y when absolute,
+    rotation, W/H with Fixed/Fit/Fill, padding per side keeping tokens); Flex (direction,
+    wrap, 3×3 alignment, gap); Absolute position; Clip content; Radius; Blending (opacity,
+    blend mode); Text (family, weight, size, line height, letter spacing, align, color);
+    Fill; Outline; Border (width, side, color); Shadow; Inner shadow; Filters (layer /
+    background blur); Selection colors. Values can bind to tokens.css variables.
+    Frame selected: name, size presets, W/H.
+  - Canvas: corner handles (drag = fixed size), dashed parent outline, badge with modes
+    ("Fit 159 × Fill 45"), double-click text to edit inline, Delete, ⌘D duplicate.
+  - UI kit, no native controls: `Select.tsx` (portal dropdown, keyboard), `controls.tsx`
+    (Checkbox, Slider, ColorPicker with SV square + hue + alpha + hex). Icons never shrink.
+  - Agent sidebar: logo rail (Claude, Codex, Gemini, …, Terminal) + collapsible panel with
+    one terminal tab per agent (multi-PTY in main); clicking a logo runs that agent.
+  - Context menu (`ContextMenu.tsx`, Paper/Figma list) on canvas + Layers rows, every item
+    also a shortcut: Select layer… / children / parent / deselect, Copy (⌘C, source HTML to
+    the clipboard), Copy as HTML/CSS/selector/layer path, Paste (⌘V, after selection or into
+    a frame), Paste to replace (⇧⌘R), Duplicate (⌘D), Copy/Paste styles (⌥⌘C/⌥⌘V), Rename
+    (⌘R), Frame selection (⌥⌘G), Add/Remove flex (⇧A), Ungroup (⇧⌘G), Bring to front /
+    Send to back (] / [), Move forward/backward (⌘] / ⌘[), Show/Hide (⇧⌘H; display none,
+    previous value kept in data-display), Delete. Frames: duplicate frame file, delete =
+    move to Trash. Structure ops in `patch.ts` keep indentation; wrap+ungroup round-trips.
+  - Free frame placement: drag a frame by its label (or from inside when selected);
+    positions saved in `.canvas/layout.json`; unsaved frames auto-flow to the right.
+  - Motion: panels slide (agent panel + inspector), camera eases on zoom buttons/fit/reveal,
+    popovers pop from their anchor, reduced-motion respected. Agent panel stays mounted when
+    collapsed so terminals keep running; the rail button is the only collapse control.
+  - Home screen (`Home.tsx`, Paper-style dashboard): Home tab + open-project tab in the
+    title bar (close = back to Home); left nav with search (⌘F), Recents, New project,
+    Open folder; Recents grid/list of local projects with "Edited x ago", frame count and a
+    live preview of the first page (served as canvas://recent-N/…, laid out from
+    layout.json); right-click: Open / Show in Finder / Remove from recents. Recents live in
+    userData/settings.json. The app now starts on Home (flag/env still open a project).
+  - New project: save dialog → folder + rules + tokens.css + first Desktop frame → opens.
+  - Empty page shows frame-size presets (Desktop, Laptop, Tablet, iPhone, Android).
+  - Delete page: right-click a page → Delete page → in-app confirm dialog (frame count +
+    path) → folder (or Page 1's root frame files) moved to the Trash; saved positions
+    cleaned from layout.json; lands on the first remaining page.
+  - Menus size to their content and support icons (page, frame and Home card menus use
+    them); no "…" on items whose submenu chevron already says there is more.
+  - Remaining for step 5: reorder by dragging in Layers, page rename,
+    Rectangle/Text/Image insert tools, multi-select + marquee, snapping/smart guides,
+    selection-colors editing, per-corner radius, lock.
 
 ## App spec — Figma-style editor (Refero research, 2026-11-28)
 References: Figma UI3 file view (left Pages + Layers, bottom floating toolbar, right
