@@ -1,0 +1,62 @@
+import type { LayerNode, NodeInfo } from '../shared/types'
+
+/**
+ * Talks to the inspector script injected into each artboard iframe (see main/inspector.ts).
+ * Iframes stay pointer-events: none; the canvas forwards hit tests here instead.
+ */
+
+const frames = new Map<string, HTMLIFrameElement>()
+const pending = new Map<number, (data: unknown) => void>()
+const readyListeners = new Set<(file: string) => void>()
+let seq = 0
+
+window.addEventListener('message', (e) => {
+  const m = e.data
+  if (!m || typeof m !== 'object' || !('dc' in m)) return
+  if (m.dc === 'reply') {
+    pending.get(m.id)?.(m.data)
+    pending.delete(m.id)
+  } else if (m.dc === 'ready') {
+    for (const [file, el] of frames) {
+      if (el.contentWindow === e.source) readyListeners.forEach((l) => l(file))
+    }
+  }
+})
+
+export function registerFrame(file: string, el: HTMLIFrameElement | null) {
+  if (el) frames.set(file, el)
+  else frames.delete(file)
+}
+
+function ask<T>(file: string, msg: Record<string, unknown>): Promise<T | null> {
+  const win = frames.get(file)?.contentWindow
+  if (!win) return Promise.resolve(null)
+  const id = ++seq
+  return new Promise((resolve) => {
+    pending.set(id, resolve as (d: unknown) => void)
+    win.postMessage({ ...msg, id }, '*')
+    setTimeout(() => {
+      if (pending.delete(id)) resolve(null)
+    }, 1500)
+  })
+}
+
+/** Element at artboard-local coordinates, or null for the artboard background. */
+export const hitTest = (file: string, x: number, y: number) => ask<NodeInfo>(file, { dc: 'hit', x, y })
+export const queryNode = (file: string, selector: string) => ask<NodeInfo>(file, { dc: 'query', selector })
+export const layerTree = (file: string) => ask<LayerNode[]>(file, { dc: 'tree' })
+
+/** Fires when an artboard (re)loads, e.g. after its file changed on disk. */
+export function onFrameReady(cb: (file: string) => void) {
+  readyListeners.add(cb)
+  return () => {
+    readyListeners.delete(cb)
+  }
+}
+
+/** Parent selector, or null if the selector is already a top-level element. */
+export function parentSelector(selector: string): string | null {
+  const i = selector.lastIndexOf(' > ')
+  const parent = i === -1 ? null : selector.slice(0, i)
+  return parent && parent !== 'body' ? parent : null
+}
