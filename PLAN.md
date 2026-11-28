@@ -183,6 +183,23 @@ Electron `capturePage` for screenshots.
   - Left sidebar (Paper-style): project name + collapse button, Design | Theme tabs
     (Design = collapsible Pages + Layers; Theme = token list, larger rows). The whole
     sidebar collapses to a slim strip. Right panel = inspector only.
+  - Same left sidebar in Design mode (Brief / Theme / References list) and the Canvas |
+    Design switch is window-centred: no layout shift. Right panel slides in on selection.
+    Thin subtle scrollbars.
+  - Agent activity: while an agent edits a frame, the frame gets a soft blur + dim overlay
+    with an animated logo in the Thinking Logos "solving" style (engine adapted from the
+    playground's generated code, src/renderer/logo/: a dotted cube solves, then assembles
+    into the mark). Claude uses the playground's baked points; Codex/Gemini are baked from
+    their Hugeicons mark at runtime. The frame goes dark with only the logo on top;
+    constant size, click-through. Ask pill anchors top-right and drops below if it would
+    cover the frame title. Main tags each file change as app or external write (IPC wrapper window);
+    external writes to design/*.html mark the frame for the agent whose terminal printed
+    most recently; an Ask marks the frame while that agent stays busy (agentActivity.ts).
+  - Agent efficiency: the always-loaded rules block (CLAUDE.md / AGENTS.md) is ~140 words of
+    working rules (no screenshots/servers/re-reads, selection.json for "this", targeted
+    edits, tokens, short replies). Conventions, template, pages/assets/references and
+    efficiency tips live in .canvas/agent-guide.md, read only before a first new screen.
+    The app writes both; Update appears when either is out of date.
   - Remaining for step 5: multi-select + marquee, snapping/smart guides, drawing a
     rectangle by dragging, selection-colors editing, per-corner radius, lock.
 
