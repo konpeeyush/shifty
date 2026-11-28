@@ -1,0 +1,174 @@
+# Driftcanvas — Plan (working name)
+
+An open-source, local-first alternative to Paper (paper.design): an AI design canvas.
+The AI agent is NOT called through an API or MCP. Instead the app embeds a real terminal
+(like VS Code's integrated terminal) in a right sidebar, where the user runs their own
+CLI agent — Claude Code, Codex, Gemini CLI, aider, anything. The user's own subscription
+and login are used; the app never handles keys or tokens.
+
+## What we learned about Paper (from its MCP tool definitions, 2026-11-28)
+- The document is a tree of HTML/CSS nodes. Claude "designs" by calling `write_html`
+  with inline-styled HTML (flexbox, padding/gap; no margin, no grid, no tables, border-box,
+  SVG icons, `layer-name` attribute for layer names).
+- ~45 tools: write (write_html, update_styles batch, set_text_content, duplicate_nodes,
+  move/delete/rename, create_artboard), read (get_tree_summary, get_jsx inline/tailwind,
+  get_computed_styles, find_nodes by style/token/text), tokens (create/get/set_tokens as
+  CSS variables), see (get_screenshot, export), meta (pages, files, comments, selection).
+- Why it burns tokens: it writes "one visual item per call" (15–40 round-trips per screen),
+  reads canvas state back via JSX/screenshots, and loads ~45 tool schemas + a long guide
+  every session. Deterministic work (duplication, token swaps) also goes through the model.
+
+## Architecture
+```
+┌──────────── Desktop app (Electron) ─────────────┐
+│ Canvas (center)            │ Terminal sidebar    │
+│ renders design files live  │ xterm.js ⇄ node-pty │
+│                            │ claude/codex/gemini │
+└────────────┬───────────────┴─────────┬───────────┘
+             └──── shared project folder ┘
+project/
+  design/*.html          one file per artboard (source of truth)
+  tokens.css             design system as CSS variables
+  components/*.html      reusable components
+  CLAUDE.md / AGENTS.md  auto-generated rules for the agent
+  .canvas/selection.json what the user currently has selected
+```
+
+### Key ideas
+1. **Embedded terminal** — xterm.js + node-pty spawning a shell in the project folder;
+   agent picker auto-detects installed CLIs (`which claude codex gemini`).
+2. **Files are the interface (replaces MCP)** — agents already edit files. chokidar
+   watches the folder and hot-reloads the canvas; canvas edits write back to the HTML.
+3. **Selection bridge** — app writes `.canvas/selection.json` (file, node id, compact
+   subtree outline). Rules file tells the agent: "this" = read selection.json.
+   Optional "Send to agent" button types a prompt into the PTY.
+4. **Tiny `canvas` CLI on PATH instead of MCP tools**:
+   `canvas screenshot <artboard>`, `canvas tree <artboard>`, `canvas lint`,
+   `canvas export react <artboard>` — answered by the app's local server.
+5. **Token savings** — no tool schemas in context, whole screen in one file write,
+   edits as diffs, state read from small JSON, repetitive work done by code.
+
+## Build order
+1. Electron shell: canvas pane + right sidebar terminal (xterm.js + node-pty), agent picker.
+2. Canvas renderer: `design/*.html` in iframes on pan/zoom surface + file-watch hot reload.
+3. Project generator: CLAUDE.md/AGENTS.md rules + tokens.css.
+4. Selection bridge + "Send to agent".
+5. Canvas editing: select, drag, style panel, write-back to HTML.
+6. `canvas` CLI: screenshot, tree, lint, export.
+7. Components library + token editor UI.
+
+Stack: Electron + React + TypeScript + Vite, xterm.js, node-pty, chokidar,
+Electron `capturePage` for screenshots.
+
+## Status
+- [x] Research Paper + plan (2026-11-28)
+- [x] Step 1 + 2 — done and verified running (2026-11-28): demo renders, tokens.css edit
+  hot-reloads both artboards, agent picker detects `claude`, Claude Code runs in the sidebar.
+  - Main: `src/main/index.ts` — window, `canvas://project/<path>` protocol serving the
+    project folder (no-store), chokidar watch of `design/` + `tokens.css`, node-pty shell
+    (login shell in project root), agent detection via `command -v` in the user's shell.
+  - Renderer: pan/zoom canvas (`Canvas.tsx`), xterm sidebar (`TerminalView.tsx`),
+    agent picker + Launch (`Sidebar.tsx`), resizable splitter.
+  - Artboard convention: `<meta name="artboard" content="1440x900">`, `<title>` = label,
+    files sorted by name and laid out left to right. Default size 1440x900.
+  - Demo project: `examples/demo` (`npm run dev:demo`).
+  - UI styled after Figma UI3 dark (Refero reference): #2c2c2c panels, #1e1e1e canvas,
+    #0d99ff accent, 11px Inter, small gray frame labels.
+  - Install gotcha: on this machine npm didn't run dependency install scripts, so after
+    `npm install` run `node node_modules/electron/install.js` and
+    `npx electron-rebuild -f -w node-pty` if Electron says "Electron uninstall".
+  - Terminal font: "FiraCode Nerd Font Mono" first (powerline glyphs), Menlo fallback.
+- [x] Step 3 — project generator (2026-11-28), `src/main/scaffold.ts`
+  - Canvas shows a "Set up" banner when CLAUDE.md/AGENTS.md lack the rules block.
+  - Creates `design/` and a neutral starter `tokens.css` only if missing; writes the rules
+    into CLAUDE.md + AGENTS.md as a managed block between `<!-- driftcanvas:start … -->` /
+    `<!-- driftcanvas:end -->` markers. User text outside the block is kept; re-running is
+    a no-op, and later steps update the rules by changing `RULES_MD` (~290 words).
+  - Rules tell the agent: file/artboard conventions, inline flex + tokens, one write per
+    screen, don't screenshot to check, and research with the `refero-design` skill /
+    Refero MCP before designing.
+  - Verified: scaffold idempotency tested on a scratch folder; banner renders. The click
+    on "Set up" in the UI still needs a manual check.
+- Refero: `refero-design` skill installed in this repo (`.agents/skills/refero-design`,
+  symlinked from `.claude/skills/`). Use it for app UI and design work.
+- [x] Step 4 — selection bridge + Figma-style shell (2026-11-28)
+  - Inspector script injected into every served `design/**/*.html` (`src/main/inspector.ts`,
+    never written to disk) answers hit-test / query / tree requests over postMessage
+    (`src/renderer/bridge.ts`). Iframes stay `pointer-events: none`.
+  - Interaction (Figma way): click = select deepest element (text layers as one), Esc =
+    parent (then deselect), Enter = first child, click frame label = select frame, hover
+    outline, size badge. Space-drag / middle-drag / Hand (H) pans; scroll pans; pinch/⌘ zooms.
+  - Left panel: Pages (subfolders of `design/`, `+` creates one) and Layers (frames →
+    element tree, synced with canvas selection and hover).
+  - Bottom toolbar: Move (V), Hand (H), Frame (F) with size presets (Desktop 1440×1024,
+    Laptop, Tablet, iPhone 393×852, Android). Clicking with Frame creates
+    `design/<page>/NN-<preset>.html`, selects it and pans to it.
+  - `.canvas/selection.json` written on every selection change (file, selector, layer
+    path, size, HTML snippet); removed when nothing is selected.
+  - "Send selection" types `[selected: "<path>" in <file> → <selector>] ` into the terminal.
+  - Rules block gained Pages + Selection sections; the banner offers "Update" when a
+    project's block is older than the app's (`rulesCurrent`).
+  - App icons: Hugeicons free set via `src/renderer/icons.tsx` (one place to swap).
+  - Verified by driving the app over CDP (`--remoteDebuggingPort`): select, Esc/Enter,
+    hover, frame tool, new page, send selection, rules update.
+- [ ] Step 5 — in-app editing (see spec below) — next up
+
+## App spec — Figma-style editor (Refero research, 2026-11-28)
+References: Figma UI3 file view (left Pages + Layers, bottom floating toolbar, right
+Design/Prototype inspector with Position, Layout, Appearance, Fill, Stroke, Effects,
+Export), Pixso/Rive editors, Rive "create artboard" flow (pick size → appears in tree and
+canvas), Excalidraw export dialog (preview + format/scale/background options).
+
+### Concept mapping (everything stays files)
+| Figma | driftcanvas |
+|---|---|
+| File | project folder |
+| Page | `design/<page>/` (files directly in `design/` = "Page 1") |
+| Frame / artboard | one `.html` file; size in `<meta name="artboard">`, name in `<title>` |
+| Layer | element; name = `layer-name` attr, else text / tag |
+| Auto layout | flexbox inline styles |
+| Variables / styles | `tokens.css` CSS variables (modes later via `[data-theme]`) |
+| Components | `components/*.html` (step 7) |
+| Comments, layout positions, history | `.canvas/*.json` (app state, not design source) |
+
+### Layout
+Title bar · left panel (Pages / Layers, later Assets tab) · canvas with bottom toolbar and
+zoom controls · Inspector (step 5, docked between canvas and terminal, shown on
+selection, collapsible) · agent terminal sidebar.
+
+### Step 5 — in-app editing (writes back to the HTML, deterministic, no AI)
+- Write-back engine in main: locate element by selector in the source file and patch its
+  `style` / attributes / text while preserving the rest of the file's formatting.
+- Inspector (Design tab): frame size + presets; position/size; auto layout (direction,
+  gap, padding, align, wrap); appearance (opacity, radius); fill; stroke; effects (shadow,
+  blur); typography (family, size, weight, line-height, letter-spacing, align). Every value
+  can be bound to a token (`var(--…)`) from tokens.css.
+- Text editing: double-click a text layer → contenteditable in the frame → write back.
+- Layer ops: rename, delete, duplicate (⌘D), wrap in frame (⌥⌘G), hide, reorder by
+  dragging in the Layers panel; copy/paste between frames.
+- Frame ops: rename, resize with handles, duplicate, delete, reorder; page rename / delete /
+  reorder. Free frame placement via `.canvas/layout.json` (today: auto left-to-right).
+- Insert tools: Rectangle (R), Text (T), Image (drop/paste → `assets/`), nested frame.
+- Multi-select (Shift-click), marquee drag on empty canvas.
+- Undo/redo (⌘Z / ⇧⌘Z) for in-app edits: file snapshots in memory, also catches agent edits
+  as history entries.
+
+### Step 6 — export + `canvas` CLI
+- Export section in the inspector + right-click "Export…": selected frame or element →
+  PNG / JPG (1×, 2×, 3×), PDF (`printToPDF`), SVG (foreignObject), standalone HTML (tokens
+  inlined), React/JSX (+ Tailwind option). Rendered in an offscreen window at frame size.
+- `canvas` CLI for the agent: `screenshot`, `tree`, `lint`, `export`, and
+  `icon <name>` (prints a Hugeicons SVG so the agent never hand-draws icons).
+
+### Step 7 — components + tokens UI
+- Assets tab: components from `components/*.html`, insert as instance, edit main.
+- Variables panel (Figma "Local variables"): edit tokens.css as a table — colors, numbers,
+  type; light/dark modes.
+
+### Later
+- Prototype: link frames (`data-link`), Present mode (click-through, full screen).
+- Comments pinned to elements (`.canvas/comments.json`) with "send comment to agent".
+- Dev mode: computed CSS, copy code, measure distances (⌥-hover), rulers, guides,
+  snapping, layout grids.
+- Version history (local snapshots; git only when the user asks).
+- Out of scope: multiplayer, plugin store (the agent covers plugins).
