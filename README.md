@@ -1,4 +1,4 @@
-# driftcanvas (working name)
+# Shifty
 
 Local-first AI design canvas with an embedded terminal for your own CLI agent. See PLAN.md.
 

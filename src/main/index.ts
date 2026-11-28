@@ -1,6 +1,6 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, protocol, shell } from 'electron'
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path'
-import { promises as fs, statSync } from 'node:fs'
+import { existsSync, promises as fs, renameSync, rmSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { execFile } from 'node:child_process'
 import * as pty from 'node-pty'
@@ -48,6 +48,22 @@ const userShell = () =>
   process.env.SHELL || (process.platform === 'win32' ? 'powershell.exe' : '/bin/zsh')
 
 // ---------- settings ----------
+
+// One-time move of the pre-rename data folder (settings, recents, localStorage). Runs before
+// app ready so Chromium hasn't opened the folder yet.
+{
+  const legacy = join(app.getPath('appData'), 'driftcanvas')
+  const current = app.getPath('userData')
+  // Electron may already have created an empty `current`, so test for our own file, not the folder.
+  if (legacy !== current && existsSync(join(legacy, 'settings.json')) && !existsSync(join(current, 'settings.json'))) {
+    try {
+      rmSync(current, { recursive: true, force: true })
+      renameSync(legacy, current)
+    } catch {
+      /* keep going with a fresh folder */
+    }
+  }
+}
 
 const settingsPath = () => join(app.getPath('userData'), 'settings.json')
 
@@ -160,7 +176,7 @@ async function setProject(root: string) {
   resetHistory()
   await touchRecent(root)
   await watchProject(root)
-  win?.setTitle(`${project.name} — driftcanvas`)
+  win?.setTitle(`${project.name} — Shifty`)
   win?.webContents.send('project:opened', project)
 }
 
@@ -171,7 +187,7 @@ async function closeProject() {
   terms.clear()
   project = null
   resetHistory()
-  win?.setTitle('driftcanvas')
+  win?.setTitle('Shifty')
   win?.webContents.send('project:opened', null)
 }
 
@@ -214,7 +230,7 @@ async function watchProject(root: string) {
     if (project?.root !== root) return
     const rel = relative(root, p).split(sep).join('/')
     if (rel === 'tokens.css' || rel === 'DESIGN.md' || rel === 'design' || rel.startsWith('design/') || rel.startsWith('references')) {
-      // app = written by driftcanvas itself; otherwise by something else (usually the agent)
+      // app = written by Shifty itself; otherwise by something else (usually the agent)
       batch.push({ path: rel, app: Date.now() < appWriteUntil })
       clearTimeout(timer)
       timer = setTimeout(() => {
@@ -623,7 +639,7 @@ function startPty(id: string, cols: number, rows: number, agent?: string, prompt
       ...(process.env as Record<string, string>),
       TERM: 'xterm-256color',
       COLORTERM: 'truecolor',
-      TERM_PROGRAM: 'driftcanvas'
+      TERM_PROGRAM: 'shifty'
     }
   })
   terms.set(id, t)
@@ -843,13 +859,17 @@ function buildMenu() {
   )
 }
 
+// Packaged builds take the icon from build/icon.icns; in dev, point the dock/window at the PNG.
+const DEV_ICON = join(__dirname, '../../build/icon.png')
+
 function createWindow() {
   win = new BrowserWindow({
+    ...(app.isPackaged ? {} : { icon: DEV_ICON }),
     width: 1440,
     height: 900,
     minWidth: 900,
     minHeight: 560,
-    title: 'driftcanvas',
+    title: 'Shifty',
     backgroundColor: '#1e1e1e',
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     webPreferences: {
@@ -872,11 +892,12 @@ function createWindow() {
 async function initialProject(): Promise<string | undefined> {
   const flag = process.argv.find((a) => a.startsWith('--project='))?.slice('--project='.length)
   // Start on Home unless a project was named explicitly (flag / env, e.g. npm run dev:demo).
-  const candidates = [flag, process.env.DRIFTCANVAS_PROJECT]
+  const candidates = [flag, process.env.SHIFTY_PROJECT]
   return candidates.filter(Boolean).map((p) => resolve(p!)).find(isDir)
 }
 
 app.whenReady().then(async () => {
+  if (!app.isPackaged && process.platform === 'darwin') app.dock?.setIcon(DEV_ICON)
   registerCanvasProtocol()
   registerIpc()
   buildMenu()

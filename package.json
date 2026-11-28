@@ -1,5 +1,6 @@
 {
-  "name": "driftcanvas",
+  "name": "shifty",
+  "productName": "Shifty",
   "version": "0.0.1",
   "private": true,
   "description": "Local-first AI design canvas with an embedded terminal for your own CLI agent",
@@ -7,7 +8,7 @@
   "main": "out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev",
-    "dev:demo": "DRIFTCANVAS_PROJECT=examples/demo electron-vite dev",
+    "dev:demo": "SHIFTY_PROJECT=examples/demo electron-vite dev",
     "build": "electron-vite build",
     "start": "electron-vite preview",
     "typecheck": "tsc --noEmit",

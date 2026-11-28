@@ -16,7 +16,7 @@ export interface Artboard {
 export interface ProjectStatus {
   hasDesignDir: boolean
   hasTokens: boolean
-  /** CLAUDE.md and AGENTS.md both contain the driftcanvas rules block */
+  /** CLAUDE.md and AGENTS.md both contain the Shifty rules block */
   hasRules: boolean
   /** ...and the block matches this version of the app */
   rulesCurrent: boolean

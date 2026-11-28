@@ -10,8 +10,20 @@ import { DESIGN_MD_TEMPLATE } from './design'
  *   and re-running replaces only the block (so later steps can update the rules).
  */
 
-const START = '<!-- driftcanvas:start (managed by driftcanvas; edits inside are overwritten) -->'
-const END = '<!-- driftcanvas:end -->'
+const START = '<!-- shifty:start (managed by Shifty; edits inside are overwritten) -->'
+const END = '<!-- shifty:end -->'
+// Blocks written before the rename; found so Update replaces them instead of adding a second block.
+const LEGACY = ['<!-- driftcanvas:start (managed by driftcanvas; edits inside are overwritten) -->', '<!-- driftcanvas:end -->']
+
+/** Start/end offsets of the managed block (current or legacy markers), or null. */
+function findBlock(text: string): { s: number; e: number; current: boolean } | null {
+  for (const [start, end] of [[START, END], LEGACY]) {
+    const s = text.indexOf(start)
+    const e = s === -1 ? -1 : text.indexOf(end, s)
+    if (e !== -1) return { s, e: e + end.length, current: start === START }
+  }
+  return null
+}
 const RULE_FILES = ['CLAUDE.md', 'AGENTS.md']
 const GUIDE = join('.canvas', 'agent-guide.md')
 
@@ -24,10 +36,10 @@ const exists = (p: string) =>
 /** 'none' | 'old' | 'current' — whether the file has the rules block and if it is up to date. */
 async function blockState(p: string): Promise<'none' | 'old' | 'current'> {
   const text = await fs.readFile(p, 'utf8').catch(() => '')
-  const s = text.indexOf(START)
-  const e = text.indexOf(END, s)
-  if (s === -1 || e === -1) return 'none'
-  return text.slice(s + START.length, e).trim() === RULES_MD.trim() ? 'current' : 'old'
+  const b = findBlock(text)
+  if (!b) return 'none'
+  if (!b.current) return 'old'
+  return text.slice(b.s + START.length, b.e - END.length).trim() === RULES_MD.trim() ? 'current' : 'old'
 }
 
 export async function projectStatus(root: string): Promise<ProjectStatus> {
@@ -49,9 +61,8 @@ export async function projectStatus(root: string): Promise<ProjectStatus> {
 export function upsertBlock(existing: string | null, body: string): string {
   const block = `${START}\n${body.trim()}\n${END}`
   if (existing === null) return `${block}\n`
-  const s = existing.indexOf(START)
-  const e = existing.indexOf(END, s)
-  if (s !== -1 && e !== -1) return existing.slice(0, s) + block + existing.slice(e + END.length)
+  const b = findBlock(existing)
+  if (b) return existing.slice(0, b.s) + block + existing.slice(b.e)
   return `${existing.replace(/\s*$/, '')}\n\n${block}\n`
 }
 
@@ -93,7 +104,7 @@ export async function scaffoldProject(root: string): Promise<string[]> {
 // Loaded into the agent's context EVERY session (CLAUDE.md / AGENTS.md), so it stays tiny.
 // The details live in .canvas/agent-guide.md, which the agent reads only when it needs them.
 export const RULES_MD = `
-## Driftcanvas design project
+## Shifty design project
 
 The user sees every \`design/**/*.html\` file live as a frame on a canvas next to this terminal;
 saved changes appear instantly.
@@ -110,9 +121,9 @@ saved changes appear instantly.
 `
 
 /** Read on demand (see RULES_MD). Managed by the app: rewritten when it changes. */
-export const AGENT_GUIDE = `# Driftcanvas agent guide
+export const AGENT_GUIDE = `# Shifty agent guide
 
-Managed by driftcanvas (overwritten on update). Read when creating new screens.
+Managed by Shifty (overwritten on update). Read when creating new screens.
 
 ## Files
 - \`design/<page>/<NN-name>.html\`: one frame per file, a complete HTML document. Each

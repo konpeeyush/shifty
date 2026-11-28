@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { RecentProject } from '../shared/types'
 import { ContextMenu, type MenuItem } from './ContextMenu'
 import { Icon } from './icons'
+import logo from './assets/logo.png'
+import mark from './assets/mark.svg?raw'
 
 interface Props {
   visible: boolean
@@ -159,6 +161,10 @@ export function Home({ visible, onNewProject, onOpenFolder, onOpen }: Props) {
   return (
     <div className="home" style={{ display: visible ? undefined : 'none' }}>
       <nav className="home-nav">
+        <div className="home-brand">
+          <span className="home-brand-mark" aria-hidden dangerouslySetInnerHTML={{ __html: mark }} />
+          Shifty
+        </div>
         <label className="home-search">
           <Icon name="search" size={14} />
           <input ref={search} placeholder="Search" value={query} onChange={(e) => setQuery(e.target.value)} />
@@ -200,7 +206,8 @@ export function Home({ visible, onNewProject, onOpenFolder, onOpen }: Props) {
 
         {recents && !recents.length ? (
           <div className="home-welcome">
-            <h2>Welcome to driftcanvas</h2>
+            <img className="home-welcome-logo" src={logo} alt="" draggable={false} />
+            <h2>Welcome to Shifty</h2>
             <p className="dim">Design with the agent you already use. Start a project or open an existing folder.</p>
             <div className="home-welcome-actions">
               <button className="btn primary big" onClick={onNewProject}>

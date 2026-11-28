@@ -20,8 +20,8 @@ export function AskBar({ x, y, agentName, onAsk }: Props) {
 
   useEffect(() => {
     const focus = () => setOpen(true)
-    window.addEventListener('driftcanvas:open-ask', focus)
-    return () => window.removeEventListener('driftcanvas:open-ask', focus)
+    window.addEventListener('shifty:open-ask', focus)
+    return () => window.removeEventListener('shifty:open-ask', focus)
   }, [])
   useEffect(() => {
     if (open) input.current?.focus()

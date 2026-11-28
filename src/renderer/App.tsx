@@ -269,7 +269,7 @@ export function App() {
   const pickImage = async () => insertImagesHere(await window.api.pickImages())
 
   const ask = useCallback((text: string) => {
-    window.dispatchEvent(new CustomEvent('driftcanvas:ask', { detail: { text, selection: selectionRef.current } }))
+    window.dispatchEvent(new CustomEvent('shifty:ask', { detail: { text, selection: selectionRef.current } }))
   }, [])
 
   // ---------- actions shared by shortcuts and the context menu ----------
@@ -344,7 +344,7 @@ export function App() {
       const k = e.key.toLowerCase()
       if (e.key === '/' && selectionRef.current?.node) {
         e.preventDefault()
-        window.dispatchEvent(new Event('driftcanvas:open-ask'))
+        window.dispatchEvent(new Event('shifty:open-ask'))
         return
       }
       if (k === 'r') setTool('rect')
@@ -706,10 +706,10 @@ export function App() {
             <div className="setup-banner">
               <span>
                 {status.hasRules ? (
-                  <>The agent rules in this folder are from an older version of driftcanvas.</>
+                  <>The agent rules in this folder are from an older version of Shifty.</>
                 ) : (
                   <>
-                    This folder has no agent rules yet. Set up adds a driftcanvas section to{' '}
+                    This folder has no agent rules yet. Set up adds a Shifty section to{' '}
                     <code>CLAUDE.md</code> and <code>AGENTS.md</code>
                     {!status.hasTokens && <>, a starter <code>tokens.css</code></>}
                     {!status.hasDesignDir && <> and a <code>design/</code> folder</>}. Existing

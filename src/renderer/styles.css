@@ -1636,6 +1636,41 @@ button.swatch { border: 0; padding: 0; cursor: pointer; }
   gap: 8px;
   text-align: center;
 }
+/* Wordmark: Bricolage Grotesque ExtraBold (OFL), subset to the letters of "Shifty" only. */
+@font-face {
+  font-family: 'Shifty Wordmark';
+  font-weight: 800;
+  font-display: block;
+  src: url('./assets/wordmark.woff2') format('woff2');
+}
+.home-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 6px 14px;
+  font-family: 'Shifty Wordmark', -apple-system, sans-serif;
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: 0.015em;
+  line-height: 1;
+  user-select: none;
+}
+.home-brand-mark { display: flex; height: 30px; color: var(--text); }
+.home-brand-mark svg { height: 100%; width: auto; }
+.home-welcome-logo {
+  width: 88px;
+  height: 88px;
+  margin-bottom: 14px;
+  border-radius: 21px;
+  box-shadow: 0 8px 24px #0006;
+  user-select: none;
+  animation: logo-pop 420ms var(--ease-out) both;
+}
+@keyframes logo-pop {
+  from { opacity: 0; transform: scale(0.88) rotate(-6deg); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) { .home-welcome-logo { animation: none; } }
 .home-welcome h2 { margin: 0; font-size: 24px; font-weight: 600; }
 .home-welcome p { margin: 0 0 16px; font-size: 13px; }
 .home-welcome-actions { display: flex; gap: 10px; }

@@ -1,5 +1,5 @@
-<!-- driftcanvas:start (managed by driftcanvas; edits inside are overwritten) -->
-## Driftcanvas design project
+<!-- shifty:start (managed by Shifty; edits inside are overwritten) -->
+## Shifty design project
 
 The user sees every `design/**/*.html` file live as a frame on a canvas next to this terminal;
 saved changes appear instantly.
@@ -13,4 +13,4 @@ saved changes appear instantly.
 - Use `var(--…)` from `tokens.css`; to restyle everything, change a token, not every file.
 - Don't edit `.canvas/` or this block; the app manages them.
 - Reply in a line or two: what changed, in which frame.
-<!-- driftcanvas:end -->
+<!-- shifty:end -->

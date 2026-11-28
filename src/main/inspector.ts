@@ -11,8 +11,8 @@
  */
 export const INSPECTOR_JS = String.raw`
 (() => {
-  if (window.__driftcanvas) return;
-  window.__driftcanvas = true;
+  if (window.__shifty) return;
+  window.__shifty = true;
   const MAX_DEPTH = 24, MAX_CHILDREN = 300, HTML_LIMIT = 1200;
   const INLINE = /^(br|span|strong|em|b|i|a|small|sup|sub|code|mark|u|s|wbr)$/;
 
