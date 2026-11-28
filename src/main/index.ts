@@ -209,12 +209,18 @@ async function watchProject(root: string) {
     },
     awaitWriteFinish: { stabilityThreshold: 50, pollInterval: 20 }
   })
+  let batch: { path: string; app: boolean }[] = []
   watcher.on('all', (_event, p) => {
     if (project?.root !== root) return
     const rel = relative(root, p).split(sep).join('/')
     if (rel === 'tokens.css' || rel === 'DESIGN.md' || rel === 'design' || rel.startsWith('design/') || rel.startsWith('references')) {
+      // app = written by driftcanvas itself; otherwise by something else (usually the agent)
+      batch.push({ path: rel, app: Date.now() < appWriteUntil })
       clearTimeout(timer)
-      timer = setTimeout(() => win?.webContents.send('project:changed'), 40)
+      timer = setTimeout(() => {
+        win?.webContents.send('project:changed', batch)
+        batch = []
+      }, 40)
     }
   })
 }
@@ -651,9 +657,24 @@ function detectAgents(): Promise<string[]> {
 
 // ---------- IPC ----------
 
+/** Until when file changes count as the app's own writes (see the IPC wrapper below). */
+let appWriteUntil = 0
+const MUTATING = /^(edit:(apply|undo|redo)|artboard:create|frame:|page:|design:(setToken|deleteToken|renameToken|writeMd|createMd)|project:(create|scaffold)|assets:|refs:)/
+
 function registerIpc() {
-  ipcMain.handle('project:get', () => project)
-  ipcMain.handle('project:open', async () => {
+  // Wrap handlers that write project files so the watcher can tell app writes from agent writes.
+  const handle = (channel: string, fn: (e: Electron.IpcMainInvokeEvent, ...args: any[]) => unknown) =>
+    ipcMain.handle(channel, async (e, ...args) => {
+      const mutating = MUTATING.test(channel)
+      if (mutating) appWriteUntil = Date.now() + 2000
+      try {
+        return await fn(e, ...args)
+      } finally {
+        if (mutating) appWriteUntil = Date.now() + 1500
+      }
+    })
+  handle('project:get', () => project)
+  handle('project:open', async () => {
     const res = await dialog.showOpenDialog(win!, {
       title: 'Open project folder',
       properties: ['openDirectory', 'createDirectory']
@@ -662,36 +683,36 @@ function registerIpc() {
     await setProject(res.filePaths[0])
     return project
   })
-  ipcMain.handle('recents:list', () => listRecents())
-  ipcMain.handle('recents:remove', (_e, root: string) => removeRecent(String(root)))
-  ipcMain.handle('project:openPath', async (_e, root: string) => {
+  handle('recents:list', () => listRecents())
+  handle('recents:remove', (_e, root: string) => removeRecent(String(root)))
+  handle('project:openPath', async (_e, root: string) => {
     if (!isDir(String(root))) return { error: 'That folder no longer exists.' }
     await setProject(String(root))
     return {}
   })
-  ipcMain.handle('project:close', () => closeProject())
-  ipcMain.handle('project:create', async () => {
+  handle('project:close', () => closeProject())
+  handle('project:create', async () => {
     try {
       return { project: await createProject() }
     } catch (e) {
       return { error: errorText(e) }
     }
   })
-  ipcMain.handle('shell:reveal', (_e, root: string) => isDir(String(root)) && shell.showItemInFolder(String(root)))
-  ipcMain.handle('project:artboards', (_e, page: string) => listArtboards(page ?? ''))
-  ipcMain.handle('project:pages', () => listPages())
-  ipcMain.handle('page:create', (_e, name: string) => createPage(String(name ?? '')))
-  ipcMain.handle('page:trash', (_e, id: string) => trashPage(String(id ?? '')))
-  ipcMain.handle('page:rename', async (_e, id: string, name: string) => {
+  handle('shell:reveal', (_e, root: string) => isDir(String(root)) && shell.showItemInFolder(String(root)))
+  handle('project:artboards', (_e, page: string) => listArtboards(page ?? ''))
+  handle('project:pages', () => listPages())
+  handle('page:create', (_e, name: string) => createPage(String(name ?? '')))
+  handle('page:trash', (_e, id: string) => trashPage(String(id ?? '')))
+  handle('page:rename', async (_e, id: string, name: string) => {
     try {
       return await renamePage(String(id ?? ''), String(name ?? ''))
     } catch (e) {
       return { error: errorText(e) }
     }
   })
-  ipcMain.handle('artboard:create', (_e, page: string, preset: FramePreset) => createArtboard(page ?? '', preset))
-  ipcMain.handle('selection:set', (_e, sel: Selection | null) => writeSelection(sel))
-  ipcMain.handle('tokens:list', () => listTokens())
+  handle('artboard:create', (_e, page: string, preset: FramePreset) => createArtboard(page ?? '', preset))
+  handle('selection:set', (_e, sel: Selection | null) => writeSelection(sel))
+  handle('tokens:list', () => listTokens())
   // ---------- design context (Design tab) ----------
   const inProject = <T,>(fn: (root: string) => Promise<T>) => async () => {
     if (!project) return { error: 'No project open' }
@@ -701,27 +722,27 @@ function registerIpc() {
       return { error: errorText(e) }
     }
   }
-  ipcMain.handle('design:tokens', () => (project ? design.readTokens(project.root) : { tokens: [], hasDark: false, exists: false }))
-  ipcMain.handle('design:setToken', (_e, name: string, value: string, mode: 'light' | 'dark') =>
+  handle('design:tokens', () => (project ? design.readTokens(project.root) : { tokens: [], hasDark: false, exists: false }))
+  handle('design:setToken', (_e, name: string, value: string, mode: 'light' | 'dark') =>
     inProject((root) => design.editTokens(root, (css) => design.setTokenCss(css, String(name), String(value), mode)))()
   )
-  ipcMain.handle('design:deleteToken', (_e, name: string) =>
+  handle('design:deleteToken', (_e, name: string) =>
     inProject((root) => design.editTokens(root, (css) => design.deleteTokenCss(css, String(name))))()
   )
-  ipcMain.handle('design:renameToken', (_e, from: string, to: string) =>
+  handle('design:renameToken', (_e, from: string, to: string) =>
     inProject((root) => design.renameToken(root, String(from), String(to)))()
   )
-  ipcMain.handle('design:readMd', () => (project ? design.readDesignMd(project.root) : null))
-  ipcMain.handle('design:writeMd', (_e, text: string) => inProject((root) => design.writeDesignMd(root, String(text)))())
-  ipcMain.handle('design:createMd', () =>
+  handle('design:readMd', () => (project ? design.readDesignMd(project.root) : null))
+  handle('design:writeMd', (_e, text: string) => inProject((root) => design.writeDesignMd(root, String(text)))())
+  handle('design:createMd', () =>
     inProject(async (root) => {
       if ((await design.readDesignMd(root)) === null) await design.writeDesignMd(root, design.DESIGN_MD_TEMPLATE)
       return design.readDesignMd(root)
     })()
   )
-  ipcMain.handle('refs:list', () => (project ? design.listReferences(project.root) : []))
-  ipcMain.handle('refs:addImages', (_e, paths: string[]) => inProject((root) => design.addReferenceImages(root, paths.map(String)))())
-  ipcMain.handle('refs:pickImages', async () => {
+  handle('refs:list', () => (project ? design.listReferences(project.root) : []))
+  handle('refs:addImages', (_e, paths: string[]) => inProject((root) => design.addReferenceImages(root, paths.map(String)))())
+  handle('refs:pickImages', async () => {
     const r = await dialog.showOpenDialog(win!, {
       title: 'Add references',
       properties: ['openFile', 'multiSelections'],
@@ -729,16 +750,16 @@ function registerIpc() {
     })
     return r.canceled ? { ok: [] } : inProject((root) => design.addReferenceImages(root, r.filePaths))()
   })
-  ipcMain.handle('refs:addLink', (_e, url: string, title: string) => inProject((root) => design.addReferenceLink(root, String(url), String(title ?? '')))())
-  ipcMain.handle('refs:update', (_e, id: string, p: { title?: string; note?: string }) =>
+  handle('refs:addLink', (_e, url: string, title: string) => inProject((root) => design.addReferenceLink(root, String(url), String(title ?? '')))())
+  handle('refs:update', (_e, id: string, p: { title?: string; note?: string }) =>
     inProject((root) => design.updateReference(root, String(id), { title: p?.title, note: p?.note }))()
   )
-  ipcMain.handle('refs:remove', (_e, id: string) => inProject((root) => design.removeReference(root, String(id), (p) => shell.trashItem(p)))())
-  ipcMain.handle('refs:clipboardImage', async () => {
+  handle('refs:remove', (_e, id: string) => inProject((root) => design.removeReference(root, String(id), (p) => shell.trashItem(p)))())
+  handle('refs:clipboardImage', async () => {
     const a = await clipboardImageToAsset('references')
     return a ? inProject((root) => design.listReferences(root))() : { ok: null }
   })
-  ipcMain.handle('edit:apply', async (_e, file: string, ops: EditOp[]) => {
+  handle('edit:apply', async (_e, file: string, ops: EditOp[]) => {
     if (!project) return { error: 'No project open' }
     try {
       return await applyEdits(project.root, file, ops)
@@ -746,7 +767,7 @@ function registerIpc() {
       return { error: errorText(e) }
     }
   })
-  ipcMain.handle('edit:source', async (_e, file: string, selector: string) => {
+  handle('edit:source', async (_e, file: string, selector: string) => {
     if (!project) return { error: 'No project open' }
     try {
       return { html: await readSource(project.root, file, selector) }
@@ -754,22 +775,22 @@ function registerIpc() {
       return { error: errorText(e) }
     }
   })
-  ipcMain.handle('clipboard:write', (_e, text: string) => clipboard.writeText(String(text)))
-  ipcMain.handle('clipboard:read', () => clipboard.readText())
-  ipcMain.handle('frame:duplicate', (_e, file: string) => duplicateFrame(file))
-  ipcMain.handle('frame:trash', (_e, file: string) => trashFrame(file))
-  ipcMain.handle('layout:get', () => readLayout())
-  ipcMain.handle('layout:set', (_e, positions: Positions) => writeLayout(positions))
-  ipcMain.handle('edit:undo', () => (project ? undo(project.root).catch((e) => ({ file: null, error: errorText(e) })) : null))
-  ipcMain.handle('edit:redo', () => (project ? redo(project.root).catch((e) => ({ file: null, error: errorText(e) })) : null))
-  ipcMain.handle('project:status', () => (project ? projectStatus(project.root) : null))
-  ipcMain.handle('project:scaffold', () => (project ? scaffoldProject(project.root) : []))
-  ipcMain.handle('agents:detect', () => detectAgents())
-  ipcMain.handle('pty:start', (_e, id: string, cols: number, rows: number, agent?: string, prompt?: string) =>
+  handle('clipboard:write', (_e, text: string) => clipboard.writeText(String(text)))
+  handle('clipboard:read', () => clipboard.readText())
+  handle('frame:duplicate', (_e, file: string) => duplicateFrame(file))
+  handle('frame:trash', (_e, file: string) => trashFrame(file))
+  handle('layout:get', () => readLayout())
+  handle('layout:set', (_e, positions: Positions) => writeLayout(positions))
+  handle('edit:undo', () => (project ? undo(project.root).catch((e) => ({ file: null, error: errorText(e) })) : null))
+  handle('edit:redo', () => (project ? redo(project.root).catch((e) => ({ file: null, error: errorText(e) })) : null))
+  handle('project:status', () => (project ? projectStatus(project.root) : null))
+  handle('project:scaffold', () => (project ? scaffoldProject(project.root) : []))
+  handle('agents:detect', () => detectAgents())
+  handle('pty:start', (_e, id: string, cols: number, rows: number, agent?: string, prompt?: string) =>
     startPty(String(id), cols, rows, agent, prompt ? String(prompt) : undefined)
   )
-  ipcMain.handle('assets:import', (_e, paths: string[]) => importAssets(paths.map(String)))
-  ipcMain.handle('assets:pick', async () => {
+  handle('assets:import', (_e, paths: string[]) => importAssets(paths.map(String)))
+  handle('assets:pick', async () => {
     const r = await dialog.showOpenDialog(win!, {
       title: 'Insert image',
       properties: ['openFile', 'multiSelections'],
@@ -777,7 +798,7 @@ function registerIpc() {
     })
     return r.canceled ? [] : importAssets(r.filePaths)
   })
-  ipcMain.handle('assets:clipboardImage', () => clipboardImageToAsset('assets'))
+  handle('assets:clipboardImage', () => clipboardImageToAsset('assets'))
   ipcMain.on('pty:kill', (_e, id: string) => killPty(String(id)))
   ipcMain.on('pty:input', (_e, id: string, data: string) => terms.get(id)?.write(data))
   ipcMain.on('pty:resize', (_e, id: string, cols: number, rows: number) => {

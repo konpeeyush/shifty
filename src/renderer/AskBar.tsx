@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Icon } from './icons'
 
 interface Props {
-  /** Screen position (canvas-relative) of the selection's top-left corner */
+  /** Canvas-relative position of the pill's top-RIGHT corner */
   x: number
   y: number
   agentName: string
@@ -38,7 +38,7 @@ export function AskBar({ x, y, agentName, onAsk }: Props) {
   return (
     <div
       className={`ask-bar${open ? ' open' : ''}`}
-      style={{ left: x, top: y }}
+      style={{ left: x, top: y, translate: '-100% 0' }}
       onPointerDown={(e) => e.stopPropagation()}
       onDoubleClick={(e) => e.stopPropagation()}
       onContextMenu={(e) => e.stopPropagation()}

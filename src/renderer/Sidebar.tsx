@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { Project, Selection } from '../shared/types'
 import { TerminalView } from './TerminalView'
 import { Icon, type IconName } from './icons'
+import { markFrame } from './agentActivity'
 
 /** Agent CLIs we know how to show; detection decides which appear in the rail. */
 const AGENTS: Record<string, { label: string; icon: IconName; color?: string }> = {
@@ -78,9 +79,11 @@ export function Sidebar({ project, width, collapsed, onCollapsed }: Props) {
       if (current) {
         window.api.ptyInput(ptyId(current), message + '\r')
         setActive(current.id)
+        if (selection) markFrame(selection.file, current.id, true)
       } else {
         const agent = ag?.find((a) => a === 'claude') ?? ag?.[0]
         if (!agent) return
+        if (selection) markFrame(selection.file, agent, true)
         setSessions((s) => [...s.filter((x) => x.id !== agent), { id: agent, run: Date.now(), prompt: message }])
         setActive(agent)
       }

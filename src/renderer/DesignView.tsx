@@ -8,34 +8,39 @@ export type DesignSection = 'brief' | 'theme' | 'references'
 
 interface Props {
   section: DesignSection
-  onSection: (s: DesignSection) => void
   mode: ThemeMode
   onMode: (m: ThemeMode) => void
   notify: (msg: string) => void
 }
 
+/** Sidebar list of the design-context sections (shown in the left sidebar in Design mode). */
+export function DesignNav({ section, onSection }: { section: DesignSection; onSection: (s: DesignSection) => void }) {
+  return (
+    <nav className="design-nav">
+      {(
+        [
+          ['brief', 'Brief', 'brief', 'DESIGN.md'],
+          ['theme', 'Theme', 'palette', 'tokens.css'],
+          ['references', 'References', 'references', 'references/']
+        ] as const
+      ).map(([id, label, icon, file]) => (
+        <button key={id} className={`design-nav-item${section === id ? ' on' : ''}`} onClick={() => onSection(id)}>
+          <Icon name={icon} size={15} />
+          <span>{label}</span>
+          <span className="dim mono">{file}</span>
+        </button>
+      ))}
+      <p className="design-nav-hint dim">
+        Your agent reads these files before designing new screens, so it follows your brief, tokens and references.
+      </p>
+    </nav>
+  )
+}
+
 /** The project's design context: DESIGN.md, tokens, references — files the agent reads too. */
-export function DesignView({ section, onSection, mode, onMode, notify }: Props) {
+export function DesignView({ section, mode, onMode, notify }: Props) {
   return (
     <div className="design-view">
-      <nav className="design-nav">
-        {(
-          [
-            ['brief', 'Brief', 'brief', 'DESIGN.md'],
-            ['theme', 'Theme', 'palette', 'tokens.css'],
-            ['references', 'References', 'references', 'references/']
-          ] as const
-        ).map(([id, label, icon, file]) => (
-          <button key={id} className={`design-nav-item${section === id ? ' on' : ''}`} onClick={() => onSection(id)}>
-            <Icon name={icon} size={15} />
-            <span>{label}</span>
-            <span className="dim mono">{file}</span>
-          </button>
-        ))}
-        <p className="design-nav-hint dim">
-          Your agent reads these files before designing new screens, so it follows your brief, tokens and references.
-        </p>
-      </nav>
       <div className="design-body">
         {section === 'brief' && <Brief notify={notify} />}
         {section === 'theme' && (

@@ -82,7 +82,8 @@ const api = {
   onPtyData: listener<[string, string]>('pty:data'),
   onPtyExit: listener<[string, number]>('pty:exit'),
   onProjectOpened: listener<[Project | null]>('project:opened'),
-  onProjectChanged: listener<[]>('project:changed'),
+  /** Changed project paths; `app` = written by driftcanvas itself (not the agent). */
+  onProjectChanged: listener<[{ path: string; app: boolean }[]?]>('project:changed'),
   onMenu: (name: 'undo' | 'redo', cb: () => void) => listener<[]>(`menu:${name}`)(cb)
 }
 

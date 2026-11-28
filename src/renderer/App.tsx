@@ -18,11 +18,12 @@ import { Inspector } from './Inspector'
 import { useEditing } from './useEditing'
 import { ContextMenu, type MenuItem } from './ContextMenu'
 import { Home } from './Home'
-import { DesignView, type DesignSection } from './DesignView'
+import { DesignNav, DesignView, type DesignSection } from './DesignView'
 import { ThemeList, type ThemeMode } from './Theme'
 import { setFrameTheme } from './bridge'
 import { Icon } from './icons'
 import { ConfirmDialog } from './controls'
+import { useFrameAgents } from './agentActivity'
 import { placeAt, isContainer } from './placement'
 import { parentSelector as parentOf } from './bridge'
 
@@ -89,6 +90,7 @@ export function App() {
   }, [])
 
   const editing = useEditing({ project, selection, select, setArtboards })
+  const frameAgents = useFrameAgents()
   // Keep showing the last selection while the inspector slides closed.
   const lastSelection = useRef(selection)
   if (selection) lastSelection.current = selection
@@ -575,19 +577,20 @@ export function App() {
       />
       {notice && <div className="toast app-toast">{notice}</div>}
       <main className="workspace" style={{ display: home ? 'none' : undefined }}>
-        {project && stageMode === 'canvas' && leftCollapsed && (
+        {project && leftCollapsed && (
           <div className="left-rail">
             <button className="rail-btn" title="Show sidebar" onClick={() => setLeftCollapsed(false)}>
               <Icon name="sidebarLeftOpen" size={18} />
             </button>
           </div>
         )}
-        {project && stageMode === 'canvas' && (
+        {project && (
           <div className={`left-wrap${leftCollapsed ? ' collapsed' : ''}`} aria-hidden={leftCollapsed}>
           <LayersPanel
             projectName={project.name}
             onCollapse={() => setLeftCollapsed(true)}
             theme={<ThemeList mode={themeMode} onMode={setThemeMode} />}
+            designNav={stageMode === 'design' ? <DesignNav section={designSection} onSection={setDesignSection} /> : undefined}
             pages={pages}
             page={page}
             onPage={(id) => {
@@ -654,7 +657,6 @@ export function App() {
           {project && stageMode === 'design' && (
             <DesignView
               section={designSection}
-              onSection={setDesignSection}
               mode={themeMode}
               onMode={setThemeMode}
               notify={notify}
@@ -688,6 +690,7 @@ export function App() {
             onMoveAbsolute={(left, top) => editing.editStyle({ left: `${left}px`, top: `${top}px` })}
             agentName={agentName}
             onAsk={ask}
+            frameAgents={frameAgents}
             positions={positions}
             onMoveFrames={(moved) => {
               setPositions((p) => ({ ...p, ...moved }))
@@ -725,8 +728,12 @@ export function App() {
             </div>
           )}
         </section>
-        <div className={`inspector-wrap right-panel${project && stageMode === 'canvas' ? ' open' : ''}`} aria-hidden={stageMode !== 'canvas'}>
-          {selection && shown ? (
+        {/* Slides in only when something is selected (and the canvas is showing). */}
+        <div
+          className={`inspector-wrap right-panel${project && stageMode === 'canvas' && selection ? ' open' : ''}`}
+          aria-hidden={!selection || stageMode !== 'canvas'}
+        >
+          {shown && (
             <Inspector
               selection={shown}
               artboard={artboards.find((a) => a.file === shown.file) ?? null}
@@ -737,14 +744,6 @@ export function App() {
               onFrameSize={(w, h) => editing.resizeFrame(shown.file, w, h)}
               onFrameTitle={(t) => editing.renameFrame(shown.file, t)}
             />
-          ) : (
-            <div className="right-empty dim">
-              <Icon name="move" size={20} />
-              <p>Select a frame or layer to edit its layout, fill, text and effects.</p>
-              <p>
-                Press <kbd>/</kbd> on a selection to ask {agentName}.
-              </p>
-            </div>
           )}
         </div>
         {!agentsCollapsed && (

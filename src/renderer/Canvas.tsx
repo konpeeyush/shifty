@@ -3,6 +3,7 @@ import { FRAME_PRESETS, type Artboard, type FramePreset, type Project, type Rect
 import { childLayout, hitTest, parentSelector, registerFrame } from './bridge'
 import { indexFromPoint } from './placement'
 import { AskBar } from './AskBar'
+import { DotLogo } from './DotLogo'
 import type { ChildLayout, NodeInfo } from '../shared/types'
 import type { Tool } from './Toolbar'
 import { Icon } from './icons'
@@ -57,6 +58,8 @@ interface Props {
   onMoveAbsolute: (left: number, top: number) => void
   agentName: string
   onAsk: (text: string) => void
+  /** Frame file → agent working on it (shows an animated logo before the title) */
+  frameAgents: Record<string, string>
 }
 
 type Handle = 'nw' | 'ne' | 'sw' | 'se'
@@ -68,7 +71,7 @@ const sizeLabel = (n: number, mode?: SizeMode) =>
 export function Canvas(props: Props) {
   const { project, artboards, loaded, selection, hover, tool, reveal } = props
   const { onSelect, onHover, onCreateFrame, editingText, onEditText, onResizeNode, onResizeFrame, onContextMenu } = props
-  const { positions, onMoveFrames, onPlace, onDropFiles, onReorder, onMoveAbsolute, agentName, onAsk } = props
+  const { positions, onMoveFrames, onPlace, onDropFiles, onReorder, onMoveAbsolute, agentName, onAsk, frameAgents } = props
   const [drag, setDrag] = useState<{ file: string; left: number; top: number } | null>(null)
   /** Insertion line while reordering by drag (world coordinates) */
   const [dropLine, setDropLine] = useState<{ x: number; y: number; w: number; h: number } | null>(null)
@@ -476,6 +479,27 @@ export function Canvas(props: Props) {
   const hoverBox = sameTarget(hover, selection) ? null : box(hover)
   const z = view.zoom
 
+  /**
+   * Where the Ask pill goes (canvas coordinates, right edge anchored): above the selection's
+   * top-right corner, or below it when that would cover the frame's title.
+   */
+  const askPlacement = (b: Rect, file: string) => {
+    const left = view.x + b.x * z
+    const right = view.x + (b.x + b.width) * z
+    const top = view.y + b.y * z
+    const bottom = view.y + (b.y + b.height) * z
+    const W = 92 // pill width (closed)
+    const above = { x: Math.max(left + W, right), y: top - 36 }
+    const host = ref.current?.getBoundingClientRect()
+    const label = ref.current?.querySelector<HTMLElement>(`.artboard-label[data-file="${CSS.escape(file)}"]`)?.getBoundingClientRect()
+    if (host && label) {
+      const l = { x1: label.left - host.left - 4, y1: label.top - host.top - 4, x2: label.right - host.left + 4, y2: label.bottom - host.top + 4 }
+      const hits = above.x - W < l.x2 && above.x > l.x1 && above.y < l.y2 && above.y + 28 > l.y1
+      if (hits || above.y < 8) return { x: above.x, y: bottom + 34 }
+    }
+    return { x: above.x, y: Math.max(8, above.y) }
+  }
+
   const cursor = panning || drag ? 'grabbing' : nodeDragging ? 'move' : panMode ? 'grab' : tool === 'frame' || tool === 'rect' ? 'crosshair' : tool === 'text' ? 'text' : 'default'
 
   return (
@@ -535,6 +559,14 @@ export function Canvas(props: Props) {
               height={a.height}
               style={editingText === a.file ? { pointerEvents: 'auto' } : undefined}
             />
+            {frameAgents[a.file] && (
+              // Agent working on this frame: soft blur + dim over the frame, logo on top.
+              <div className="agent-overlay">
+                <div className="agent-overlay-logo" style={{ transform: `scale(${Math.min(1 / z, (a.width * 0.6) / 120)})` }}>
+                  <DotLogo agent={frameAgents[a.file]} size={120} />
+                </div>
+              </div>
+            )}
           </div>
         ))}
 
@@ -567,12 +599,7 @@ export function Canvas(props: Props) {
       </div>
 
       {selBox && selection?.node && tool === 'move' && !editingText && !nodeDragging && !panning && (
-        <AskBar
-          x={Math.max(8, view.x + selBox.x * z)}
-          y={Math.max(8, view.y + selBox.y * z - 36)}
-          agentName={agentName}
-          onAsk={onAsk}
-        />
+        <AskBar {...askPlacement(selBox, selection.file)} agentName={agentName} onAsk={onAsk} />
       )}
       {!project && (
         <div className="canvas-empty">

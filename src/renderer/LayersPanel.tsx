@@ -24,6 +24,8 @@ interface Props {
   /** Content of the Theme tab (the token list) */
   theme: React.ReactNode
   onCollapse: () => void
+  /** Design mode: show this (the Brief / Theme / References list) instead of the tabs */
+  designNav?: React.ReactNode
 }
 
 type Zone = 'before' | 'after' | 'inside'
@@ -47,7 +49,7 @@ const contains = (ancestor: string, selector: string) => selector.startsWith(anc
 
 export function LayersPanel(props: Props) {
   const { pages, page, onPage, onCreatePage, artboards, selection, onSelect, onHover, onContextMenu, onPageMenu } = props
-  const { renamingPage, onRenamingPage, onRenamePage, onMoveNode, projectName, theme, onCollapse } = props
+  const { renamingPage, onRenamingPage, onRenamePage, onMoveNode, projectName, theme, onCollapse, designNav } = props
   const [tab, setTab] = useState<'design' | 'theme'>(() => (localStorage.getItem('leftTab') as 'design' | 'theme') || 'design')
   const [pagesOpen, setPagesOpen] = useState(() => localStorage.getItem('pagesOpen') !== '0')
   const pickTab = (t: 'design' | 'theme') => {
@@ -188,6 +190,8 @@ export function LayersPanel(props: Props) {
           <Icon name="sidebarLeft" size={16} />
         </button>
       </div>
+      {designNav ?? (
+      <>
       <div className="left-tabs seg">
         <button className={tab === 'design' ? 'on' : ''} onClick={() => pickTab('design')}>
           Design
@@ -309,6 +313,8 @@ export function LayersPanel(props: Props) {
           {!artboards.length && <div className="layer-empty">No frames on this page</div>}
         </div>
       </div>
+      </>
+      )}
       </>
       )}
     </aside>
