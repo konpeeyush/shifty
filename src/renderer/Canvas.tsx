@@ -547,7 +547,9 @@ export function Canvas(props: Props) {
             <div
               className={`artboard-label${selection?.file === a.file ? ' active' : ''}`}
               data-file={a.file}
-              style={{ transform: `scale(${1 / z})` }}
+              // Never wider than the frame on screen (no overlap when zoomed out); hidden when tiny.
+              style={{ transform: `scale(${1 / z})`, maxWidth: a.width * z, display: a.width * z < 24 ? 'none' : undefined }}
+              title={a.name}
             >
               {a.name}
             </div>

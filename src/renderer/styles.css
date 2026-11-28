@@ -2173,3 +2173,15 @@ span.swatch { cursor: inherit; }
 /* agent overlay: the frame goes dark, the animated logo sits on top (no card, no label) */
 .agent-overlay { background: #0b0b0dd9; backdrop-filter: blur(4px); }
 .agent-overlay-logo { display: flex; transform-origin: center; }
+
+/* frame titles truncate to the frame's width instead of running into neighbours */
+.artboard-label { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- empty states sit in the centre of their area ---------- */
+.design-body { display: flex; flex-direction: column; }
+.design-body > .brief, .design-body > .design-theme { width: 100%; }
+.references { display: flex; flex-direction: column; flex: 1; width: 100%; }
+.design-empty { margin: auto; padding-bottom: 40px; }
+.home-main { display: flex; flex-direction: column; }
+.home-head, .project-grid, .project-list { width: 100%; }
+.home-welcome { margin: auto; padding-bottom: 60px; }
