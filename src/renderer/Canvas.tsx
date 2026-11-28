@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { Artboard, Project, Rect, Selection } from '../shared/types'
+import { FRAME_PRESETS, type Artboard, type FramePreset, type Project, type Rect, type Selection, type SizeMode } from '../shared/types'
 import { hitTest, registerFrame } from './bridge'
 import type { Tool } from './Toolbar'
 import { Icon } from './icons'
@@ -19,6 +19,9 @@ interface View {
 type Placed = Artboard & { left: number; top: number }
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
+const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
+const VIEW_MS = 240
+const easeOut = (t: number) => 1 - Math.pow(1 - t, 3)
 const round = (n: number) => Math.round(n * 10) / 10
 
 interface Props {
@@ -32,11 +35,29 @@ interface Props {
   onSelect: (sel: Selection | null) => void
   onHover: (sel: Selection | null) => void
   onCreateFrame: () => void
+  /** File whose frame is in inline text editing (receives pointer events) */
+  editingText: string | null
+  onEditText: () => void
+  onResizeNode: (width: number, height: number) => void
+  onResizeFrame: (file: string, width: number, height: number) => void
+  onContextMenu: (target: Selection | null, x: number, y: number) => void
+  /** Saved frame positions (.canvas/layout.json); frames without one are auto-placed */
+  positions: Record<string, { x: number; y: number }>
+  onMoveFrames: (positions: Record<string, { x: number; y: number }>) => void
+  onAddFrame: (size: FramePreset) => void
 }
+
+type Handle = 'nw' | 'ne' | 'sw' | 'se'
+const HANDLES: Handle[] = ['nw', 'ne', 'sw', 'se']
+
+const sizeLabel = (n: number, mode?: SizeMode) =>
+  mode === 'fit' ? `Fit ${round(n)}` : mode === 'fill' ? `Fill ${round(n)}` : `${round(n)}`
 
 export function Canvas(props: Props) {
   const { project, artboards, loaded, selection, hover, tool, reveal } = props
-  const { onSelect, onHover, onCreateFrame } = props
+  const { onSelect, onHover, onCreateFrame, editingText, onEditText, onResizeNode, onResizeFrame, onContextMenu } = props
+  const { positions, onMoveFrames } = props
+  const [drag, setDrag] = useState<{ file: string; left: number; top: number } | null>(null)
   const ref = useRef<HTMLDivElement>(null)
   const [view, setView] = useState<View>({ x: 80, y: 80, zoom: 0.5 })
   const [panning, setPanning] = useState(false)
@@ -44,8 +65,18 @@ export function Canvas(props: Props) {
   const fitted = useRef(false)
   const viewRef = useRef(view)
   viewRef.current = view
-  const pointer = useRef<{ px: number; py: number; x: number; y: number; pan: boolean } | null>(null)
+  const pointer = useRef<{
+    px: number
+    py: number
+    x: number
+    y: number
+    pan: boolean
+    label?: string
+    /** Frame that a drag would move, with its position at pointer down */
+    frame?: { file: string; left: number; top: number }
+  } | null>(null)
   const hoverReq = useRef(0)
+  const resizing = useRef<{ handle: Handle; px: number; py: number; w: number; h: number } | null>(null)
 
   useEffect(() => {
     fitted.current = false
@@ -53,24 +84,60 @@ export function Canvas(props: Props) {
 
   // ---------- layout ----------
 
+  // Saved positions win; the rest flow left to right after the right-most saved frame.
   const layout = useMemo<Placed[]>(() => {
     let x = 0
+    for (const a of artboards) {
+      const p = positions[a.file]
+      if (p) x = Math.max(x, p.x + a.width + GAP)
+    }
     return artboards.map((a) => {
+      if (drag?.file === a.file) return { ...a, left: drag.left, top: drag.top }
+      const p = positions[a.file]
+      if (p) return { ...a, left: p.x, top: p.y }
       const placed = { ...a, left: x, top: 0 }
       x += a.width + GAP
       return placed
     })
-  }, [artboards])
+  }, [artboards, positions, drag])
 
   const byFile = useMemo(() => new Map(layout.map((a) => [a.file, a])), [layout])
 
   const bounds = useMemo(() => {
     if (!layout.length) return null
-    const last = layout[layout.length - 1]
-    return { width: last.left + last.width, height: Math.max(...layout.map((a) => a.height)) }
+    const minX = Math.min(...layout.map((a) => a.left))
+    const minY = Math.min(...layout.map((a) => a.top))
+    return {
+      x: minX,
+      y: minY,
+      width: Math.max(...layout.map((a) => a.left + a.width)) - minX,
+      height: Math.max(...layout.map((a) => a.top + a.height)) - minY
+    }
   }, [layout])
 
-  const fit = useCallback(() => {
+  // Smoothly move the camera (zoom buttons, fit, reveal). Wheel/pinch/drag stay direct.
+  const anim = useRef(0)
+  const stopAnim = () => cancelAnimationFrame(anim.current)
+  const animateTo = useCallback((to: View) => {
+    cancelAnimationFrame(anim.current)
+    if (reduceMotion()) return setView(to)
+    const from = viewRef.current
+    const t0 = performance.now()
+    const step = (t: number) => {
+      const k = Math.min(1, (t - t0) / VIEW_MS)
+      const e = easeOut(k)
+      setView({
+        // zoom interpolates in log space so it feels even
+        zoom: Math.exp(Math.log(from.zoom) + (Math.log(to.zoom) - Math.log(from.zoom)) * e),
+        x: from.x + (to.x - from.x) * e,
+        y: from.y + (to.y - from.y) * e
+      })
+      if (k < 1) anim.current = requestAnimationFrame(step)
+    }
+    anim.current = requestAnimationFrame(step)
+  }, [])
+
+  const fit = useCallback((animate = true) => {
     const el = ref.current
     if (!el || !bounds) return
     const zoom = clamp(
@@ -81,17 +148,19 @@ export function Canvas(props: Props) {
       MIN_ZOOM,
       1
     )
-    setView({
+    const to = {
       zoom,
-      x: (el.clientWidth - bounds.width * zoom) / 2,
-      y: (el.clientHeight - bounds.height * zoom) / 2
-    })
-  }, [bounds])
+      x: (el.clientWidth - bounds.width * zoom) / 2 - bounds.x * zoom,
+      y: (el.clientHeight - bounds.height * zoom) / 2 - bounds.y * zoom
+    }
+    if (animate) animateTo(to)
+    else setView(to)
+  }, [bounds, animateTo])
 
   useEffect(() => {
     if (!fitted.current && bounds) {
       fitted.current = true
-      fit()
+      fit(false)
     }
   }, [bounds, fit])
 
@@ -100,31 +169,38 @@ export function Canvas(props: Props) {
     const el = ref.current
     const a = reveal && byFile.get(reveal.file)
     if (!el || !a) return
-    setView((v) => {
-      const zoom = Math.min(
-        v.zoom,
-        (el.clientWidth - FIT_PADDING * 2) / a.width,
-        (el.clientHeight - FIT_PADDING * 2) / a.height
-      )
-      return {
-        zoom,
-        x: el.clientWidth / 2 - (a.left + a.width / 2) * zoom,
-        y: el.clientHeight / 2 - (a.top + a.height / 2) * zoom
-      }
+    const zoom = Math.min(
+      viewRef.current.zoom,
+      (el.clientWidth - FIT_PADDING * 2) / a.width,
+      (el.clientHeight - FIT_PADDING * 2) / a.height
+    )
+    animateTo({
+      zoom,
+      x: el.clientWidth / 2 - (a.left + a.width / 2) * zoom,
+      y: el.clientHeight / 2 - (a.top + a.height / 2) * zoom
     })
-  }, [reveal, byFile])
+  }, [reveal, byFile, animateTo])
 
-  const zoomAt = useCallback((factor: number, sx?: number, sy?: number) => {
-    const el = ref.current
-    if (!el) return
-    const mx = sx ?? el.clientWidth / 2
-    const my = sy ?? el.clientHeight / 2
-    setView((v) => {
-      const zoom = clamp(v.zoom * factor, MIN_ZOOM, MAX_ZOOM)
-      const k = zoom / v.zoom
-      return { zoom, x: mx - (mx - v.x) * k, y: my - (my - v.y) * k }
-    })
-  }, [])
+  const zoomAt = useCallback(
+    (factor: number, sx?: number, sy?: number, animate = false) => {
+      const el = ref.current
+      if (!el) return
+      const mx = sx ?? el.clientWidth / 2
+      const my = sy ?? el.clientHeight / 2
+      const target = (v: View) => {
+        const zoom = clamp(v.zoom * factor, MIN_ZOOM, MAX_ZOOM)
+        const k = zoom / v.zoom
+        return { zoom, x: mx - (mx - v.x) * k, y: my - (my - v.y) * k }
+      }
+      if (animate) animateTo(target(viewRef.current))
+      else {
+        stopAnim()
+        setView(target)
+      }
+    },
+    [animateTo]
+  )
+  const zoomBy = (f: number) => zoomAt(f, undefined, undefined, true)
 
   // ---------- input: wheel, keys ----------
 
@@ -137,6 +213,7 @@ export function Canvas(props: Props) {
         const rect = el.getBoundingClientRect()
         zoomAt(Math.exp(-clamp(e.deltaY, -50, 50) * 0.01), e.clientX - rect.left, e.clientY - rect.top)
       } else {
+        stopAnim()
         setView((v) => ({ ...v, x: v.x - e.deltaX, y: v.y - e.deltaY }))
       }
     }
@@ -156,9 +233,9 @@ export function Canvas(props: Props) {
       }
       if (!(e.metaKey || e.ctrlKey)) return
       if (e.key === '0') fit()
-      else if (e.key === '=' || e.key === '+') zoomAt(1.25)
-      else if (e.key === '-') zoomAt(0.8)
-      else if (e.key === '1') zoomAt(1 / viewRef.current.zoom)
+      else if (e.key === '=' || e.key === '+') zoomAt(1.25, undefined, undefined, true)
+      else if (e.key === '-') zoomAt(0.8, undefined, undefined, true)
+      else if (e.key === '1') zoomAt(1 / viewRef.current.zoom, undefined, undefined, true)
       else return
       e.preventDefault()
     }
@@ -202,18 +279,61 @@ export function Canvas(props: Props) {
 
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if ((e.target as HTMLElement).closest('.canvas-controls, .canvas-empty')) return
+    const handle = (e.target as HTMLElement).closest<HTMLElement>('.handle')?.dataset.handle as Handle | undefined
+    if (handle && selBox && e.button === 0) {
+      e.stopPropagation()
+      e.currentTarget.setPointerCapture(e.pointerId)
+      resizing.current = { handle, px: e.clientX, py: e.clientY, w: selBox.width, h: selBox.height }
+      return
+    }
     if (e.button !== 0 && e.button !== 1) return
     e.currentTarget.setPointerCapture(e.pointerId)
     ref.current?.focus()
     const pan = panMode || e.button === 1
-    pointer.current = { px: e.clientX, py: e.clientY, x: view.x, y: view.y, pan }
+    if (pan) stopAnim()
+    // Read the label now: after pointer capture, pointerup targets the canvas itself.
+    const label = (e.target as HTMLElement).closest<HTMLElement>('.artboard-label')?.dataset.file
+    // A frame can be dragged by its label, or from inside once the frame itself is selected.
+    const hit = !pan && tool === 'move' ? pick(e.clientX, e.clientY) : null
+    const frameFile = label ?? (hit && selection && !selection.node && selection.file === hit.a.file ? hit.a.file : undefined)
+    const fa = frameFile ? byFile.get(frameFile) : undefined
+    pointer.current = {
+      px: e.clientX,
+      py: e.clientY,
+      x: view.x,
+      y: view.y,
+      pan,
+      label,
+      frame: fa ? { file: fa.file, left: fa.left, top: fa.top } : undefined
+    }
     if (pan) setPanning(true)
   }
 
   const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const rz = resizing.current
+    if (rz && selection) {
+      const z = viewRef.current.zoom
+      const dx = (e.clientX - rz.px) / z
+      const dy = (e.clientY - rz.py) / z
+      const w = rz.w + (rz.handle.includes('e') ? dx : -dx)
+      const h = rz.h + (rz.handle.includes('s') ? dy : -dy)
+      if (selection.node) onResizeNode(w, h)
+      else onResizeFrame(selection.file, w, h)
+      return
+    }
     const p = pointer.current
     if (p?.pan) {
       setView((v) => ({ ...v, x: p.x + e.clientX - p.px, y: p.y + e.clientY - p.py }))
+      return
+    }
+    if (p?.frame && (drag || Math.hypot(e.clientX - p.px, e.clientY - p.py) > CLICK_SLOP)) {
+      const z = viewRef.current.zoom
+      onHover(null)
+      setDrag({
+        file: p.frame.file,
+        left: Math.round(p.frame.left + (e.clientX - p.px) / z),
+        top: Math.round(p.frame.top + (e.clientY - p.py) / z)
+      })
       return
     }
     if (p || panMode || tool !== 'move') return
@@ -224,15 +344,27 @@ export function Canvas(props: Props) {
   }
 
   const onPointerUp = async (e: React.PointerEvent<HTMLDivElement>) => {
+    if (resizing.current) {
+      resizing.current = null
+      return
+    }
     const p = pointer.current
     pointer.current = null
     setPanning(false)
+    if (drag) {
+      // Freeze every frame on the page where it is now, so dragging one never shifts others.
+      const all = Object.fromEntries(layout.map((a) => [a.file, { x: a.left, y: a.top }]))
+      setDrag(null)
+      onMoveFrames(all)
+      const a = byFile.get(drag.file)
+      if (a && selection?.file !== a.file) onSelect({ file: a.file, artboard: a.name, node: null })
+      return
+    }
     if (!p || p.pan) return
     if (Math.hypot(e.clientX - p.px, e.clientY - p.py) > CLICK_SLOP) return
     if (tool === 'frame') return onCreateFrame()
     if (tool !== 'move') return
-    const label = (e.target as HTMLElement).closest<HTMLElement>('.artboard-label')
-    const a = label?.dataset.file ? byFile.get(label.dataset.file) : undefined
+    const a = p.label ? byFile.get(p.label) : undefined
     if (a) return onSelect({ file: a.file, artboard: a.name, node: null })
     onSelect(await resolveAt(e.clientX, e.clientY))
   }
@@ -257,10 +389,14 @@ export function Canvas(props: Props) {
     !!a && !!b && a.file === b.file && (a.node?.selector ?? null) === (b.node?.selector ?? null)
 
   const selBox = box(selection)
+  const parentBox =
+    selection?.node?.parentRect && byFile.get(selection.file)
+      ? box({ ...selection, node: { ...selection.node, rect: selection.node.parentRect } })
+      : null
   const hoverBox = sameTarget(hover, selection) ? null : box(hover)
   const z = view.zoom
 
-  const cursor = panning ? 'grabbing' : panMode ? 'grab' : tool === 'frame' ? 'crosshair' : 'default'
+  const cursor = panning || drag ? 'grabbing' : panMode ? 'grab' : tool === 'frame' ? 'crosshair' : 'default'
 
   return (
     <div
@@ -272,6 +408,17 @@ export function Canvas(props: Props) {
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerLeave={onPointerLeave}
+      onContextMenu={async (e) => {
+        e.preventDefault()
+        if (tool !== 'move') return
+        const { clientX: x, clientY: y } = e
+        const label = (e.target as HTMLElement).closest<HTMLElement>('.artboard-label')?.dataset.file
+        const a = label ? byFile.get(label) : undefined
+        onContextMenu(a ? { file: a.file, artboard: a.name, node: null } : await resolveAt(x, y), x, y)
+      }}
+      onDoubleClick={(e) => {
+        if (tool === 'move' && selection?.node && !(e.target as HTMLElement).closest('.handle')) onEditText()
+      }}
     >
       <div className="world" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${z})` }}>
         {layout.map((a) => (
@@ -293,15 +440,28 @@ export function Canvas(props: Props) {
               src={`canvas://project/${a.file}?v=${encodeURIComponent(a.version)}`}
               width={a.width}
               height={a.height}
+              style={editingText === a.file ? { pointerEvents: 'auto' } : undefined}
             />
           </div>
         ))}
 
         {hoverBox && <div className="overlay hover" style={{ ...pos(hoverBox), borderWidth: 1.5 / z }} />}
-        {selBox && (
+        {parentBox && !editingText && (
+          <div className="overlay parent" style={{ ...pos(parentBox), borderWidth: 1 / z }} />
+        )}
+        {selBox && !editingText && (
           <div className="overlay selected" style={{ ...pos(selBox), borderWidth: 1.5 / z }}>
+            {HANDLES.map((h) => (
+              <div
+                key={h}
+                className={`handle ${h}`}
+                data-handle={h}
+                style={{ width: 8 / z, height: 8 / z, borderWidth: 1.5 / z }}
+              />
+            ))}
             <div className="size-badge" style={{ transform: `translateX(-50%) scale(${1 / z})` }}>
-              {round(selBox.width)} × {round(selBox.height)}
+              {sizeLabel(selBox.width, selection?.node?.sizing.width)} ×{' '}
+              {sizeLabel(selBox.height, selection?.node?.sizing.height)}
             </div>
           </div>
         )}
@@ -317,25 +477,39 @@ export function Canvas(props: Props) {
       )}
       {project && loaded && !artboards.length && (
         <div className="canvas-empty">
-          <p>This page is empty.</p>
+          <p className="empty-title">Add a frame to start</p>
+          <div className="frame-presets">
+            {FRAME_PRESETS.map((p) => (
+              <button key={p.name} className="frame-preset" onClick={() => props.onAddFrame(p)}>
+                <span
+                  className="frame-preset-shape"
+                  style={{ aspectRatio: `${p.width} / ${p.height}`, [p.width > p.height ? 'width' : 'height']: 44 }}
+                />
+                <span>{p.name}</span>
+                <span className="dim">
+                  {p.width}×{p.height}
+                </span>
+              </button>
+            ))}
+          </div>
           <p className="dim">
-            Press <kbd>F</kbd> and click to add a frame, or ask your agent to design a screen.
+            or press <kbd>F</kbd> and click the canvas, or ask your agent to design a screen.
           </p>
         </div>
       )}
 
       {!!artboards.length && (
         <div className="canvas-controls">
-          <button className="btn icon" onClick={() => zoomAt(0.8)} title="Zoom out (⌘−)">
+          <button className="btn icon" onClick={() => zoomBy(0.8)} title="Zoom out (⌘−)">
             <Icon name="minus" size={14} />
           </button>
-          <button className="btn zoom" onClick={() => zoomAt(1 / view.zoom)} title="Zoom to 100% (⌘1)">
+          <button className="btn zoom" onClick={() => zoomBy(1 / view.zoom)} title="Zoom to 100% (⌘1)">
             {Math.round(view.zoom * 100)}%
           </button>
-          <button className="btn icon" onClick={() => zoomAt(1.25)} title="Zoom in (⌘=)">
+          <button className="btn icon" onClick={() => zoomBy(1.25)} title="Zoom in (⌘=)">
             <Icon name="plus" size={14} />
           </button>
-          <button className="btn icon" onClick={fit} title="Zoom to fit (⌘0)">
+          <button className="btn icon" onClick={() => fit()} title="Zoom to fit (⌘0)">
             <Icon name="fit" size={14} />
           </button>
         </div>

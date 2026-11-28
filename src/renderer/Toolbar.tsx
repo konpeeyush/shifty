@@ -44,8 +44,7 @@ export function Toolbar({ tool, onTool, preset, onPreset }: Props) {
         <button className="tool caret" onClick={() => setMenu((m) => !m)} title="Frame size">
           <Icon name="caret" size={12} strokeWidth={2} />
         </button>
-      </div>
-      {menu && (
+        {menu && (
         <div className="menu toolbar-menu" role="menu">
           <div className="menu-title">Frame size</div>
           {FRAME_PRESETS.map((p) => (
@@ -67,7 +66,8 @@ export function Toolbar({ tool, onTool, preset, onPreset }: Props) {
             </button>
           ))}
         </div>
-      )}
+        )}
+      </div>
     </div>
   )
 }

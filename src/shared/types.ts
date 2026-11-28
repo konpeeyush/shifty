@@ -46,12 +46,18 @@ export interface NodeInfo {
   rect: Rect
   html: string
   childCount: number
+  parentRect: Rect | null
+  sizing: { width: SizeMode; height: SizeMode }
 }
+
+export type SizeMode = 'fixed' | 'fit' | 'fill'
 
 export interface LayerNode {
   selector: string
   name: string
   tag: string
+  /** display: none (shown dimmed in the Layers panel) */
+  hidden: boolean
   /** Text layer (text with only inline children) */
   text: boolean
   children: LayerNode[]
@@ -77,3 +83,53 @@ export const FRAME_PRESETS: FramePreset[] = [
   { name: 'iPhone', width: 393, height: 852 },
   { name: 'Android', width: 360, height: 800 }
 ]
+
+/** In-app edits, applied to the source file by the main process (src/main/edits.ts). */
+export type EditOp =
+  | { kind: 'style'; selector: string; changes: Record<string, string | null> }
+  | { kind: 'text'; selector: string; html: string }
+  | { kind: 'attr'; selector: string; name: string; value: string | null }
+  | { kind: 'remove'; selector: string }
+  | { kind: 'duplicate'; selector: string }
+  | { kind: 'size'; width: number; height: number }
+  | { kind: 'title'; title: string }
+  | { kind: 'insertAfter'; selector: string; html: string }
+  | { kind: 'append'; selector: string; html: string }
+  | { kind: 'replace'; selector: string; html: string }
+  | { kind: 'wrap'; selector: string }
+  | { kind: 'unwrap'; selector: string }
+  | { kind: 'move'; selector: string; to: 'front' | 'back' | 'forward' | 'backward' }
+
+export interface Token {
+  name: string
+  value: string
+}
+
+/** Styles of the selected element, as read by the inspector script. */
+export interface NodeStyles {
+  /** Authored inline declarations (may contain var(--token)) */
+  inline: Record<string, string>
+  /** Computed values for the properties the inspector panel shows */
+  computed: Record<string, string>
+  /** Parent's computed display/direction, for Fill/Fit sizing and alignment */
+  parent: { display: string; flexDirection: string; rect: Rect | null }
+  isText: boolean
+  /** Distinct visible colors used in this element and its descendants */
+  colors: string[]
+}
+
+/** A project shown on the Home screen (from the recents list in settings). */
+export interface RecentProject {
+  /** Host for its preview URLs: canvas://<host>/design/… */
+  host: string
+  root: string
+  name: string
+  exists: boolean
+  openedAt: number
+  /** Newest mtime of its design files / tokens.css (0 if none) */
+  editedAt: number
+  pageCount: number
+  frameCount: number
+  /** Up to 8 frames of its first page, with saved canvas positions when present */
+  frames: { file: string; name: string; width: number; height: number; x?: number; y?: number; version: string }[]
+}

@@ -1,0 +1,707 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { FRAME_PRESETS, type Artboard, type NodeStyles, type Selection, type SizeMode, type Token } from '../shared/types'
+import { Icon } from './icons'
+import { Select } from './Select'
+import { Checkbox, ColorPicker, Slider } from './controls'
+
+const cap = (s: string) => s[0].toUpperCase() + s.slice(1)
+const BLEND_MODES = ['normal', 'multiply', 'screen', 'overlay', 'darken', 'lighten', 'color-dodge', 'color-burn', 'hard-light', 'soft-light', 'difference', 'exclusion', 'hue', 'saturation', 'color', 'luminosity']
+
+type Changes = Record<string, string | null>
+
+interface Props {
+  selection: Selection
+  artboard: Artboard | null
+  styles: NodeStyles | null
+  tokens: Token[]
+  /** Style edit on the selected element (or on `selector` when given, e.g. its parent). */
+  onStyle: (changes: Changes, selector?: string) => void
+  onAttr: (name: string, value: string | null) => void
+  onFrameSize: (width: number, height: number) => void
+  onFrameTitle: (title: string) => void
+}
+
+// ---------- value helpers ----------
+
+const num = (v: string | undefined | null) => {
+  const n = parseFloat(v ?? '')
+  return Number.isFinite(n) ? n : 0
+}
+const r1 = (n: number) => Math.round(n * 10) / 10
+const tokenOf = (v: string | undefined) => /^var\(\s*(--[\w-]+)\s*(?:,[^)]*)?\)$/.exec(v?.trim() ?? '')?.[1] ?? null
+
+/** Splits on top-level whitespace (keeps "var(--a, 1px)" together). */
+function splitTop(v: string, sep = /\s/): string[] {
+  const out: string[] = []
+  let depth = 0
+  let cur = ''
+  for (const ch of v) {
+    if (ch === '(') depth++
+    if (ch === ')') depth--
+    if (depth === 0 && sep.test(ch)) {
+      if (cur.trim()) out.push(cur.trim())
+      cur = ''
+    } else cur += ch
+  }
+  if (cur.trim()) out.push(cur.trim())
+  return out
+}
+
+/** "a b" → [t, r, b, l] as written (box shorthand rules). */
+function expandBox(v: string): [string, string, string, string] {
+  const p = splitTop(v)
+  const [t, r = t, b = t, l = r] = p
+  return [t, r, b, l]
+}
+
+function rgbaOf(c: string): [number, number, number, number] | null {
+  const m = /rgba?\(\s*([\d.]+)[ ,]+([\d.]+)[ ,]+([\d.]+)(?:[ ,/]+([\d.]+%?))?\s*\)/.exec(c)
+  if (!m) return null
+  const a = m[4] === undefined ? 1 : m[4].endsWith('%') ? num(m[4]) / 100 : num(m[4])
+  return [num(m[1]), num(m[2]), num(m[3]), a]
+}
+const hex2 = (n: number) => Math.round(n).toString(16).padStart(2, '0')
+const toHex = (c: string) => {
+  const v = rgbaOf(c)
+  return v ? `#${hex2(v[0])}${hex2(v[1])}${hex2(v[2])}` : c.startsWith('#') ? c.slice(0, 7) : '#000000'
+}
+const alphaOf = (c: string) => Math.round((rgbaOf(c)?.[3] ?? 1) * 100)
+const isTransparent = (c: string) => !c || c === 'transparent' || (rgbaOf(c)?.[3] ?? 1) === 0
+function withAlpha(hex: string, alpha: number) {
+  if (alpha >= 100) return hex
+  const n = parseInt(hex.slice(1), 16)
+  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${r1(alpha / 100)})`
+}
+const isColorToken = (t: Token) => /^(#|rgb|hsl|oklch|lab|color\()/i.test(t.value) || /color/i.test(t.name)
+
+interface Shadow {
+  inset: boolean
+  x: number
+  y: number
+  blur: number
+  spread: number
+  color: string
+}
+function parseShadows(v: string): Shadow[] {
+  if (!v || v === 'none') return []
+  return splitTop(v, /,/).map((s) => {
+    const color = /(rgba?\([^)]*\)|hsla?\([^)]*\)|#[0-9a-f]{3,8}\b|var\([^)]*\))/i.exec(s)?.[0] ?? 'rgba(0, 0, 0, 0.25)'
+    const rest = s.replace(color, ' ')
+    const lens = splitTop(rest).filter((p) => /^-?[\d.]/.test(p)).map(num)
+    return { inset: /\binset\b/.test(rest), x: lens[0] ?? 0, y: lens[1] ?? 0, blur: lens[2] ?? 0, spread: lens[3] ?? 0, color }
+  })
+}
+const shadowCss = (s: Shadow) => `${s.inset ? 'inset ' : ''}${s.x}px ${s.y}px ${s.blur}px ${s.spread}px ${s.color}`
+
+// ---------- small controls ----------
+
+function TokenMenu({ tokens, onPick }: { tokens: Token[]; onPick: (name: string) => void }) {
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const close = (e: PointerEvent) => !ref.current?.contains(e.target as Node) && setOpen(false)
+    window.addEventListener('pointerdown', close)
+    return () => window.removeEventListener('pointerdown', close)
+  }, [open])
+  if (!tokens.length) return null
+  return (
+    <span className="token-menu" ref={ref}>
+      <button className="icon-btn" title="Use a token from tokens.css" onClick={() => setOpen((o) => !o)}>
+        <Icon name="token" size={13} />
+      </button>
+      {open && (
+        <div className="menu token-list">
+          {tokens.map((t) => (
+            <button
+              key={t.name}
+              className="menu-item"
+              onClick={() => {
+                onPick(t.name)
+                setOpen(false)
+              }}
+            >
+              <span className="token-name">
+                {isColorToken(t) && <span className="swatch tiny" style={{ background: t.value }} />}
+                {t.name.replace(/^--/, '')}
+              </span>
+              <span className="dim">{t.value}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </span>
+  )
+}
+
+interface NumProps {
+  label: ReactNode
+  /** Authored value (may be a token) */
+  raw?: string
+  value: number
+  unit?: string
+  step?: number
+  min?: number
+  max?: number
+  disabled?: boolean
+  title?: string
+  tokens?: Token[]
+  onCommit: (css: string | null) => void
+}
+
+/** Numeric field: type + Enter, ↑/↓ (⇧ ×10), drag the label to scrub, or bind a token. */
+function Num({ label, raw, value, unit = 'px', step = 1, min, max, disabled, title, tokens, onCommit }: NumProps) {
+  const token = tokenOf(raw)
+  const [draft, setDraft] = useState<string | null>(null)
+  const scrub = useRef<{ x: number; v: number } | null>(null)
+  const clampV = (v: number) => Math.min(max ?? Infinity, Math.max(min ?? -Infinity, v))
+  const css = (v: number) => `${r1(clampV(v))}${unit}`
+  const commitText = (t: string) => {
+    setDraft(null)
+    const s = t.trim()
+    if (!s) return onCommit(null)
+    if (/^var\(|^--/.test(s)) return onCommit(s.startsWith('--') ? `var(${s})` : s)
+    if (/^-?[\d.]+$/.test(s)) return onCommit(css(num(s)))
+    onCommit(s) // e.g. "auto", "2em"
+  }
+  return (
+    <label className={`field${disabled ? ' disabled' : ''}`} title={title}>
+      <span
+        className="field-label"
+        onPointerDown={(e) => {
+          if (disabled) return
+          e.currentTarget.setPointerCapture(e.pointerId)
+          scrub.current = { x: e.clientX, v: value }
+        }}
+        onPointerMove={(e) => {
+          const s = scrub.current
+          if (s) onCommit(css(s.v + Math.round((e.clientX - s.x) / 2) * step))
+        }}
+        onPointerUp={() => (scrub.current = null)}
+      >
+        {label}
+      </span>
+      {token ? (
+        <span className="chip" title={raw}>
+          {token.replace(/^--/, '')}
+          <button className="chip-x" title="Detach token" onClick={() => onCommit(css(value))}>
+            ×
+          </button>
+        </span>
+      ) : (
+        <input
+          disabled={disabled}
+          value={draft ?? String(r1(value))}
+          onChange={(e) => setDraft(e.target.value)}
+          onFocus={(e) => e.target.select()}
+          onBlur={() => draft !== null && commitText(draft)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
+            if (e.key === 'Escape') setDraft(null)
+            if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+              e.preventDefault()
+              const d = (e.key === 'ArrowUp' ? 1 : -1) * step * (e.shiftKey ? 10 : 1)
+              onCommit(css(value + d))
+            }
+          }}
+        />
+      )}
+      {tokens && !disabled && <TokenMenu tokens={tokens} onPick={(n) => onCommit(`var(${n})`)} />}
+    </label>
+  )
+}
+
+function ColorField({
+  raw,
+  computed,
+  tokens,
+  onCommit,
+  onRemove
+}: {
+  raw?: string
+  computed: string
+  tokens: Token[]
+  onCommit: (css: string) => void
+  onRemove?: () => void
+}) {
+  const token = tokenOf(raw)
+  const hex = toHex(computed)
+  const alpha = alphaOf(computed)
+  const [draft, setDraft] = useState<string | null>(null)
+  return (
+    <div className="color-row">
+      <ColorPicker hex={hex} alpha={alpha} onChange={(h, a) => onCommit(withAlpha(h, a))} />
+      {token ? (
+        <span className="chip grow" title={raw}>
+          {token.replace(/^--/, '')}
+          <button className="chip-x" title="Detach token" onClick={() => onCommit(withAlpha(hex, alpha))}>
+            ×
+          </button>
+        </span>
+      ) : (
+        <input
+          className="hex"
+          value={draft ?? hex.replace('#', '').toUpperCase()}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={() => {
+            if (draft !== null && /^#?[0-9a-f]{6}$/i.test(draft.trim())) onCommit(withAlpha(`#${draft.trim().replace('#', '')}`, alpha))
+            setDraft(null)
+          }}
+          onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+        />
+      )}
+      {!token && (
+        <span className="alpha">
+          <input
+            value={alpha}
+            onChange={(e) => onCommit(withAlpha(hex, Math.min(100, Math.max(0, num(e.target.value)))))}
+          />
+          %
+        </span>
+      )}
+      <TokenMenu tokens={tokens.filter(isColorToken)} onPick={(n) => onCommit(`var(${n})`)} />
+      {onRemove && (
+        <button className="icon-btn" title="Remove" onClick={onRemove}>
+          <Icon name="minus" size={13} />
+        </button>
+      )}
+    </div>
+  )
+}
+
+function Section({
+  title,
+  children,
+  onAdd,
+  onRemove,
+  open = true
+}: {
+  title: string
+  children?: ReactNode
+  onAdd?: () => void
+  onRemove?: () => void
+  open?: boolean
+}) {
+  return (
+    <section className="insp-section">
+      <div className="insp-head">
+        <span className={open ? '' : 'dim'}>{title}</span>
+        {!open && onAdd && (
+          <button className="icon-btn" title={`Add ${title.toLowerCase()}`} onClick={onAdd}>
+            <Icon name="plus" size={14} />
+          </button>
+        )}
+        {open && onRemove && (
+          <button className="icon-btn" title={`Remove ${title.toLowerCase()}`} onClick={onRemove}>
+            <Icon name="minus" size={14} />
+          </button>
+        )}
+      </div>
+      {open && children}
+    </section>
+  )
+}
+
+const Check = Checkbox
+
+// ---------- inspector ----------
+
+export function Inspector(props: Props) {
+  const { selection, artboard, styles, tokens, onStyle, onAttr, onFrameSize, onFrameTitle } = props
+  const node = selection.node
+
+  if (!node) {
+    if (!artboard) return null
+    return (
+      <aside className="inspector">
+        <div className="insp-title">
+          <Icon name="frame" size={14} />
+          <input
+            className="name-input"
+            defaultValue={artboard.name}
+            key={artboard.file + artboard.name}
+            onBlur={(e) => e.target.value.trim() && e.target.value !== artboard.name && onFrameTitle(e.target.value.trim())}
+            onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+          />
+        </div>
+        <Section title="Frame">
+          <Select
+            className="full"
+            value={FRAME_PRESETS.find((p) => p.width === artboard.width && p.height === artboard.height)?.name ?? ''}
+            onChange={(name) => {
+              const p = FRAME_PRESETS.find((x) => x.name === name)
+              if (p) onFrameSize(p.width, p.height)
+            }}
+            options={[
+              { value: '', label: 'Custom', hint: `${artboard.width}×${artboard.height}` },
+              ...FRAME_PRESETS.map((p) => ({ value: p.name, label: p.name, hint: `${p.width}×${p.height}` }))
+            ]}
+          />
+          <div className="grid2">
+            <Num label="W" value={artboard.width} unit="" min={1} onCommit={(v) => v && onFrameSize(num(v), artboard.height)} />
+            <Num label="H" value={artboard.height} unit="" min={1} onCommit={(v) => v && onFrameSize(artboard.width, num(v))} />
+          </div>
+          <div className="hint">{artboard.file}</div>
+        </Section>
+      </aside>
+    )
+  }
+
+  if (!styles) return <aside className="inspector" />
+
+  const { inline, computed: c, parent } = styles
+  const set = (changes: Changes) => onStyle(changes)
+  const flexParent = /flex/.test(parent.display)
+  const parentRow = parent.flexDirection.startsWith('row')
+  const isFlex = /flex/.test(c.display)
+  const row = c['flex-direction'].startsWith('row')
+  const absolute = c.position === 'absolute' || c.position === 'fixed'
+  const rect = node.rect
+  const pr = node.parentRect
+  const x = pr ? rect.x - pr.x : rect.x
+  const y = pr ? rect.y - pr.y : rect.y
+
+  // ----- sizing -----
+  const setSize = (axis: 'width' | 'height', mode: SizeMode, px?: number) => {
+    const mainAxis = flexParent && parentRow === (axis === 'width')
+    const cur = axis === 'width' ? rect.width : rect.height
+    const ch: Changes = {}
+    if (mode === 'fixed') {
+      ch[axis] = `${r1(px ?? cur)}px`
+      if (mainAxis) Object.assign(ch, { 'flex-grow': null, flex: null })
+    } else if (mode === 'fit') {
+      ch[axis] = flexParent || axis === 'height' ? null : 'fit-content'
+      if (mainAxis) Object.assign(ch, { 'flex-grow': null, flex: null })
+      else if (flexParent) ch['align-self'] = 'flex-start'
+    } else {
+      ch[axis] = flexParent ? null : '100%'
+      if (mainAxis) ch['flex-grow'] = '1'
+      else if (flexParent) ch['align-self'] = 'stretch'
+    }
+    set(ch)
+  }
+
+  const sizeField = (axis: 'width' | 'height', label: string) => (
+    <div className="size-field">
+      <Num
+        label={label}
+        raw={inline[axis]}
+        value={axis === 'width' ? rect.width : rect.height}
+        min={0}
+        tokens={tokens}
+        onCommit={(v) => (v && /^-?[\d.]+px$/.test(v) ? setSize(axis, 'fixed', num(v)) : set({ [axis]: v }))}
+      />
+      <Select<SizeMode>
+        className="mode"
+        value={node.sizing[axis]}
+        onChange={(m) => setSize(axis, m)}
+        title="Fixed / Hug contents / Fill container"
+        options={[
+          { value: 'fixed', label: 'Fixed', hint: `${r1(axis === 'width' ? rect.width : rect.height)}` },
+          { value: 'fit', label: 'Fit', hint: 'Hug contents' },
+          { value: 'fill', label: 'Fill', hint: 'Fill container' }
+        ]}
+      />
+    </div>
+  )
+
+  // ----- flex alignment (3×3 grid) -----
+  const norm = (v: string) => (/end|right|bottom/.test(v) ? 'end' : /center/.test(v) ? 'center' : 'start')
+  const ax = norm(row ? c['justify-content'] : c['align-items'])
+  const ay = norm(row ? c['align-items'] : c['justify-content'])
+  const align = (h: string, v: string) => {
+    const val = (s: string) => (s === 'start' ? 'flex-start' : s === 'end' ? 'flex-end' : 'center')
+    set(row ? { 'justify-content': val(h), 'align-items': val(v) } : { 'align-items': val(h), 'justify-content': val(v) })
+  }
+
+  // ----- padding (written back as one shorthand, keeping tokens per side) -----
+  const padRaw = inline.padding ? expandBox(inline.padding) : null
+  const pad = ['top', 'right', 'bottom', 'left'].map((s, i) => ({
+    raw: inline[`padding-${s}`] || padRaw?.[i],
+    value: num(c[`padding-${s}`])
+  }))
+  const setPad = (i: number, v: string | null) => {
+    const sides = pad.map((p) => p.raw || `${r1(p.value)}px`)
+    sides[i] = v ?? '0px'
+    const [t, r, b, l] = sides
+    const short = t === b && r === l ? (t === r ? t : `${t} ${r}`) : `${t} ${r} ${b} ${l}`
+    set({ padding: short, 'padding-top': null, 'padding-right': null, 'padding-bottom': null, 'padding-left': null })
+  }
+
+  // ----- fill / border / outline / shadows -----
+  const hasFill = !isTransparent(c['background-color']) || (c['background-image'] && c['background-image'] !== 'none')
+  const borderW = ['top', 'right', 'bottom', 'left'].map((s) => num(c[`border-${s}-width`]))
+  const hasBorder = borderW.some((w) => w > 0) && c['border-top-style'] !== 'none'
+  const borderSide = borderW.every((w) => w === borderW[0]) ? 'all' : (['top', 'right', 'bottom', 'left'][borderW.findIndex((w) => w > 0)] ?? 'all')
+  const borderColorRaw = inline['border-color'] ?? (inline.border ? splitTop(inline.border).find((p) => /^(#|rgb|hsl|var\()/.test(p)) : undefined)
+  const setBorder = (width: number, side: string, color: string) => {
+    const decl = `${width}px solid ${color}`
+    const clear = { border: null, 'border-top': null, 'border-right': null, 'border-bottom': null, 'border-left': null, 'border-width': null, 'border-color': null, 'border-style': null }
+    set(side === 'all' ? { ...clear, border: decl } : { ...clear, [`border-${side}`]: decl })
+  }
+  const borderColor = borderColorRaw ?? c['border-top-color']
+  const hasOutline = c['outline-style'] !== 'none' && num(c['outline-width']) > 0
+  const shadows = parseShadows(inline['box-shadow'] ?? c['box-shadow'])
+  const drop = shadows.find((s) => !s.inset)
+  const inner = shadows.find((s) => s.inset)
+  const setShadow = (inset: boolean, s: Shadow | null) => {
+    const others = shadows.filter((x) => x.inset !== inset)
+    const list = s ? [...others, s] : others
+    set({ 'box-shadow': list.length ? list.map(shadowCss).join(', ') : null })
+  }
+  const shadowFields = (s: Shadow, inset: boolean) => (
+    <>
+      <div className="grid4">
+        <Num label="X" value={s.x} onCommit={(v) => setShadow(inset, { ...s, x: num(v) })} />
+        <Num label="Y" value={s.y} onCommit={(v) => setShadow(inset, { ...s, y: num(v) })} />
+        <Num label="B" title="Blur" value={s.blur} min={0} onCommit={(v) => setShadow(inset, { ...s, blur: num(v) })} />
+        <Num label="S" title="Spread" value={s.spread} onCommit={(v) => setShadow(inset, { ...s, spread: num(v) })} />
+      </div>
+      <ColorField raw={s.color} computed={s.color.startsWith('var(') ? 'rgba(0,0,0,0.25)' : s.color} tokens={tokens} onCommit={(col) => setShadow(inset, { ...s, color: col })} />
+    </>
+  )
+  const blurOf = (v: string) => num(/blur\(([^)]*)\)/.exec(v)?.[1])
+  const layerBlur = blurOf(c.filter)
+  const bgBlur = blurOf(c['backdrop-filter'])
+  const radius = num(c['border-top-left-radius'])
+  const rotation = num(c.rotate === 'none' ? '0' : c.rotate)
+  const hasText = styles.isText
+
+  return (
+    <aside className="inspector">
+      <div className="insp-title">
+        <Icon name={styles.isText ? 'layerText' : 'layerBox'} size={14} />
+        <input
+          className="name-input"
+          key={node.selector + node.name}
+          defaultValue={node.name}
+          title="Layer name (layer-name attribute)"
+          onBlur={(e) => {
+            const v = e.target.value.trim()
+            if (v !== node.name) onAttr('layer-name', v || null)
+          }}
+          onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+        />
+        <span className="dim tag">{node.tag}</span>
+      </div>
+
+      <Section title="Layout">
+        <div className="grid3">
+          <Num label="X" value={x} disabled={!absolute} title={absolute ? 'left' : 'Turn on Absolute position to move freely'} onCommit={(v) => set({ left: v })} />
+          <Num label="Y" value={y} disabled={!absolute} title={absolute ? 'top' : 'Turn on Absolute position to move freely'} onCommit={(v) => set({ top: v })} />
+          <Num label={<Icon name="rotate" size={12} />} title="Rotation" value={rotation} unit="deg" onCommit={(v) => set({ rotate: v && num(v) !== 0 ? v : null })} />
+        </div>
+        <div className="grid2">
+          {sizeField('width', 'W')}
+          {sizeField('height', 'H')}
+        </div>
+        <div className="sub-label">Padding</div>
+        <div className="grid2">
+          <Num label={<Icon name="padLeft" size={12} />} title="Padding left" raw={pad[3].raw} value={pad[3].value} min={0} tokens={tokens} onCommit={(v) => setPad(3, v)} />
+          <Num label={<Icon name="padTop" size={12} />} title="Padding top" raw={pad[0].raw} value={pad[0].value} min={0} tokens={tokens} onCommit={(v) => setPad(0, v)} />
+          <Num label={<Icon name="padRight" size={12} />} title="Padding right" raw={pad[1].raw} value={pad[1].value} min={0} tokens={tokens} onCommit={(v) => setPad(1, v)} />
+          <Num label={<Icon name="padBottom" size={12} />} title="Padding bottom" raw={pad[2].raw} value={pad[2].value} min={0} tokens={tokens} onCommit={(v) => setPad(2, v)} />
+        </div>
+      </Section>
+
+      <Section
+        title="Flex"
+        open={isFlex}
+        onAdd={() => set({ display: 'flex', 'flex-direction': 'column', gap: '8px' })}
+        onRemove={() => set({ display: null, 'flex-direction': null, 'justify-content': null, 'align-items': null, gap: null, 'flex-wrap': null })}
+      >
+        <div className="flex-grid">
+          <div className="align-grid" title="Alignment">
+            {['start', 'center', 'end'].map((v) =>
+              ['start', 'center', 'end'].map((h) => (
+                <button
+                  key={h + v}
+                  className={`align-dot${ax === h && ay === v ? ' on' : ''}`}
+                  onClick={() => align(h, v)}
+                  title={`${v} ${h}`}
+                />
+              ))
+            )}
+          </div>
+          <div className="flex-col">
+            <div className="seg">
+              <button className={!row ? 'on' : ''} title="Vertical (column)" onClick={() => set({ 'flex-direction': 'column' })}>
+                <Icon name="arrowDown" size={14} />
+              </button>
+              <button className={row ? 'on' : ''} title="Horizontal (row)" onClick={() => set({ 'flex-direction': 'row' })}>
+                <Icon name="arrowRightLong" size={14} />
+              </button>
+              <button
+                className={c['flex-wrap'] === 'wrap' ? 'on' : ''}
+                title="Wrap"
+                onClick={() => set({ 'flex-wrap': c['flex-wrap'] === 'wrap' ? null : 'wrap' })}
+              >
+                <Icon name="wrap" size={14} />
+              </button>
+            </div>
+            <Num
+              label={<Icon name="gap" size={12} />}
+              title="Gap"
+              raw={inline.gap ?? inline['row-gap']}
+              value={num(row ? c['column-gap'] : c['row-gap'])}
+              min={0}
+              tokens={tokens}
+              onCommit={(v) => set({ gap: v, 'row-gap': null, 'column-gap': null })}
+            />
+          </div>
+        </div>
+      </Section>
+
+      <section className="insp-section">
+        <Check
+          checked={absolute}
+          label="Absolute position"
+          onChange={(on) => {
+            if (on) {
+              onStyle({ position: 'absolute', left: `${r1(x)}px`, top: `${r1(y)}px` })
+              if (pr && node.selector.includes(' > ')) {
+                onStyle({ position: 'relative' }, node.selector.slice(0, node.selector.lastIndexOf(' > ')))
+              }
+            } else set({ position: null, left: null, top: null })
+          }}
+        />
+        <Check checked={c.overflow === 'hidden' || c.overflow === 'clip'} label="Clip content" onChange={(on) => set({ overflow: on ? 'hidden' : null })} />
+      </section>
+
+      <Section title="Radius">
+        <div className="slider-row">
+          <Slider min={0} max={64} value={Math.min(64, radius)} onChange={(v) => set({ 'border-radius': `${v}px` })} />
+          <Num label="" raw={inline['border-radius']} value={radius} min={0} tokens={tokens} onCommit={(v) => set({ 'border-radius': v })} />
+        </div>
+      </Section>
+
+      <Section title="Blending">
+        <div className="grid2">
+          <Num label={<Icon name="opacity" size={12} />} title="Opacity" value={r1(num(c.opacity) * 100)} unit="%" min={0} max={100} onCommit={(v) => set({ opacity: v === null || num(v) >= 100 ? null : String(num(v) / 100) })} />
+          <Select
+            value={c['mix-blend-mode']}
+            onChange={(m) => set({ 'mix-blend-mode': m === 'normal' ? null : m })}
+            options={BLEND_MODES.map((m) => ({ value: m, label: cap(m.replace('-', ' ')) }))}
+          />
+        </div>
+      </Section>
+
+      {hasText && (
+        <Section title="Text">
+          <Select
+            className="full"
+            value={inline['font-family'] ?? ''}
+            onChange={(f) => set({ 'font-family': f || null })}
+            options={[
+              { value: '', label: c['font-family'].split(',')[0].replace(/['"]/g, ''), hint: 'inherited' },
+              ...tokens
+                .filter((t) => /font/.test(t.name))
+                .map((t) => ({ value: `var(${t.name})`, label: t.name.replace(/^--/, ''), hint: 'token' })),
+              ...['Inter, sans-serif', 'system-ui, sans-serif', 'Georgia, serif', 'Menlo, monospace'].map((f) => ({
+                value: f,
+                label: <span style={{ fontFamily: f }}>{f.split(',')[0]}</span>
+              }))
+            ]}
+          />
+          <div className="grid2">
+            <Select
+              value={String(num(c['font-weight']))}
+              onChange={(w) => set({ 'font-weight': w })}
+              options={(['Thin', 'Extra light', 'Light', 'Regular', 'Medium', 'Semibold', 'Bold', 'Extra bold', 'Black'] as const).map((n, i) => ({
+                value: String((i + 1) * 100),
+                label: n,
+                hint: String((i + 1) * 100)
+              }))}
+            />
+            <Num label={<Icon name="fontSize" size={12} />} title="Font size" raw={inline['font-size']} value={num(c['font-size'])} min={1} tokens={tokens} onCommit={(v) => set({ 'font-size': v })} />
+            <Num label={<Icon name="lineHeight" size={12} />} title="Line height" raw={inline['line-height']} value={c['line-height'] === 'normal' ? r1(num(c['font-size']) * 1.2) : num(c['line-height'])} min={0} onCommit={(v) => set({ 'line-height': v })} />
+            <Num label={<Icon name="letterSpacing" size={12} />} title="Letter spacing" raw={inline['letter-spacing']} value={c['letter-spacing'] === 'normal' ? 0 : num(c['letter-spacing'])} step={0.1} onCommit={(v) => set({ 'letter-spacing': v })} />
+          </div>
+          <div className="seg">
+            {(['left', 'center', 'right', 'justify'] as const).map((a) => (
+              <button key={a} className={c['text-align'] === a || (a === 'left' && c['text-align'] === 'start') ? 'on' : ''} title={`Align ${a}`} onClick={() => set({ 'text-align': a === 'left' ? null : a })}>
+                <Icon name={`align_${a}`} size={14} />
+              </button>
+            ))}
+          </div>
+          <ColorField raw={inline.color} computed={c.color} tokens={tokens} onCommit={(v) => set({ color: v })} />
+        </Section>
+      )}
+
+      <Section
+        title="Fill"
+        open={!!hasFill}
+        onAdd={() => set({ 'background-color': '#ffffff' })}
+        onRemove={() => set({ background: null, 'background-color': null, 'background-image': null })}
+      >
+        {c['background-image'] && c['background-image'] !== 'none' && <div className="hint mono">{inline['background-image'] ?? inline.background ?? c['background-image']}</div>}
+        <ColorField
+          raw={inline['background-color'] ?? (inline.background && !/gradient|url\(/.test(inline.background) ? inline.background : undefined)}
+          computed={c['background-color']}
+          tokens={tokens}
+          onCommit={(v) => set({ background: null, 'background-color': v })}
+        />
+      </Section>
+
+      <Section
+        title="Outline"
+        open={hasOutline}
+        onAdd={() => set({ outline: '1px solid #000000' })}
+        onRemove={() => set({ outline: null, 'outline-offset': null, 'outline-width': null, 'outline-color': null, 'outline-style': null })}
+      >
+        <div className="grid2">
+          <Num label="W" title="Outline width" value={num(c['outline-width'])} min={0} onCommit={(v) => set({ 'outline-width': v })} />
+          <Num label="O" title="Outline offset" value={num(c['outline-offset'])} onCommit={(v) => set({ 'outline-offset': v })} />
+        </div>
+        <ColorField raw={inline['outline-color']} computed={c['outline-color']} tokens={tokens} onCommit={(v) => set({ 'outline-color': v })} />
+      </Section>
+
+      <Section title="Border" open={hasBorder} onAdd={() => setBorder(1, 'all', '#000000')} onRemove={() => setBorder(0, 'all', 'transparent')}>
+        <div className="grid2">
+          <Num label={<Icon name="strokeWidth" size={12} />} title="Border width" value={Math.max(...borderW)} min={0} onCommit={(v) => setBorder(num(v), borderSide, borderColor)} />
+          <Select
+            value={borderSide}
+            onChange={(side) => setBorder(Math.max(...borderW), side, borderColor)}
+            options={['all', 'top', 'right', 'bottom', 'left'].map((s) => ({ value: s, label: s === 'all' ? 'All sides' : cap(s) }))}
+          />
+        </div>
+        <ColorField raw={borderColorRaw} computed={c['border-top-color']} tokens={tokens} onCommit={(v) => setBorder(Math.max(...borderW), borderSide, v)} />
+      </Section>
+
+      <Section title="Shadow" open={!!drop} onAdd={() => setShadow(false, { inset: false, x: 0, y: 4, blur: 12, spread: 0, color: 'rgba(0, 0, 0, 0.15)' })} onRemove={() => setShadow(false, null)}>
+        {drop && shadowFields(drop, false)}
+      </Section>
+
+      <Section title="Inner shadow" open={!!inner} onAdd={() => setShadow(true, { inset: true, x: 0, y: 2, blur: 4, spread: 0, color: 'rgba(0, 0, 0, 0.15)' })} onRemove={() => setShadow(true, null)}>
+        {inner && shadowFields(inner, true)}
+      </Section>
+
+      <Section
+        title="Filters"
+        open={layerBlur > 0 || bgBlur > 0}
+        onAdd={() => set({ filter: 'blur(4px)' })}
+        onRemove={() => set({ filter: null, 'backdrop-filter': null })}
+      >
+        <div className="grid2">
+          <Num label="Blur" title="Layer blur" value={layerBlur} min={0} onCommit={(v) => set({ filter: num(v) > 0 ? `blur(${num(v)}px)` : null })} />
+          <Num label="BG" title="Background blur" value={bgBlur} min={0} onCommit={(v) => set({ 'backdrop-filter': num(v) > 0 ? `blur(${num(v)}px)` : null })} />
+        </div>
+      </Section>
+
+      {styles.colors.length > 0 && (
+        <Section title="Selection colors">
+          {styles.colors.map((col) => {
+            const tok = tokens.find((t) => isColorToken(t) && toHex(t.value).toLowerCase() === toHex(col).toLowerCase())
+            return (
+              <div key={col} className="sel-color">
+                <span className="swatch" style={{ background: col }} />
+                <span>{tok ? tok.name.replace(/^--/, '') : toHex(col).toUpperCase()}</span>
+                <span className="dim">{alphaOf(col)}%</span>
+              </div>
+            )
+          })}
+        </Section>
+      )}
+    </aside>
+  )
+}

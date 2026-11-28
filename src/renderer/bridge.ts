@@ -1,4 +1,4 @@
-import type { LayerNode, NodeInfo } from '../shared/types'
+import type { LayerNode, NodeInfo, NodeStyles } from '../shared/types'
 
 /**
  * Talks to the inspector script injected into each artboard iframe (see main/inspector.ts).
@@ -8,6 +8,8 @@ import type { LayerNode, NodeInfo } from '../shared/types'
 const frames = new Map<string, HTMLIFrameElement>()
 const pending = new Map<number, (data: unknown) => void>()
 const readyListeners = new Set<(file: string) => void>()
+type TextEvent = { file: string; selector: string; html: string | null }
+const textListeners = new Set<(e: TextEvent) => void>()
 let seq = 0
 
 window.addEventListener('message', (e) => {
@@ -16,6 +18,12 @@ window.addEventListener('message', (e) => {
   if (m.dc === 'reply') {
     pending.get(m.id)?.(m.data)
     pending.delete(m.id)
+  } else if (m.dc === 'textCommit' || m.dc === 'textCancel') {
+    for (const [file, el] of frames) {
+      if (el.contentWindow !== e.source) continue
+      const ev = { file, selector: String(m.selector), html: m.dc === 'textCommit' ? String(m.html) : null }
+      textListeners.forEach((l) => l(ev))
+    }
   } else if (m.dc === 'ready') {
     for (const [file, el] of frames) {
       if (el.contentWindow === e.source) readyListeners.forEach((l) => l(file))
@@ -45,6 +53,23 @@ function ask<T>(file: string, msg: Record<string, unknown>): Promise<T | null> {
 export const hitTest = (file: string, x: number, y: number) => ask<NodeInfo>(file, { dc: 'hit', x, y })
 export const queryNode = (file: string, selector: string) => ask<NodeInfo>(file, { dc: 'query', selector })
 export const layerTree = (file: string) => ask<LayerNode[]>(file, { dc: 'tree' })
+export const nodeStyles = (file: string, selector: string) => ask<NodeStyles>(file, { dc: 'styles', selector })
+/** Applies inline styles in the live frame only (instant feedback before the file write). */
+export const previewStyles = (file: string, selector: string, changes: Record<string, string | null>) =>
+  ask<NodeInfo>(file, { dc: 'preview', selector, changes })
+export const startTextEdit = (file: string, selector: string) => ask<boolean>(file, { dc: 'editText', selector })
+
+/** Text edit finished: html = new inner HTML, or null if cancelled / unchanged. */
+export function onTextEdit(cb: (e: TextEvent) => void) {
+  textListeners.add(cb)
+  return () => {
+    textListeners.delete(cb)
+  }
+}
+
+export function focusFrame(file: string) {
+  frames.get(file)?.focus()
+}
 
 /** Fires when an artboard (re)loads, e.g. after its file changed on disk. */
 export function onFrameReady(cb: (file: string) => void) {

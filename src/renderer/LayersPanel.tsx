@@ -12,6 +12,8 @@ interface Props {
   selection: Selection | null
   onSelect: (sel: Selection | null) => void
   onHover: (sel: Selection | null) => void
+  onContextMenu: (target: Selection | null, x: number, y: number) => void
+  onPageMenu: (page: Page, x: number, y: number) => void
 }
 
 const Chevron = ({ open }: { open: boolean }) => (
@@ -27,7 +29,7 @@ const glyph = (n: LayerNode): IconName =>
 const contains = (ancestor: string, selector: string) => selector.startsWith(ancestor + ' > ')
 
 export function LayersPanel(props: Props) {
-  const { pages, page, onPage, onCreatePage, artboards, selection, onSelect, onHover } = props
+  const { pages, page, onPage, onCreatePage, artboards, selection, onSelect, onHover, onContextMenu, onPageMenu } = props
   const [adding, setAdding] = useState(false)
   const [newName, setNewName] = useState('')
   const [open, setOpen] = useState<Record<string, boolean>>({})
@@ -70,9 +72,14 @@ export function LayersPanel(props: Props) {
     return (
       <div key={key}>
         <div
-          className={`layer-row${selected ? ' selected' : ''}${holdsSelection ? ' ancestor' : ''}`}
+          className={`layer-row${selected ? ' selected' : ''}${holdsSelection ? ' ancestor' : ''}${n.hidden ? ' hidden-layer' : ''}`}
           style={{ paddingLeft: 12 + depth * 12 }}
           onClick={() => pickNode(a, n.selector)}
+          onContextMenu={async (e) => {
+            e.preventDefault()
+            const { clientX: x, clientY: y } = e
+            onContextMenu({ file: a.file, artboard: a.name, node: await queryNode(a.file, n.selector) }, x, y)
+          }}
           onMouseEnter={() => hoverNode(a, n.selector)}
           onMouseLeave={() => onHover(null)}
         >
@@ -109,6 +116,10 @@ export function LayersPanel(props: Props) {
             key={p.id || '(root)'}
             className={`page-row${p.id === page ? ' selected' : ''}`}
             onClick={() => onPage(p.id)}
+            onContextMenu={(e) => {
+              e.preventDefault()
+              onPageMenu(p, e.clientX, e.clientY)
+            }}
             title={p.id ? `design/${p.id}/` : 'design/'}
           >
             {p.name}
@@ -148,6 +159,10 @@ export function LayersPanel(props: Props) {
                     selection?.file === a.file && selection.node ? ' ancestor' : ''
                   }`}
                   onClick={() => onSelect({ file: a.file, artboard: a.name, node: null })}
+                  onContextMenu={(e) => {
+                    e.preventDefault()
+                    onContextMenu({ file: a.file, artboard: a.name, node: null }, e.clientX, e.clientY)
+                  }}
                   onMouseEnter={() => hoverNode(a, null)}
                   onMouseLeave={() => onHover(null)}
                   title={a.file}

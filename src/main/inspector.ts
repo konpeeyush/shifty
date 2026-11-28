@@ -3,9 +3,11 @@
  * hit-test, measure and outline elements inside the cross-origin artboard iframe via
  * postMessage, while the iframe itself keeps pointer-events: none.
  *
- * Messages in:  { dc: 'hit', id, x, y } | { dc: 'query', id, selector }
- *               | { dc: 'tree', id }
+ * Messages in:  { dc: 'hit', id, x, y } | { dc: 'query', id, selector } | { dc: 'tree', id }
+ *               | { dc: 'styles', id, selector } | { dc: 'preview', id, selector, changes }
+ *               | { dc: 'editText', id, selector }
  * Messages out: { dc: 'reply', id, data } | { dc: 'ready' }
+ *               | { dc: 'textCommit', selector, html } | { dc: 'textCancel', selector }
  */
 export const INSPECTOR_JS = String.raw`
 (() => {
@@ -61,11 +63,39 @@ export const INSPECTOR_JS = String.raw`
     return el;
   };
 
+  const rectOf = (el) => {
+    const r = el.getBoundingClientRect();
+    return { x: r.left + scrollX, y: r.top + scrollY, width: r.width, height: r.height };
+  };
+
+  // Figma-style sizing: 'fixed' (explicit length), 'fill' (grows / stretches), 'fit' (hugs content).
+  const sizing = (el, axis) => {
+    const cs = getComputedStyle(el);
+    const p = el.parentElement;
+    const ps = p ? getComputedStyle(p) : null;
+    const inline = el.style[axis];
+    const flexParent = !!ps && /flex/.test(ps.display);
+    const mainAxis = flexParent && (ps.flexDirection.indexOf('row') === 0) === (axis === 'width');
+    if (cs.position === 'absolute' || cs.position === 'fixed') return inline ? 'fixed' : 'fit';
+    if (mainAxis && parseFloat(cs.flexGrow) > 0) return 'fill';
+    if (inline === '100%') return 'fill';
+    if (inline && !/^(auto|fit-content|max-content|min-content)$/.test(inline)) return 'fixed';
+    if (flexParent && !mainAxis) {
+      const as = cs.alignSelf === 'auto' ? ps.alignItems : cs.alignSelf;
+      if (as === 'stretch' || as === 'normal') return 'fill';
+    }
+    if (!flexParent && axis === 'width' && /^(block|flex|grid)$/.test(cs.display)) return 'fill';
+    return 'fit';
+  };
+
   const info = (el) => {
     if (!el) return null;
     const r = el.getBoundingClientRect();
     const html = el.outerHTML;
+    const parent = el.parentElement && el.parentElement !== document.body ? el.parentElement : null;
     return {
+      parentRect: parent ? rectOf(parent) : null,
+      sizing: { width: sizing(el, 'width'), height: sizing(el, 'height') },
       selector: selectorOf(el),
       path: pathOf(el),
       name: nameOf(el),
@@ -84,7 +114,99 @@ export const INSPECTOR_JS = String.raw`
         if (selectable(c) === c) kids.push(tree(c, depth + 1));
       }
     }
-    return { selector: selectorOf(el), name: nameOf(el), tag: el.tagName.toLowerCase(), text, children: kids };
+    return { selector: selectorOf(el), name: nameOf(el), tag: el.tagName.toLowerCase(), text, hidden: getComputedStyle(el).display === 'none', children: kids };
+  };
+
+  const PROPS = ['display', 'flex-direction', 'flex-wrap', 'justify-content', 'align-items', 'row-gap', 'column-gap',
+    'padding-top', 'padding-right', 'padding-bottom', 'padding-left', 'width', 'height', 'position', 'left', 'top',
+    'overflow', 'border-top-left-radius', 'border-top-right-radius', 'border-bottom-right-radius', 'border-bottom-left-radius',
+    'opacity', 'mix-blend-mode', 'background-color', 'background-image', 'outline-width', 'outline-style', 'outline-color',
+    'outline-offset', 'border-top-width', 'border-right-width', 'border-bottom-width', 'border-left-width', 'border-top-style',
+    'border-top-color', 'box-shadow', 'filter', 'backdrop-filter', 'color', 'font-family', 'font-size', 'font-weight',
+    'line-height', 'letter-spacing', 'text-align', 'rotate', 'transform', 'flex-grow', 'align-self', 'z-index'];
+
+  const styles = (el) => {
+    if (!el) return null;
+    const inline = {};
+    for (let i = 0; i < el.style.length; i++) {
+      const p = el.style[i];
+      const v = el.style.getPropertyValue(p);
+      if (v) inline[p] = v; // longhands of a var() shorthand read as '' — skip them
+    }
+    // Shorthands the author wrote (e.g. padding, background, border) as written.
+    const raw = el.getAttribute('style') || '';
+    raw.split(';').forEach((d) => {
+      const i = d.indexOf(':');
+      if (i > 0) inline[d.slice(0, i).trim().toLowerCase()] = d.slice(i + 1).trim();
+    });
+    const cs = getComputedStyle(el);
+    const computed = {};
+    PROPS.forEach((p) => { computed[p] = cs.getPropertyValue(p); });
+    const p = el.parentElement;
+    const ps = p ? getComputedStyle(p) : null;
+    const seen = new Set();
+    const walk = (e, n) => {
+      if (n.count++ > 400) return;
+      const s = getComputedStyle(e);
+      ['color', 'background-color', 'border-top-color'].forEach((p) => {
+        if (p === 'border-top-color' && parseFloat(s.borderTopWidth) === 0) return;
+        if (p === 'color' && !isText(e)) return;
+        const v = s.getPropertyValue(p);
+        if (v && v !== 'transparent' && !/rgba\([^)]*,\s*0\)$/.test(v)) seen.add(v);
+      });
+      for (const c of e.children) if (selectable(c) === c) walk(c, n);
+    };
+    walk(el, { count: 0 });
+    return {
+      inline, computed, isText: isText(el), colors: Array.from(seen).slice(0, 12),
+      parent: { display: ps ? ps.display : 'block', flexDirection: ps ? ps.flexDirection : 'row', rect: p && p !== document.body ? rectOf(p) : null }
+    };
+  };
+
+  const preview = (el, changes) => {
+    if (!el) return null;
+    // Removals first: removing a longhand after setting its shorthand would clear part of it.
+    for (const k in changes) if (changes[k] === null || changes[k] === '') el.style.removeProperty(k);
+    for (const k in changes) if (changes[k]) el.style.setProperty(k, changes[k]);
+    return info(el);
+  };
+
+  let editing = null;
+  const editText = (el, selector) => {
+    if (!el || editing) return false;
+    const original = el.innerHTML;
+    editing = el;
+    el.contentEditable = 'true';
+    el.style.outline = 'none';
+    el.style.cursor = 'text';
+    el.focus();
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const sel = getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+    const finish = (commit) => {
+      el.removeEventListener('keydown', onKey);
+      el.removeEventListener('blur', onBlur);
+      el.removeAttribute('contenteditable');
+      el.style.removeProperty('outline');
+      el.style.removeProperty('cursor');
+      if (!el.getAttribute('style')) el.removeAttribute('style');
+      editing = null;
+      if (commit && el.innerHTML !== original) parent.postMessage({ dc: 'textCommit', selector, html: el.innerHTML }, '*');
+      else {
+        if (!commit) el.innerHTML = original;
+        parent.postMessage({ dc: 'textCancel', selector }, '*');
+      }
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+      else if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); finish(true); }
+    };
+    const onBlur = () => finish(true);
+    el.addEventListener('keydown', onKey);
+    el.addEventListener('blur', onBlur);
+    return true;
   };
 
   const find = (selector) => {
@@ -97,6 +219,9 @@ export const INSPECTOR_JS = String.raw`
     let data = null;
     if (m.dc === 'hit') data = info(selectable(document.elementFromPoint(m.x - scrollX, m.y - scrollY)));
     else if (m.dc === 'query') data = info(find(m.selector));
+    else if (m.dc === 'styles') data = styles(find(m.selector));
+    else if (m.dc === 'preview') data = preview(find(m.selector), m.changes || {});
+    else if (m.dc === 'editText') data = editText(find(m.selector), m.selector);
     else if (m.dc === 'tree') data = Array.prototype.filter.call(document.body.children, (c) => selectable(c) === c).map((c) => tree(c, 0));
     else return;
     e.source.postMessage({ dc: 'reply', id: m.id, data }, '*');

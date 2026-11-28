@@ -1,5 +1,7 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
-import type { Artboard, FramePreset, Page, Project, ProjectStatus, Selection } from '../shared/types'
+import type { Artboard, EditOp, FramePreset, Page, Project, ProjectStatus, RecentProject, Selection, Token } from '../shared/types'
+
+type UndoResult = { file: string | null; error?: string } | null
 
 function listener<T extends unknown[]>(channel: string) {
   return (cb: (...args: T) => void) => {
@@ -15,22 +17,46 @@ const api = {
   platform: process.platform,
   getProject: (): Promise<Project | null> => ipcRenderer.invoke('project:get'),
   openProject: (): Promise<Project | null> => ipcRenderer.invoke('project:open'),
+  openProjectPath: (root: string): Promise<{ error?: string }> => ipcRenderer.invoke('project:openPath', root),
+  closeProject: (): Promise<void> => ipcRenderer.invoke('project:close'),
+  createProject: (): Promise<{ project?: Project | null; error?: string }> => ipcRenderer.invoke('project:create'),
+  listRecents: (): Promise<RecentProject[]> => ipcRenderer.invoke('recents:list'),
+  removeRecent: (root: string): Promise<void> => ipcRenderer.invoke('recents:remove', root),
+  revealInFinder: (root: string): Promise<void> => ipcRenderer.invoke('shell:reveal', root),
   listArtboards: (page: string): Promise<Artboard[]> => ipcRenderer.invoke('project:artboards', page),
   listPages: (): Promise<Page[]> => ipcRenderer.invoke('project:pages'),
   createPage: (name: string): Promise<Page | null> => ipcRenderer.invoke('page:create', name),
+  trashPage: (id: string): Promise<{ frames?: number; error?: string }> => ipcRenderer.invoke('page:trash', id),
   createArtboard: (page: string, preset: FramePreset): Promise<string | null> =>
     ipcRenderer.invoke('artboard:create', page, preset),
   setSelection: (sel: Selection | null): Promise<void> => ipcRenderer.invoke('selection:set', sel),
+  listTokens: (): Promise<Token[]> => ipcRenderer.invoke('tokens:list'),
+  applyEdits: (file: string, ops: EditOp[]): Promise<{ error?: string; index?: number }> =>
+    ipcRenderer.invoke('edit:apply', file, ops),
+  readSource: (file: string, selector: string): Promise<{ html?: string; error?: string }> =>
+    ipcRenderer.invoke('edit:source', file, selector),
+  clipboardWrite: (text: string): Promise<void> => ipcRenderer.invoke('clipboard:write', text),
+  clipboardRead: (): Promise<string> => ipcRenderer.invoke('clipboard:read'),
+  duplicateFrame: (file: string): Promise<string | null> => ipcRenderer.invoke('frame:duplicate', file),
+  trashFrame: (file: string): Promise<boolean> => ipcRenderer.invoke('frame:trash', file),
+  getLayout: (): Promise<Record<string, { x: number; y: number }>> => ipcRenderer.invoke('layout:get'),
+  setLayout: (positions: Record<string, { x: number; y: number }>): Promise<void> =>
+    ipcRenderer.invoke('layout:set', positions),
+  undo: (): Promise<UndoResult> => ipcRenderer.invoke('edit:undo'),
+  redo: (): Promise<UndoResult> => ipcRenderer.invoke('edit:redo'),
   projectStatus: (): Promise<ProjectStatus | null> => ipcRenderer.invoke('project:status'),
   scaffoldProject: (): Promise<string[]> => ipcRenderer.invoke('project:scaffold'),
   detectAgents: (): Promise<string[]> => ipcRenderer.invoke('agents:detect'),
-  ptyStart: (cols: number, rows: number): Promise<void> => ipcRenderer.invoke('pty:start', cols, rows),
-  ptyInput: (data: string) => ipcRenderer.send('pty:input', data),
-  ptyResize: (cols: number, rows: number) => ipcRenderer.send('pty:resize', cols, rows),
-  onPtyData: listener<[string]>('pty:data'),
-  onPtyExit: listener<[number]>('pty:exit'),
-  onProjectOpened: listener<[Project]>('project:opened'),
-  onProjectChanged: listener<[]>('project:changed')
+  ptyStart: (id: string, cols: number, rows: number, agent?: string): Promise<void> =>
+    ipcRenderer.invoke('pty:start', id, cols, rows, agent),
+  ptyKill: (id: string) => ipcRenderer.send('pty:kill', id),
+  ptyInput: (id: string, data: string) => ipcRenderer.send('pty:input', id, data),
+  ptyResize: (id: string, cols: number, rows: number) => ipcRenderer.send('pty:resize', id, cols, rows),
+  onPtyData: listener<[string, string]>('pty:data'),
+  onPtyExit: listener<[string, number]>('pty:exit'),
+  onProjectOpened: listener<[Project | null]>('project:opened'),
+  onProjectChanged: listener<[]>('project:changed'),
+  onMenu: (name: 'undo' | 'redo', cb: () => void) => listener<[]>(`menu:${name}`)(cb)
 }
 
 contextBridge.exposeInMainWorld('api', api)

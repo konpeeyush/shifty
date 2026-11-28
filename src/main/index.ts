@@ -1,11 +1,13 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, shell } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, protocol, shell } from 'electron'
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path'
 import { promises as fs, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { execFile } from 'node:child_process'
 import * as pty from 'node-pty'
 import { watch, type FSWatcher } from 'chokidar'
-import type { Artboard, FramePreset, Page, Project, Selection } from '../shared/types'
+import type { Artboard, EditOp, FramePreset, Page, Project, RecentProject, Selection, Token } from '../shared/types'
+import { FRAME_PRESETS } from '../shared/types'
+import { applyEdits, readSource, redo, resetHistory, undo } from './edits'
 import { INSPECTOR_JS } from './inspector'
 import { projectStatus, scaffoldProject } from './scaffold'
 
@@ -38,7 +40,8 @@ const MIME: Record<string, string> = {
 let win: BrowserWindow | null = null
 let project: Project | null = null
 let watcher: FSWatcher | null = null
-let term: pty.IPty | null = null
+/** Terminal sessions by id (one per agent tab in the sidebar). */
+const terms = new Map<string, pty.IPty>()
 
 const userShell = () =>
   process.env.SHELL || (process.platform === 'win32' ? 'powershell.exe' : '/bin/zsh')
@@ -47,7 +50,12 @@ const userShell = () =>
 
 const settingsPath = () => join(app.getPath('userData'), 'settings.json')
 
-async function readSettings(): Promise<{ lastProject?: string }> {
+interface Settings {
+  lastProject?: string
+  recents?: { root: string; openedAt: number }[]
+}
+
+async function readSettings(): Promise<Settings> {
   try {
     return JSON.parse(await fs.readFile(settingsPath(), 'utf8'))
   } catch {
@@ -55,9 +63,84 @@ async function readSettings(): Promise<{ lastProject?: string }> {
   }
 }
 
-async function writeSettings(s: { lastProject?: string }) {
+/** Merges `patch` into settings.json. */
+async function writeSettings(patch: Settings) {
+  const s = { ...(await readSettings()), ...patch }
   await fs.mkdir(dirname(settingsPath()), { recursive: true })
   await fs.writeFile(settingsPath(), JSON.stringify(s, null, 2))
+}
+
+const MAX_RECENTS = 30
+/** Roots behind canvas://recent-N/ preview URLs (index = N), refreshed by listRecents(). */
+let recentRoots: string[] = []
+
+async function touchRecent(root: string) {
+  const recents = ((await readSettings()).recents ?? []).filter((r) => r.root !== root)
+  recents.unshift({ root, openedAt: Date.now() })
+  await writeSettings({ lastProject: root, recents: recents.slice(0, MAX_RECENTS) })
+}
+
+async function removeRecent(root: string) {
+  const recents = ((await readSettings()).recents ?? []).filter((r) => r.root !== root)
+  await writeSettings({ recents })
+}
+
+/** Cheap scan of a project for the Home screen: frames of its first page + edit time. */
+async function scanProject(root: string, index: number, openedAt: number): Promise<RecentProject> {
+  const design = join(root, 'design')
+  const base: RecentProject = {
+    host: `recent-${index}`, root, name: basename(root), exists: isDir(root), openedAt,
+    editedAt: 0, pageCount: 0, frameCount: 0, frames: []
+  }
+  if (!base.exists) return base
+  let entries: import('node:fs').Dirent[] = []
+  try {
+    entries = await fs.readdir(design, { withFileTypes: true })
+  } catch {
+    return base
+  }
+  const html = (n: string) => /\.html?$/i.test(n)
+  const rootFiles = entries.filter((e) => e.isFile() && html(e.name)).map((e) => e.name)
+  const pages = entries.filter((e) => e.isDirectory() && !e.name.startsWith('.')).map((e) => e.name).sort(numeric)
+  base.pageCount = (rootFiles.length || !pages.length ? 1 : 0) + pages.length
+  const all: string[] = rootFiles.map((f) => `design/${f}`)
+  for (const p of pages) {
+    const files = await fs.readdir(join(design, p)).catch(() => [] as string[])
+    all.push(...files.filter(html).map((f) => `design/${p}/${f}`))
+  }
+  base.frameCount = all.length
+  const stats = await Promise.all([...all, 'tokens.css'].map((f) => fs.stat(join(root, f)).catch(() => null)))
+  base.editedAt = Math.max(0, ...stats.map((s) => s?.mtimeMs ?? 0))
+  const first = rootFiles.length ? rootFiles.map((f) => `design/${f}`) : all.filter((f) => f.startsWith(`design/${pages[0]}/`))
+  let layout: Record<string, { x: number; y: number }> = {}
+  try {
+    layout = JSON.parse(await fs.readFile(join(root, '.canvas', 'layout.json'), 'utf8'))
+  } catch {
+    // no saved positions
+  }
+  const tokensV = stats[stats.length - 1]?.mtimeMs ?? 0
+  for (const f of first.sort(numeric).slice(0, 8)) {
+    try {
+      const [st, head] = await Promise.all([fs.stat(join(root, f)), fs.readFile(join(root, f), 'utf8').then((s) => s.slice(0, 8192))])
+      const title = /<title>([^<]*)<\/title>/i.exec(head)?.[1]?.trim()
+      base.frames.push({
+        file: f,
+        name: title || basename(f).replace(/\.html?$/i, ''),
+        ...parseSize(head),
+        ...(layout[f] ?? {}),
+        version: `${Math.round(st.mtimeMs)}-${Math.round(tokensV)}`
+      })
+    } catch {
+      // unreadable frame; skip
+    }
+  }
+  return base
+}
+
+async function listRecents(): Promise<RecentProject[]> {
+  const recents = (await readSettings()).recents ?? []
+  recentRoots = recents.map((r) => r.root)
+  return Promise.all(recents.map((r, i) => scanProject(r.root, i, r.openedAt)))
 }
 
 const isDir = (p: string) => {
@@ -73,10 +156,44 @@ const isDir = (p: string) => {
 async function setProject(root: string) {
   root = resolve(root)
   project = { root, name: basename(root) }
-  await writeSettings({ lastProject: root })
+  resetHistory()
+  await touchRecent(root)
   await watchProject(root)
   win?.setTitle(`${project.name} — driftcanvas`)
   win?.webContents.send('project:opened', project)
+}
+
+async function closeProject() {
+  await watcher?.close()
+  watcher = null
+  for (const t of terms.values()) t.kill()
+  terms.clear()
+  project = null
+  resetHistory()
+  win?.setTitle('driftcanvas')
+  win?.webContents.send('project:opened', null)
+}
+
+/** New project: pick a folder, scaffold it (rules, tokens, first frame) and open it. */
+async function createProject(): Promise<Project | null> {
+  const res = await dialog.showSaveDialog(win!, {
+    title: 'New project',
+    buttonLabel: 'Create',
+    nameFieldLabel: 'Project name',
+    defaultPath: join(app.getPath('documents'), 'Untitled design'),
+    properties: ['createDirectory', 'showOverwriteConfirmation']
+  })
+  if (res.canceled || !res.filePath) return null
+  const root = res.filePath
+  if (isDir(root) && (await fs.readdir(root)).some((f) => !f.startsWith('.'))) {
+    throw new Error(`"${basename(root)}" already exists and isn't empty. Use Open folder to open it.`)
+  }
+  await fs.mkdir(root, { recursive: true })
+  await scaffoldProject(root)
+  await setProject(root)
+  await createArtboard('', FRAME_PRESETS[0])
+  win?.webContents.send('project:changed')
+  return project
 }
 
 async function watchProject(root: string) {
@@ -186,6 +303,88 @@ async function createArtboard(page: string, preset: FramePreset): Promise<string
   return `design/${page ? page + '/' : ''}${file}`
 }
 
+function designPath(file: string): string | null {
+  if (!project) return null
+  const p = resolve(project.root, file)
+  return p.startsWith(join(project.root, 'design') + sep) && /\.html?$/i.test(p) ? p : null
+}
+
+/** Copies a frame file to the next free NN- name in the same page; returns its project path. */
+async function duplicateFrame(file: string): Promise<string | null> {
+  const src = designPath(file)
+  if (!src || !project) return null
+  const dir = dirname(src)
+  const existing = (await fs.readdir(dir)).filter((f) => /\.html?$/i.test(f))
+  const n = Math.max(0, ...existing.map((f) => parseInt(f, 10)).filter((x) => !isNaN(x))) + 1
+  const base = basename(src).replace(/^\d+[-_ ]?/, '').replace(/\.html?$/i, '')
+  let name = `${String(n).padStart(2, '0')}-${base}.html`
+  for (let i = 2; existing.includes(name); i++) name = `${String(n).padStart(2, '0')}-${base}-${i}.html`
+  const html = await fs.readFile(src, 'utf8')
+  const out = html.replace(/<title>([^<]*)<\/title>/i, (_m, t) => `<title>${t} copy</title>`)
+  await fs.writeFile(join(dir, name), out, { flag: 'wx' })
+  return relative(project.root, join(dir, name)).split(sep).join('/')
+}
+
+// ---------- frame positions (.canvas/layout.json; app state, not design source) ----------
+
+type Positions = Record<string, { x: number; y: number }>
+const layoutPath = () => join(project!.root, '.canvas', 'layout.json')
+
+async function readLayout(): Promise<Positions> {
+  if (!project) return {}
+  try {
+    return JSON.parse(await fs.readFile(layoutPath(), 'utf8'))
+  } catch {
+    return {}
+  }
+}
+
+/** Merges positions for some frames into layout.json. */
+async function writeLayout(positions: Positions) {
+  if (!project) return
+  const all = { ...(await readLayout()) }
+  for (const [file, p] of Object.entries(positions)) {
+    if (designPath(file)) all[file] = { x: Math.round(p.x), y: Math.round(p.y) }
+  }
+  await fs.mkdir(dirname(layoutPath()), { recursive: true })
+  await fs.writeFile(layoutPath(), JSON.stringify(all, null, 2) + '\n')
+}
+
+/**
+ * Deletes a page by moving it to the system Trash (recoverable): the design/<page> folder,
+ * or for "Page 1" (id '') the frame files directly in design/. Drops their saved positions.
+ */
+async function trashPage(id: string): Promise<{ frames: number } | { error: string }> {
+  const dir = pageDir(id)
+  if (!project || !dir) return { error: 'Unknown page' }
+  // A named page must be a real subfolder, never design/ itself (e.g. id ".").
+  if (id && (dir === join(project.root, 'design') || !isDir(dir))) return { error: 'Unknown page' }
+  const rel = (f: string) => relative(project!.root, f).split(sep).join('/')
+  let removed: string[]
+  if (id) {
+    removed = (await fs.readdir(dir).catch(() => [] as string[])).filter((f) => /\.html?$/i.test(f)).map((f) => rel(join(dir, f)))
+    await shell.trashItem(dir)
+  } else {
+    const files = (await fs.readdir(dir).catch(() => [] as string[])).filter((f) => /\.html?$/i.test(f))
+    for (const f of files) await shell.trashItem(join(dir, f))
+    removed = files.map((f) => rel(join(dir, f)))
+  }
+  const layout = await readLayout()
+  if (removed.some((f) => f in layout)) {
+    for (const f of removed) delete layout[f]
+    await fs.writeFile(layoutPath(), JSON.stringify(layout, null, 2) + '\n')
+  }
+  return { frames: removed.length }
+}
+
+/** Moves a frame file to the system Trash (recoverable). */
+async function trashFrame(file: string): Promise<boolean> {
+  const p = designPath(file)
+  if (!p) return false
+  await shell.trashItem(p)
+  return true
+}
+
 /** Writes .canvas/selection.json for the agent; removes it when nothing is selected. */
 async function writeSelection(sel: Selection | null) {
   if (!project) return
@@ -210,6 +409,19 @@ async function writeSelection(sel: Selection | null) {
   await fs.mkdir(dirname(p), { recursive: true })
   await fs.writeFile(p, JSON.stringify(out, null, 2) + '\n')
 }
+
+/** CSS variables declared in tokens.css, in file order. */
+async function listTokens(): Promise<Token[]> {
+  if (!project) return []
+  const css = await fs.readFile(join(project.root, 'tokens.css'), 'utf8').catch(() => '')
+  const out: Token[] = []
+  for (const m of css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) {
+    if (!out.some((t) => t.name === m[1])) out.push({ name: m[1], value: m[2].trim() })
+  }
+  return out
+}
+
+const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 async function listArtboards(page = ''): Promise<Artboard[]> {
   const dir = pageDir(page)
@@ -253,15 +465,19 @@ function injectInspector(html: string) {
 
 function registerCanvasProtocol() {
   protocol.handle('canvas', async (req) => {
-    if (!project) return new Response('No project open', { status: 404 })
-    const rel = decodeURIComponent(new URL(req.url).pathname).replace(/^\/+/, '')
-    const abs = resolve(project.root, rel)
-    if (abs !== project.root && !abs.startsWith(project.root + sep)) {
+    // canvas://project/… = the open project; canvas://recent-N/… = Home screen previews.
+    const url = new URL(req.url)
+    const recent = /^recent-(\d+)$/.exec(url.hostname)
+    const root = recent ? recentRoots[Number(recent[1])] : url.hostname === 'project' ? project?.root : undefined
+    if (!root) return new Response('Not found', { status: 404 })
+    const rel = decodeURIComponent(url.pathname).replace(/^\/+/, '')
+    const abs = resolve(root, rel)
+    if (abs !== root && !abs.startsWith(root + sep)) {
       return new Response('Forbidden', { status: 403 })
     }
     try {
       const raw = await fs.readFile(abs)
-      const body: BodyInit = /^design\/.+\.html?$/i.test(rel)
+      const body: BodyInit = !recent && /^design\/.+\.html?$/i.test(rel)
         ? injectInspector(raw.toString('utf8'))
         : new Uint8Array(raw)
       return new Response(body, {
@@ -278,10 +494,19 @@ function registerCanvasProtocol() {
 
 // ---------- terminal ----------
 
-function startPty(cols: number, rows: number) {
-  term?.kill()
+/**
+ * Starts (or restarts) terminal session `id`: the user's login shell in the project folder,
+ * optionally launching an agent CLI in it. Only known agent names are accepted.
+ */
+function startPty(id: string, cols: number, rows: number, agent?: string) {
+  terms.get(id)?.kill()
   const cwd = project?.root ?? homedir()
-  const t = pty.spawn(userShell(), process.platform === 'win32' ? [] : ['-l'], {
+  const sh = userShell()
+  const launch = agent && AGENT_CANDIDATES.includes(agent) && process.platform !== 'win32'
+  // Run the agent as the shell's command (no echoed keystrokes); drop into a normal
+  // login shell when it exits so the tab stays usable.
+  const args = process.platform === 'win32' ? [] : launch ? ['-ilc', `${agent}; exec ${sh} -l`] : ['-l']
+  const t = pty.spawn(sh, args, {
     name: 'xterm-256color',
     cols: Math.max(cols, 2),
     rows: Math.max(rows, 2),
@@ -293,15 +518,21 @@ function startPty(cols: number, rows: number) {
       TERM_PROGRAM: 'driftcanvas'
     }
   })
-  term = t
+  terms.set(id, t)
   t.onData((d) => {
-    if (term === t) win?.webContents.send('pty:data', d)
+    if (terms.get(id) === t) win?.webContents.send('pty:data', id, d)
   })
   t.onExit(({ exitCode }) => {
-    if (term !== t) return // replaced by a newer shell
-    term = null
-    win?.webContents.send('pty:exit', exitCode)
+    if (terms.get(id) !== t) return // replaced by a newer shell
+    terms.delete(id)
+    win?.webContents.send('pty:exit', id, exitCode)
   })
+}
+
+function killPty(id: string) {
+  const t = terms.get(id)
+  terms.delete(id)
+  t?.kill()
 }
 
 /** Finds installed agent CLIs using the user's interactive login shell PATH. */
@@ -329,18 +560,63 @@ function registerIpc() {
     await setProject(res.filePaths[0])
     return project
   })
+  ipcMain.handle('recents:list', () => listRecents())
+  ipcMain.handle('recents:remove', (_e, root: string) => removeRecent(String(root)))
+  ipcMain.handle('project:openPath', async (_e, root: string) => {
+    if (!isDir(String(root))) return { error: 'That folder no longer exists.' }
+    await setProject(String(root))
+    return {}
+  })
+  ipcMain.handle('project:close', () => closeProject())
+  ipcMain.handle('project:create', async () => {
+    try {
+      return { project: await createProject() }
+    } catch (e) {
+      return { error: errorText(e) }
+    }
+  })
+  ipcMain.handle('shell:reveal', (_e, root: string) => isDir(String(root)) && shell.showItemInFolder(String(root)))
   ipcMain.handle('project:artboards', (_e, page: string) => listArtboards(page ?? ''))
   ipcMain.handle('project:pages', () => listPages())
   ipcMain.handle('page:create', (_e, name: string) => createPage(String(name ?? '')))
+  ipcMain.handle('page:trash', (_e, id: string) => trashPage(String(id ?? '')))
   ipcMain.handle('artboard:create', (_e, page: string, preset: FramePreset) => createArtboard(page ?? '', preset))
   ipcMain.handle('selection:set', (_e, sel: Selection | null) => writeSelection(sel))
+  ipcMain.handle('tokens:list', () => listTokens())
+  ipcMain.handle('edit:apply', async (_e, file: string, ops: EditOp[]) => {
+    if (!project) return { error: 'No project open' }
+    try {
+      return await applyEdits(project.root, file, ops)
+    } catch (e) {
+      return { error: errorText(e) }
+    }
+  })
+  ipcMain.handle('edit:source', async (_e, file: string, selector: string) => {
+    if (!project) return { error: 'No project open' }
+    try {
+      return { html: await readSource(project.root, file, selector) }
+    } catch (e) {
+      return { error: errorText(e) }
+    }
+  })
+  ipcMain.handle('clipboard:write', (_e, text: string) => clipboard.writeText(String(text)))
+  ipcMain.handle('clipboard:read', () => clipboard.readText())
+  ipcMain.handle('frame:duplicate', (_e, file: string) => duplicateFrame(file))
+  ipcMain.handle('frame:trash', (_e, file: string) => trashFrame(file))
+  ipcMain.handle('layout:get', () => readLayout())
+  ipcMain.handle('layout:set', (_e, positions: Positions) => writeLayout(positions))
+  ipcMain.handle('edit:undo', () => (project ? undo(project.root).catch((e) => ({ file: null, error: errorText(e) })) : null))
+  ipcMain.handle('edit:redo', () => (project ? redo(project.root).catch((e) => ({ file: null, error: errorText(e) })) : null))
   ipcMain.handle('project:status', () => (project ? projectStatus(project.root) : null))
   ipcMain.handle('project:scaffold', () => (project ? scaffoldProject(project.root) : []))
   ipcMain.handle('agents:detect', () => detectAgents())
-  ipcMain.handle('pty:start', (_e, cols: number, rows: number) => startPty(cols, rows))
-  ipcMain.on('pty:input', (_e, data: string) => term?.write(data))
-  ipcMain.on('pty:resize', (_e, cols: number, rows: number) => {
-    if (cols > 0 && rows > 0) term?.resize(cols, rows)
+  ipcMain.handle('pty:start', (_e, id: string, cols: number, rows: number, agent?: string) =>
+    startPty(String(id), cols, rows, agent)
+  )
+  ipcMain.on('pty:kill', (_e, id: string) => killPty(String(id)))
+  ipcMain.on('pty:input', (_e, id: string, data: string) => terms.get(id)?.write(data))
+  ipcMain.on('pty:resize', (_e, id: string, cols: number, rows: number) => {
+    if (cols > 0 && rows > 0) terms.get(id)?.resize(cols, rows)
   })
 }
 
@@ -353,10 +629,28 @@ function buildMenu() {
     Menu.buildFromTemplate([
       ...(isMac ? [{ role: 'appMenu' as const }] : []),
       { role: 'fileMenu' },
-      { role: 'editMenu' },
+      {
+        // Undo/redo go to the renderer, which decides between canvas history and text fields.
+        label: 'Edit',
+        submenu: [
+          { label: 'Undo', accelerator: 'CmdOrCtrl+Z', click: () => win?.webContents.send('menu:undo') },
+          { label: 'Redo', accelerator: 'Shift+CmdOrCtrl+Z', click: () => win?.webContents.send('menu:redo') },
+          { type: 'separator' },
+          { role: 'cut' },
+          { role: 'copy' },
+          { role: 'paste' },
+          { role: 'selectAll' }
+        ]
+      },
       {
         label: 'View',
-        submenu: [{ role: 'reload' }, { role: 'toggleDevTools' }, { type: 'separator' }, { role: 'togglefullscreen' }]
+        // ⌘R is Rename on the canvas, so reload gets a less likely shortcut.
+        submenu: [
+          { role: 'reload', accelerator: 'CmdOrCtrl+Alt+Shift+R' },
+          { role: 'toggleDevTools' },
+          { type: 'separator' },
+          { role: 'togglefullscreen' }
+        ]
       },
       { role: 'windowMenu' }
     ])
@@ -391,7 +685,8 @@ function createWindow() {
 
 async function initialProject(): Promise<string | undefined> {
   const flag = process.argv.find((a) => a.startsWith('--project='))?.slice('--project='.length)
-  const candidates = [flag, process.env.DRIFTCANVAS_PROJECT, (await readSettings()).lastProject]
+  // Start on Home unless a project was named explicitly (flag / env, e.g. npm run dev:demo).
+  const candidates = [flag, process.env.DRIFTCANVAS_PROJECT]
   return candidates.filter(Boolean).map((p) => resolve(p!)).find(isDir)
 }
 
@@ -405,7 +700,8 @@ app.whenReady().then(async () => {
 })
 
 app.on('window-all-closed', () => {
-  term?.kill()
+  for (const t of terms.values()) t.kill()
+  terms.clear()
   watcher?.close()
   app.quit()
 })

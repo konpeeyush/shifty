@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   FRAME_PRESETS,
   type Artboard,
@@ -13,6 +13,12 @@ import { Canvas } from './Canvas'
 import { LayersPanel } from './LayersPanel'
 import { Sidebar } from './Sidebar'
 import { Toolbar, type Tool } from './Toolbar'
+import { Inspector } from './Inspector'
+import { useEditing } from './useEditing'
+import { ContextMenu, type MenuItem } from './ContextMenu'
+import { Home } from './Home'
+import { Icon } from './icons'
+import { ConfirmDialog } from './controls'
 
 const MIN_SIDEBAR = 300
 const MAX_SIDEBAR = 900
@@ -24,6 +30,14 @@ const isTyping = (t: EventTarget | null) => {
 
 export function App() {
   const [project, setProject] = useState<Project | null>(null)
+  /** Home is shown when no project is open, or when its tab is picked. */
+  const [onHome, setOnHome] = useState(true)
+  const home = onHome || !project
+  const [notice, setNotice] = useState('')
+  const notify = (msg: string) => {
+    setNotice(msg)
+    window.setTimeout(() => setNotice((n) => (n === msg ? '' : n)), 5000)
+  }
   const [status, setStatus] = useState<ProjectStatus | null>(null)
   const [setupMsg, setSetupMsg] = useState('')
   const [pages, setPages] = useState<Page[]>([])
@@ -35,12 +49,18 @@ export function App() {
   const [tool, setTool] = useState<Tool>('move')
   const [preset, setPreset] = useState<FramePreset>(FRAME_PRESETS[0])
   const [reveal, setReveal] = useState<{ file: string; n: number } | null>(null)
+  const [positions, setPositions] = useState<Record<string, { x: number; y: number }>>({})
   const pendingSelect = useRef<string | null>(null)
 
   const [sidebarWidth, setSidebarWidth] = useState(
     () => Number(localStorage.getItem('sidebarWidth')) || 460
   )
   const [resizing, setResizing] = useState(false)
+  const [agentsCollapsed, setAgentsCollapsed] = useState(() => localStorage.getItem('agentsCollapsed') === '1')
+  const setCollapsed = useCallback((v: boolean) => {
+    setAgentsCollapsed(v)
+    localStorage.setItem('agentsCollapsed', v ? '1' : '0')
+  }, [])
   const widthRef = useRef(sidebarWidth)
 
   const select = useCallback((sel: Selection | null) => {
@@ -48,11 +68,22 @@ export function App() {
     window.api.setSelection(sel)
   }, [])
 
+  const editing = useEditing({ project, selection, select, setArtboards })
+  // Keep showing the last selection while the inspector slides closed.
+  const lastSelection = useRef(selection)
+  if (selection) lastSelection.current = selection
+  const shown = selection ?? lastSelection.current
+  const isSelfWrite = editing.isSelfWrite
+
   // ---------- project / pages / artboards ----------
 
   useEffect(() => {
-    window.api.getProject().then(setProject)
-    return window.api.onProjectOpened(setProject)
+    const show = (p: Project | null) => {
+      setProject(p)
+      setOnHome(!p)
+    }
+    window.api.getProject().then(show)
+    return window.api.onProjectOpened(show)
   }, [])
 
   const refreshStatus = useCallback(() => {
@@ -67,6 +98,7 @@ export function App() {
     select(null)
     if (!project) return
     refreshStatus()
+    window.api.getLayout().then(setPositions)
     window.api.listPages().then((ps) => {
       setPages(ps)
       const saved = localStorage.getItem(`page:${project.root}`)
@@ -85,7 +117,13 @@ export function App() {
       window.api.listPages().then((ps) => alive && setPages(ps))
       window.api.listArtboards(page).then((a) => {
         if (!alive) return
-        setArtboards(a)
+        // Keep frames we just edited ourselves (already previewed) instead of reloading them.
+        setArtboards((prev) =>
+          a.map((x) => {
+            const p = isSelfWrite(x.file) && prev.find((q) => q.file === x.file)
+            return p ? { ...x, version: p.version } : x
+          })
+        )
         setLoaded(true)
       })
     }
@@ -95,7 +133,7 @@ export function App() {
       alive = false
       off()
     }
-  }, [project?.root, page])
+  }, [project?.root, page, isSelfWrite])
 
   // Keep the selection valid as artboards change on disk.
   useEffect(() => {
@@ -125,9 +163,9 @@ export function App() {
 
   // ---------- actions ----------
 
-  const createFrame = useCallback(async () => {
+  const createFrame = useCallback(async (size: FramePreset = preset) => {
     if (page === null) return
-    const file = await window.api.createArtboard(page, preset)
+    const file = await window.api.createArtboard(page, size)
     setTool('move')
     if (!file) return
     pendingSelect.current = file
@@ -162,11 +200,73 @@ export function App() {
     if (node) select({ ...sel, node })
   }, [select])
 
+  // ---------- actions shared by shortcuts and the context menu ----------
+
+  const isFlex = /flex/.test(editing.styles?.computed.display ?? '')
+  const isHidden = editing.styles?.computed.display === 'none'
+
+  const act = useMemo(
+    () => ({
+      rename: () => {
+        const input = document.querySelector<HTMLInputElement>('.inspector-wrap.open .name-input')
+        input?.focus()
+        input?.select()
+      },
+      toggleFlex: () =>
+        editing.editStyle(
+          isFlex
+            ? { display: null, 'flex-direction': null, 'justify-content': null, 'align-items': null, gap: null, 'flex-wrap': null }
+            : { display: 'flex', 'flex-direction': 'column', gap: '8px' }
+        ),
+      deselect: () => select(null),
+      del: async () => {
+        const sel = selectionRef.current
+        if (!sel) return
+        if (sel.node) editing.removeSelected()
+        else editing.trashFrame(sel.file)
+      },
+      duplicate: async () => {
+        const sel = selectionRef.current
+        if (!sel) return
+        if (sel.node) return editing.duplicateSelected()
+        const created = await editing.duplicateFrame(sel.file)
+        if (created) {
+          pendingSelect.current = created
+          setReveal({ file: created, n: Date.now() })
+        }
+      }
+    }),
+    [editing, isFlex, select]
+  )
+
   // ---------- shortcuts ----------
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (isTyping(e.target) || e.metaKey || e.ctrlKey || e.altKey) return
+      if (isTyping(e.target) || document.querySelector('.context-menu')) return
+      const cmd = e.metaKey || e.ctrlKey
+      const code = e.code
+      const run = (fn: () => unknown) => {
+        e.preventDefault()
+        fn()
+      }
+      if (cmd && e.altKey && code === 'KeyC') return run(editing.copyStyles)
+      if (cmd && e.altKey && code === 'KeyV') return run(editing.pasteStyles)
+      if (cmd && e.altKey && code === 'KeyG') return run(editing.wrapSelected)
+      if (cmd && e.shiftKey && code === 'KeyG') return run(editing.unwrapSelected)
+      if (cmd && e.shiftKey && code === 'KeyH') return run(editing.toggleHidden)
+      if (cmd && e.shiftKey && code === 'KeyR') return run(() => editing.paste('replace'))
+      if (cmd && !e.shiftKey && code === 'KeyR') return run(act.rename)
+      if (cmd && code === 'KeyD') return run(act.duplicate)
+      if (cmd && code === 'BracketRight') return run(() => editing.moveSelected('forward'))
+      if (cmd && code === 'BracketLeft') return run(() => editing.moveSelected('backward'))
+      if (cmd || e.altKey) return
+      if (code === 'BracketRight') return run(() => editing.moveSelected('front'))
+      if (code === 'BracketLeft') return run(() => editing.moveSelected('back'))
+      if (e.shiftKey && code === 'KeyA') return run(act.toggleFlex)
+      if (e.shiftKey && e.key === 'Escape') return run(act.deselect)
+      if (e.key === 'Delete' || e.key === 'Backspace') return run(act.del)
+      if (e.shiftKey) return
       const k = e.key.toLowerCase()
       if (k === 'v') setTool('move')
       else if (k === 'h') setTool('hand')
@@ -178,9 +278,142 @@ export function App() {
       else return
       e.preventDefault()
     }
+    // ⌘C / ⌘V arrive as copy/paste events from the Edit menu.
+    const onCopy = (e: ClipboardEvent) => {
+      if (isTyping(document.activeElement) || !selectionRef.current?.node) return
+      e.preventDefault()
+      editing.copy()
+    }
+    const onPaste = (e: ClipboardEvent) => {
+      if (isTyping(document.activeElement) || !selectionRef.current) return
+      e.preventDefault()
+      editing.paste('after', e.clipboardData?.getData('text/plain'))
+    }
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [tool, selectParent, selectChild])
+    document.addEventListener('copy', onCopy)
+    document.addEventListener('paste', onPaste)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      document.removeEventListener('copy', onCopy)
+      document.removeEventListener('paste', onPaste)
+    }
+  }, [tool, selectParent, selectChild, editing, act])
+
+  // ---------- context menu ----------
+
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
+
+  // ---------- pages: delete ----------
+  const [pageMenu, setPageMenu] = useState<{ x: number; y: number; page: Page } | null>(null)
+  const [pageToDelete, setPageToDelete] = useState<{ page: Page; frames: number } | null>(null)
+
+  const askDeletePage = async (p: Page) => {
+    const frames = p.id === page ? artboards.length : (await window.api.listArtboards(p.id)).length
+    setPageToDelete({ page: p, frames })
+  }
+
+  const deletePage = async (p: Page) => {
+    setPageToDelete(null)
+    const r = await window.api.trashPage(p.id)
+    if (r.error) return notify(r.error)
+    const next = await window.api.listPages()
+    setPages(next)
+    if (p.id === page) {
+      select(null)
+      setPage(next[0]?.id ?? '')
+    }
+    notify(`Moved “${p.name}”${r.frames ? ` and its ${r.frames} frame${r.frames === 1 ? '' : 's'}` : ''} to the Trash`)
+  }
+  const lastMenuAt = useRef(0)
+
+  const openMenu = useCallback(
+    (target: Selection | null, x: number, y: number) => {
+      // One right-click can deliver two contextmenu events (press + release); keep the first.
+      if (Date.now() - lastMenuAt.current < 250) return
+      lastMenuAt.current = Date.now()
+      const cur = selectionRef.current
+      const inside =
+        cur && target && cur.file === target.file &&
+        (!cur.node || (target.node && (target.node.selector === cur.node.selector || target.node.selector.startsWith(cur.node.selector + ' > '))))
+      if (!inside) select(target)
+      setMenu({ x, y })
+    },
+    [select]
+  )
+
+  const menuItems = (): MenuItem[] => {
+    const sel = selection
+    if (!sel) {
+      return [
+        { label: 'Add frame', icon: 'frame', shortcut: 'F', onClick: () => setTool('frame') },
+        { label: 'Paste', icon: 'file', shortcut: '⌘V', disabled: true }
+      ]
+    }
+    if (!sel.node) {
+      return [
+        { label: 'Select children', icon: 'layerBox', shortcut: 'Enter', onClick: selectChild },
+        { label: 'Deselect', icon: 'close', shortcut: '⇧Esc', onClick: act.deselect },
+        'separator',
+        { label: 'Paste into frame', icon: 'file', shortcut: '⌘V', onClick: () => editing.paste() },
+        'separator',
+        { label: 'Rename', icon: 'rename', shortcut: '⌘R', onClick: act.rename },
+        { label: 'Duplicate frame', icon: 'copy', shortcut: '⌘D', onClick: act.duplicate },
+        'separator',
+        { label: 'Delete frame', icon: 'trash', shortcut: '⌫', danger: true, onClick: act.del }
+      ]
+    }
+    const node = sel.node
+    const steps = node.selector.split(' > ').slice(1)
+    const names = node.path.split(' / ')
+    const ancestors: MenuItem[] = [
+      { label: sel.artboard, onClick: () => select({ ...sel, node: null }) },
+      ...steps.map((_, i) => {
+        const selector = ['body', ...steps.slice(0, i + 1)].join(' > ')
+        return {
+          label: `${'  '.repeat(i + 1)}${names[i] ?? steps[i]}`,
+          disabled: selector === node.selector,
+          onClick: async () => select({ ...sel, node: await queryNode(sel.file, selector) })
+        }
+      })
+    ]
+    return [
+      { label: 'Select layer', submenu: ancestors },
+      { label: 'Select children', shortcut: 'Enter', disabled: !node.childCount, onClick: selectChild },
+      { label: 'Select parent', shortcut: 'Esc', onClick: selectParent },
+      { label: 'Deselect', shortcut: '⇧Esc', onClick: act.deselect },
+      'separator',
+      { label: 'Copy', shortcut: '⌘C', onClick: editing.copy },
+      {
+        label: 'Copy as',
+        submenu: [
+          { label: 'HTML', onClick: editing.copy },
+          { label: 'CSS', onClick: () => editing.copyAs('css') },
+          { label: 'Selector', onClick: () => editing.copyAs('selector') },
+          { label: 'Layer path', onClick: () => editing.copyAs('path') }
+        ]
+      },
+      'separator',
+      { label: 'Paste', shortcut: '⌘V', onClick: () => editing.paste() },
+      { label: 'Paste to replace', shortcut: '⇧⌘R', onClick: () => editing.paste('replace') },
+      { label: 'Duplicate', shortcut: '⌘D', onClick: act.duplicate },
+      'separator',
+      { label: 'Copy styles', shortcut: '⌥⌘C', onClick: editing.copyStyles },
+      { label: 'Paste styles', shortcut: '⌥⌘V', disabled: !editing.hasCopiedStyles, onClick: editing.pasteStyles },
+      'separator',
+      { label: 'Rename', shortcut: '⌘R', onClick: act.rename },
+      { label: 'Frame selection', shortcut: '⌥⌘G', onClick: editing.wrapSelected },
+      { label: isFlex ? 'Remove flex' : 'Add flex', shortcut: '⇧A', onClick: act.toggleFlex },
+      { label: 'Ungroup', shortcut: '⇧⌘G', disabled: !node.childCount, onClick: editing.unwrapSelected },
+      'separator',
+      { label: 'Bring to front', shortcut: ']', onClick: () => editing.moveSelected('front') },
+      { label: 'Send to back', shortcut: '[', onClick: () => editing.moveSelected('back') },
+      { label: 'Move forward', shortcut: '⌘]', onClick: () => editing.moveSelected('forward') },
+      { label: 'Move backward', shortcut: '⌘[', onClick: () => editing.moveSelected('backward') },
+      'separator',
+      { label: isHidden ? 'Show' : 'Hide', shortcut: '⇧⌘H', onClick: editing.toggleHidden },
+      { label: 'Delete', shortcut: '⌫', danger: true, onClick: act.del }
+    ]
+  }
 
   // ---------- sidebar splitter ----------
 
@@ -202,18 +435,45 @@ export function App() {
   return (
     <div className={`app ${window.api.platform}${resizing ? ' resizing' : ''}`}>
       <header className="titlebar">
-        <span className="brand">driftcanvas</span>
-        {project && (
-          <span className="project" title={project.root}>
-            {project.name}
-          </span>
-        )}
+        <div className="tabs">
+          <button className={`tab${home ? ' on' : ''}`} onClick={() => setOnHome(true)}>
+            <Icon name="home" size={14} />
+            Home
+          </button>
+          {project && (
+            <div className={`tab${home ? '' : ' on'}`} title={project.root} onClick={() => setOnHome(false)}>
+              <Icon name="file" size={14} />
+              <span className="tab-label">{project.name}</span>
+              <button
+                className="icon-btn tiny"
+                title="Close project"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  window.api.closeProject()
+                }}
+              >
+                <Icon name="close" size={12} />
+              </button>
+            </div>
+          )}
+        </div>
         <span className="spacer" />
-        <button className="btn" onClick={() => window.api.openProject()}>
-          Open folder…
-        </button>
       </header>
-      <main className="workspace">
+      <Home
+        visible={home}
+        onNewProject={async () => {
+          const r = await window.api.createProject()
+          if (r.error) notify(r.error)
+        }}
+        onOpenFolder={() => window.api.openProject()}
+        onOpen={async (root) => {
+          if (project?.root === root) return setOnHome(false)
+          const r = await window.api.openProjectPath(root)
+          if (r.error) notify(r.error)
+        }}
+      />
+      {notice && <div className="toast app-toast">{notice}</div>}
+      <main className="workspace" style={{ display: home ? 'none' : undefined }}>
         {project && (
           <LayersPanel
             pages={pages}
@@ -227,6 +487,34 @@ export function App() {
             selection={selection}
             onSelect={select}
             onHover={setHover}
+            onContextMenu={openMenu}
+            onPageMenu={(p, x, y) => setPageMenu({ x, y, page: p })}
+          />
+        )}
+        {pageMenu && (
+          <ContextMenu
+            x={pageMenu.x}
+            y={pageMenu.y}
+            onClose={() => setPageMenu(null)}
+            items={[{ label: 'Delete page', icon: 'trash', danger: true, onClick: () => askDeletePage(pageMenu.page) }]}
+          />
+        )}
+        {pageToDelete && (
+          <ConfirmDialog
+            title={`Delete “${pageToDelete.page.name}”?`}
+            message={
+              <>
+                {pageToDelete.frames
+                  ? `Its ${pageToDelete.frames} frame${pageToDelete.frames === 1 ? '' : 's'} will be moved to the Trash`
+                  : 'This empty page will be moved to the Trash'}{' '}
+                (<code>{pageToDelete.page.id ? `design/${pageToDelete.page.id}/` : 'design/*.html'}</code>). You can
+                restore it from the Trash.
+              </>
+            }
+            confirmLabel="Delete page"
+            danger
+            onConfirm={() => deletePage(pageToDelete.page)}
+            onCancel={() => setPageToDelete(null)}
           />
         )}
         <section className="stage">
@@ -241,7 +529,20 @@ export function App() {
             onSelect={select}
             onHover={setHover}
             onCreateFrame={createFrame}
+            editingText={editing.editingText?.file ?? null}
+            onEditText={editing.beginTextEdit}
+            onResizeNode={editing.resizeNode}
+            onResizeFrame={editing.resizeFrame}
+            onContextMenu={openMenu}
+            onAddFrame={createFrame}
+            positions={positions}
+            onMoveFrames={(moved) => {
+              setPositions((p) => ({ ...p, ...moved }))
+              window.api.setLayout(moved)
+            }}
           />
+          {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems()} onClose={() => setMenu(null)} />}
+          {editing.toast && <div className="toast">{editing.toast}</div>}
           {project && (
             <Toolbar tool={tool} onTool={setTool} preset={preset} onPreset={setPreset} />
           )}
@@ -271,13 +572,34 @@ export function App() {
             </div>
           )}
         </section>
-        <div
-          className="splitter"
-          onPointerDown={onSplitterDown}
-          onPointerMove={onSplitterMove}
-          onPointerUp={onSplitterUp}
+        <div className={`inspector-wrap${selection ? ' open' : ''}`} aria-hidden={!selection}>
+          {shown && (
+            <Inspector
+              selection={shown}
+              artboard={artboards.find((a) => a.file === shown.file) ?? null}
+              styles={editing.styles}
+              tokens={editing.tokens}
+              onStyle={editing.editStyle}
+              onAttr={editing.editAttr}
+              onFrameSize={(w, h) => editing.resizeFrame(shown.file, w, h)}
+              onFrameTitle={(t) => editing.renameFrame(shown.file, t)}
+            />
+          )}
+        </div>
+        {!agentsCollapsed && (
+          <div
+            className="splitter"
+            onPointerDown={onSplitterDown}
+            onPointerMove={onSplitterMove}
+            onPointerUp={onSplitterUp}
+          />
+        )}
+        <Sidebar
+          project={project}
+          width={sidebarWidth}
+          collapsed={agentsCollapsed}
+          onCollapsed={setCollapsed}
         />
-        <Sidebar project={project} width={sidebarWidth} selection={selection} />
       </main>
     </div>
   )
