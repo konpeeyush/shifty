@@ -1,4 +1,4 @@
-# Driftcanvas — Plan (working name)
+# Shifty — Plan
 
 An open-source, local-first alternative to Paper (paper.design): an AI design canvas.
 The AI agent is NOT called through an API or MCP. Instead the app embeds a real terminal
@@ -62,6 +62,21 @@ Electron `capturePage` for screenshots.
 
 ## Status
 - [x] Research Paper + plan (2026-11-28)
+- [x] Branding: app icon (2026-11-29) — scribbled colour-shifting chameleon (marker style).
+  `build/icon.png` + `build/icon.icns` (Apple 1024 grid: 824 tile + 100 margin, transparent
+  corners, soft shadow; electron-builder's default buildResources). Dev sets the dock/window
+  icon from `build/icon.png`. Design sources (SVG master `build/icon.svg`, `branding/`: vector
+  source, Codex prompts, explored variants, `mark.svg`) are local only, not in git. Renamed driftcanvas → Shifty everywhere
+  (productName, title, rules markers `<!-- shifty:start/end -->` — legacy driftcanvas markers are
+  still found and replaced on Update; userData folder moved once from `driftcanvas/`; env
+  `SHIFTY_PROJECT`).
+  - Mono mark for small UI spots (16–24px): one potrace'd path,
+    `fill="currentColor"`, tight viewBox, in `src/renderer/assets/mark.svg`, inlined
+    via `?raw` in the Home nav brand row. Colour icon (`assets/logo.png`) is kept for large
+    spots only (Home welcome).
+  - Wordmark font: Bricolage Grotesque ExtraBold (OFL), subset to "Shifty" only
+    (`src/renderer/assets/wordmark.woff2`, 1.5 KB, `font-family: 'Shifty Wordmark'`). Any new
+    wordmark text needs a re-subset with the extra letters (Google Fonts `&text=`).
 - [x] Step 1 + 2 — done and verified running (2026-11-28): demo renders, tokens.css edit
   hot-reloads both artboards, agent picker detects `claude`, Claude Code runs in the sidebar.
   - Main: `src/main/index.ts` — window, `canvas://project/<path>` protocol serving the
@@ -81,8 +96,8 @@ Electron `capturePage` for screenshots.
 - [x] Step 3 — project generator (2026-11-28), `src/main/scaffold.ts`
   - Canvas shows a "Set up" banner when CLAUDE.md/AGENTS.md lack the rules block.
   - Creates `design/` and a neutral starter `tokens.css` only if missing; writes the rules
-    into CLAUDE.md + AGENTS.md as a managed block between `<!-- driftcanvas:start … -->` /
-    `<!-- driftcanvas:end -->` markers. User text outside the block is kept; re-running is
+    into CLAUDE.md + AGENTS.md as a managed block between `<!-- shifty:start … -->` /
+    `<!-- shifty:end -->` markers. User text outside the block is kept; re-running is
     a no-op, and later steps update the rules by changing `RULES_MD` (~290 words).
   - Rules tell the agent: file/artboard conventions, inline flex + tokens, one write per
     screen, don't screenshot to check, and research with the `refero-design` skill /
@@ -200,6 +215,8 @@ Electron `capturePage` for screenshots.
     edits, tokens, short replies). Conventions, template, pages/assets/references and
     efficiency tips live in .canvas/agent-guide.md, read only before a first new screen.
     The app writes both; Update appears when either is out of date.
+  - Frame titles truncate to the frame's on-screen width ("…") and hide on tiny frames, so
+    they never overlap when zoomed out.
   - Remaining for step 5: multi-select + marquee, snapping/smart guides, drawing a
     rectangle by dragging, selection-colors editing, per-corner radius, lock.
 
@@ -210,7 +227,7 @@ Export), Pixso/Rive editors, Rive "create artboard" flow (pick size → appears 
 canvas), Excalidraw export dialog (preview + format/scale/background options).
 
 ### Concept mapping (everything stays files)
-| Figma | driftcanvas |
+| Figma | Shifty |
 |---|---|
 | File | project folder |
 | Page | `design/<page>/` (files directly in `design/` = "Page 1") |
@@ -262,3 +279,16 @@ selection, collapsible) · agent terminal sidebar.
   snapping, layout grids.
 - Version history (local snapshots; git only when the user asks).
 - Out of scope: multiplayer, plugin store (the agent covers plugins).
+
+## Session log
+- 2026-11-28 → 29: Steps 1–5 built and committed (see Status). Last commits: 517c108 agent
+  rules split, 7d16ede agent activity overlay + polish, 64dc1ef plan. Uncommitted at end:
+  frame-title truncation fix (Canvas.tsx, styles.css), empty states centred (styles.css).
+- Next session — pick from: commit the title fix; Step 6 (export PNG/PDF/SVG/HTML/React +
+  `canvas` CLI incl. `canvas icon`); multi-select + marquee; snapping/smart guides; drawing a
+  rectangle by dragging; selection-colors editing; per-corner radius; lock; comments pinned to
+  elements; packaging (signed app, fix npm install scripts).
+- How UI work is verified here: run `npx electron-vite dev --remoteDebuggingPort 9333` on a
+  scratch copy of examples/demo (SHIFTY_PROJECT=…), drive it over CDP (real mouse/key
+  events, screenshots), check the written files, then remove the scratch project from
+  recents in userData/settings.json.
