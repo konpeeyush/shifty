@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { FRAME_PRESETS, type Artboard, type FramePreset, type Project, type Rect, type Selection, type SizeMode } from '../shared/types'
-import { hitTest, registerFrame } from './bridge'
+import { childLayout, hitTest, parentSelector, registerFrame } from './bridge'
+import { indexFromPoint } from './placement'
+import { AskBar } from './AskBar'
+import type { ChildLayout, NodeInfo } from '../shared/types'
 import type { Tool } from './Toolbar'
 import { Icon } from './icons'
 
@@ -45,6 +48,15 @@ interface Props {
   positions: Record<string, { x: number; y: number }>
   onMoveFrames: (positions: Record<string, { x: number; y: number }>) => void
   onAddFrame: (size: FramePreset) => void
+  /** Rectangle / Text tool click: insert at that point */
+  onPlace: (tool: 'rect' | 'text', file: string, node: NodeInfo | null, x: number, y: number) => void
+  onDropFiles: (paths: string[], file: string, node: NodeInfo | null, x: number, y: number) => void
+  /** Drag of the selected (flow) element to a new position in its parent */
+  onReorder: (file: string, selector: string, parent: string, index: number) => void
+  /** Drag of the selected absolutely positioned element */
+  onMoveAbsolute: (left: number, top: number) => void
+  agentName: string
+  onAsk: (text: string) => void
 }
 
 type Handle = 'nw' | 'ne' | 'sw' | 'se'
@@ -56,8 +68,12 @@ const sizeLabel = (n: number, mode?: SizeMode) =>
 export function Canvas(props: Props) {
   const { project, artboards, loaded, selection, hover, tool, reveal } = props
   const { onSelect, onHover, onCreateFrame, editingText, onEditText, onResizeNode, onResizeFrame, onContextMenu } = props
-  const { positions, onMoveFrames } = props
+  const { positions, onMoveFrames, onPlace, onDropFiles, onReorder, onMoveAbsolute, agentName, onAsk } = props
   const [drag, setDrag] = useState<{ file: string; left: number; top: number } | null>(null)
+  /** Insertion line while reordering by drag (world coordinates) */
+  const [dropLine, setDropLine] = useState<{ x: number; y: number; w: number; h: number } | null>(null)
+  const [nodeDragging, setNodeDragging] = useState(false)
+  const layoutRef = useRef<{ layout: ChildLayout | null; index: number } | null>(null)
   const ref = useRef<HTMLDivElement>(null)
   const [view, setView] = useState<View>({ x: 80, y: 80, zoom: 0.5 })
   const [panning, setPanning] = useState(false)
@@ -74,6 +90,8 @@ export function Canvas(props: Props) {
     label?: string
     /** Frame that a drag would move, with its position at pointer down */
     frame?: { file: string; left: number; top: number }
+    /** Selected element that a drag would move or reorder */
+    node?: { file: string; selector: string; parent: string; absolute: boolean; left: number; top: number }
   } | null>(null)
   const hoverReq = useRef(0)
   const resizing = useRef<{ handle: Handle; px: number; py: number; w: number; h: number } | null>(null)
@@ -297,6 +315,22 @@ export function Canvas(props: Props) {
     const hit = !pan && tool === 'move' ? pick(e.clientX, e.clientY) : null
     const frameFile = label ?? (hit && selection && !selection.node && selection.file === hit.a.file ? hit.a.file : undefined)
     const fa = frameFile ? byFile.get(frameFile) : undefined
+    // Pressing inside the selected element arms a move/reorder drag (a plain click still selects).
+    const sn = selection?.node
+    const inSel =
+      !pan && tool === 'move' && sn && hit && hit.a.file === selection!.file &&
+      hit.x >= sn.rect.x && hit.x <= sn.rect.x + sn.rect.width && hit.y >= sn.rect.y && hit.y <= sn.rect.y + sn.rect.height
+    const nodeArm = inSel && sn
+      ? {
+          file: selection!.file,
+          selector: sn.selector,
+          parent: parentSelector(sn.selector) ?? 'body',
+          absolute: sn.absolute,
+          left: sn.rect.x - (sn.parentRect?.x ?? 0),
+          top: sn.rect.y - (sn.parentRect?.y ?? 0)
+        }
+      : undefined
+    layoutRef.current = null
     pointer.current = {
       px: e.clientX,
       py: e.clientY,
@@ -304,7 +338,8 @@ export function Canvas(props: Props) {
       y: view.y,
       pan,
       label,
-      frame: fa ? { file: fa.file, left: fa.left, top: fa.top } : undefined
+      frame: fa ? { file: fa.file, left: fa.left, top: fa.top } : undefined,
+      node: nodeArm
     }
     if (pan) setPanning(true)
   }
@@ -324,6 +359,38 @@ export function Canvas(props: Props) {
     const p = pointer.current
     if (p?.pan) {
       setView((v) => ({ ...v, x: p.x + e.clientX - p.px, y: p.y + e.clientY - p.py }))
+      return
+    }
+    if (p?.node && (nodeDragging || Math.hypot(e.clientX - p.px, e.clientY - p.py) > CLICK_SLOP)) {
+      const z = viewRef.current.zoom
+      const n = p.node
+      if (!nodeDragging) {
+        setNodeDragging(true)
+        onHover(null)
+      }
+      if (n.absolute) {
+        onMoveAbsolute(Math.round(n.left + (e.clientX - p.px) / z), Math.round(n.top + (e.clientY - p.py) / z))
+        return
+      }
+      if (!layoutRef.current) {
+        layoutRef.current = { layout: null, index: -1 }
+        childLayout(n.file, n.parent).then((l) => layoutRef.current && (layoutRef.current.layout = l))
+      }
+      const lr = layoutRef.current
+      const hit = pick(e.clientX, e.clientY)
+      const a = byFile.get(n.file)
+      if (!lr.layout || !hit || !a || hit.a.file !== n.file) return setDropLine(null)
+      const index = indexFromPoint(lr.layout, hit.x, hit.y, n.selector)
+      lr.index = index
+      const others = lr.layout.items.filter((it) => it.selector !== n.selector)
+      const pr = selection?.node?.parentRect ?? { x: 0, y: 0, width: a.width, height: a.height }
+      if (lr.layout.direction === 'row') {
+        const x = index < others.length ? others[index].rect.x - 2 : (others.at(-1) ? others.at(-1)!.rect.x + others.at(-1)!.rect.width + 2 : pr.x)
+        setDropLine({ x: a.left + x, y: a.top + pr.y, w: 0, h: pr.height })
+      } else {
+        const y = index < others.length ? others[index].rect.y - 2 : (others.at(-1) ? others.at(-1)!.rect.y + others.at(-1)!.rect.height + 2 : pr.y)
+        setDropLine({ x: a.left + pr.x, y: a.top + y, w: pr.width, h: 0 })
+      }
       return
     }
     if (p?.frame && (drag || Math.hypot(e.clientX - p.px, e.clientY - p.py) > CLICK_SLOP)) {
@@ -351,6 +418,14 @@ export function Canvas(props: Props) {
     const p = pointer.current
     pointer.current = null
     setPanning(false)
+    if (nodeDragging) {
+      setNodeDragging(false)
+      setDropLine(null)
+      const lr = layoutRef.current
+      layoutRef.current = null
+      if (p?.node && !p.node.absolute && lr && lr.index >= 0) onReorder(p.node.file, p.node.selector, p.node.parent, lr.index)
+      return
+    }
     if (drag) {
       // Freeze every frame on the page where it is now, so dragging one never shifts others.
       const all = Object.fromEntries(layout.map((a) => [a.file, { x: a.left, y: a.top }]))
@@ -363,6 +438,11 @@ export function Canvas(props: Props) {
     if (!p || p.pan) return
     if (Math.hypot(e.clientX - p.px, e.clientY - p.py) > CLICK_SLOP) return
     if (tool === 'frame') return onCreateFrame()
+    if (tool === 'rect' || tool === 'text') {
+      const hit = pick(e.clientX, e.clientY)
+      if (!hit) return
+      return onPlace(tool, hit.a.file, await hitTest(hit.a.file, hit.x, hit.y), hit.x, hit.y)
+    }
     if (tool !== 'move') return
     const a = p.label ? byFile.get(p.label) : undefined
     if (a) return onSelect({ file: a.file, artboard: a.name, node: null })
@@ -396,7 +476,7 @@ export function Canvas(props: Props) {
   const hoverBox = sameTarget(hover, selection) ? null : box(hover)
   const z = view.zoom
 
-  const cursor = panning || drag ? 'grabbing' : panMode ? 'grab' : tool === 'frame' ? 'crosshair' : 'default'
+  const cursor = panning || drag ? 'grabbing' : nodeDragging ? 'move' : panMode ? 'grab' : tool === 'frame' || tool === 'rect' ? 'crosshair' : tool === 'text' ? 'text' : 'default'
 
   return (
     <div
@@ -415,6 +495,19 @@ export function Canvas(props: Props) {
         const label = (e.target as HTMLElement).closest<HTMLElement>('.artboard-label')?.dataset.file
         const a = label ? byFile.get(label) : undefined
         onContextMenu(a ? { file: a.file, artboard: a.name, node: null } : await resolveAt(x, y), x, y)
+      }}
+      onDragOver={(e) => {
+        if (!e.dataTransfer.types.includes('Files')) return
+        e.preventDefault()
+        e.dataTransfer.dropEffect = 'copy'
+      }}
+      onDrop={async (e) => {
+        if (!e.dataTransfer.files.length) return
+        e.preventDefault()
+        const paths = [...e.dataTransfer.files].map((f) => window.api.pathForFile(f)).filter(Boolean)
+        const hit = pick(e.clientX, e.clientY)
+        if (!hit || !paths.length) return
+        onDropFiles(paths, hit.a.file, await hitTest(hit.a.file, hit.x, hit.y), hit.x, hit.y)
       }}
       onDoubleClick={(e) => {
         if (tool === 'move' && selection?.node && !(e.target as HTMLElement).closest('.handle')) onEditText()
@@ -446,6 +539,12 @@ export function Canvas(props: Props) {
         ))}
 
         {hoverBox && <div className="overlay hover" style={{ ...pos(hoverBox), borderWidth: 1.5 / z }} />}
+        {dropLine && (
+          <div
+            className="drop-line"
+            style={{ left: dropLine.x, top: dropLine.y, width: dropLine.w || 2 / z, height: dropLine.h || 2 / z }}
+          />
+        )}
         {parentBox && !editingText && (
           <div className="overlay parent" style={{ ...pos(parentBox), borderWidth: 1 / z }} />
         )}
@@ -467,6 +566,14 @@ export function Canvas(props: Props) {
         )}
       </div>
 
+      {selBox && selection?.node && tool === 'move' && !editingText && !nodeDragging && !panning && (
+        <AskBar
+          x={Math.max(8, view.x + selBox.x * z)}
+          y={Math.max(8, view.y + selBox.y * z - 36)}
+          agentName={agentName}
+          onAsk={onAsk}
+        />
+      )}
       {!project && (
         <div className="canvas-empty">
           <p>Open a project folder to start designing.</p>

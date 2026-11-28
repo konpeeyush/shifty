@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import type { Project } from '../shared/types'
+import { useEffect, useRef, useState } from 'react'
+import type { Project, Selection } from '../shared/types'
 import { TerminalView } from './TerminalView'
 import { Icon, type IconName } from './icons'
 
@@ -19,9 +19,17 @@ interface Session {
   id: string
   /** Part of the PTY id; a closed and reopened tab starts a fresh shell */
   run: number
+  /** First prompt when the session was started from the Ask bar */
+  prompt?: string
 }
 
 const ptyId = (s: Session) => `${s.id}:${s.run}`
+
+/** Reference to the selection the agent can act on (also in .canvas/selection.json). */
+const describe = (sel: Selection) =>
+  sel.node
+    ? `[selected: "${sel.node.path}" in ${sel.file} → ${sel.node.selector}]`
+    : `[selected: frame "${sel.artboard}" (${sel.file})]`
 
 interface Props {
   project: Project | null
@@ -57,6 +65,30 @@ export function Sidebar({ project, width, collapsed, onCollapsed }: Props) {
     )
     return () => window.clearTimeout(t)
   }, [collapsed])
+
+  // Ask bar: send to the agent tab in use, or start the first installed agent with the prompt.
+  const stateRef = useRef({ sessions, active, agents })
+  stateRef.current = { sessions, active, agents }
+  useEffect(() => {
+    const onAsk = (e: Event) => {
+      const { text, selection } = (e as CustomEvent<{ text: string; selection: Selection | null }>).detail
+      const { sessions: ss, active: act, agents: ag } = stateRef.current
+      const message = selection ? `${describe(selection)} ${text}` : text
+      const current = ss.find((s) => s.id === act && s.id !== 'shell') ?? ss.find((s) => s.id !== 'shell')
+      if (current) {
+        window.api.ptyInput(ptyId(current), message + '\r')
+        setActive(current.id)
+      } else {
+        const agent = ag?.find((a) => a === 'claude') ?? ag?.[0]
+        if (!agent) return
+        setSessions((s) => [...s.filter((x) => x.id !== agent), { id: agent, run: Date.now(), prompt: message }])
+        setActive(agent)
+      }
+      onCollapsed(false)
+    }
+    window.addEventListener('driftcanvas:ask', onAsk)
+    return () => window.removeEventListener('driftcanvas:ask', onAsk)
+  }, [onCollapsed])
 
   // A new project means new shells in the new folder.
   useEffect(() => {
@@ -120,6 +152,7 @@ export function Sidebar({ project, width, collapsed, onCollapsed }: Props) {
                 key={`${project?.root ?? ''}:${ptyId(s)}`}
                 id={ptyId(s)}
                 agent={s.id === 'shell' ? undefined : s.id}
+                prompt={s.prompt}
                 active={s.id === active}
               />
             ))}

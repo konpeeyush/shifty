@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, protocol, shell } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, protocol, shell } from 'electron'
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path'
 import { promises as fs, statSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -265,7 +265,7 @@ async function listPages(): Promise<Page[]> {
 }
 
 async function createPage(name: string): Promise<Page | null> {
-  const id = name.trim().replace(/[\\/:*?"<>|]+/g, '-').replace(/^\.+/, '')
+  const id = pageName(name)
   const dir = id && pageDir(id)
   if (!dir) return null
   await fs.mkdir(dir, { recursive: true })
@@ -350,6 +350,54 @@ async function writeLayout(positions: Positions) {
   await fs.writeFile(layoutPath(), JSON.stringify(all, null, 2) + '\n')
 }
 
+const pageName = (name: string) => name.trim().replace(/[\\/:*?"<>|]+/g, '-').replace(/^\.+/, '')
+
+/**
+ * Renames a page. A page is design/<name>/, so this renames the folder. "Page 1" (id '')
+ * has its frames directly in design/: they move into design/<name>/ and their relative
+ * links (../tokens.css, ../assets/…) get one more ../ so nothing breaks.
+ * Saved frame positions follow the files.
+ */
+async function renamePage(id: string, name: string): Promise<{ id: string } | { error: string }> {
+  if (!project) return { error: 'No project open' }
+  const next = pageName(name)
+  const design = join(project.root, 'design')
+  const target = next && pageDir(next)
+  if (!next || !target || target === design) return { error: 'Use a different page name.' }
+  if (next === id) return { id }
+  if (isDir(target)) return { error: `A page called “${next}” already exists.` }
+  const moves: [string, string][] = [] // project-relative [from, to]
+  if (id) {
+    const dir = pageDir(id)
+    if (!dir || dir === design || !isDir(dir)) return { error: 'Unknown page' }
+    const files = (await fs.readdir(dir)).filter((f) => /\.html?$/i.test(f))
+    await fs.rename(dir, target)
+    for (const f of files) moves.push([`design/${id}/${f}`, `design/${next}/${f}`])
+  } else {
+    const files = (await fs.readdir(design)).filter((f) => /\.html?$/i.test(f))
+    await fs.mkdir(target)
+    for (const f of files) {
+      const html = await fs.readFile(join(design, f), 'utf8')
+      // One folder deeper: every relative "../" link in src/href attributes needs another "../".
+      const fixed = html.replace(/(\s(?:href|src)=["'])\.\.\//gi, '$1../../')
+      await fs.writeFile(join(target, f), fixed, { flag: 'wx' })
+      await fs.rm(join(design, f))
+      moves.push([`design/${f}`, `design/${next}/${f}`])
+    }
+  }
+  const layout = await readLayout()
+  let changed = false
+  for (const [from, to] of moves) {
+    if (layout[from]) {
+      layout[to] = layout[from]
+      delete layout[from]
+      changed = true
+    }
+  }
+  if (changed) await fs.writeFile(layoutPath(), JSON.stringify(layout, null, 2) + '\n')
+  return { id: next }
+}
+
 /**
  * Deletes a page by moving it to the system Trash (recoverable): the design/<page> folder,
  * or for "Page 1" (id '') the frame files directly in design/. Drops their saved positions.
@@ -375,6 +423,55 @@ async function trashPage(id: string): Promise<{ frames: number } | { error: stri
     await fs.writeFile(layoutPath(), JSON.stringify(layout, null, 2) + '\n')
   }
   return { frames: removed.length }
+}
+
+// ---------- assets (images inserted into designs) ----------
+
+const IMAGE_EXT = /\.(png|jpe?g|gif|webp|svg|avif)$/i
+
+async function uniqueAssetName(dir: string, name: string) {
+  const ext = extname(name)
+  const base = basename(name, ext).replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '') || 'image'
+  let out = `${base}${ext.toLowerCase()}`
+  for (let i = 2; await fs.access(join(dir, out)).then(() => true, () => false); i++) out = `${base}-${i}${ext.toLowerCase()}`
+  return out
+}
+
+/** Copies image files into <project>/assets/; returns project-relative paths + sizes. */
+async function importAssets(paths: string[]): Promise<{ path: string; width: number; height: number }[]> {
+  if (!project) return []
+  const dir = join(project.root, 'assets')
+  await fs.mkdir(dir, { recursive: true })
+  const out: { path: string; width: number; height: number }[] = []
+  for (const p of paths.filter((x) => IMAGE_EXT.test(x))) {
+    const name = await uniqueAssetName(dir, basename(p))
+    await fs.copyFile(p, join(dir, name))
+    const size = nativeImage.createFromPath(join(dir, name)).getSize()
+    out.push({ path: `assets/${name}`, width: size.width || 400, height: size.height || 300 })
+  }
+  return out
+}
+
+/** Saves an image on the clipboard (e.g. a screenshot) as assets/pasted-N.png. */
+async function clipboardImageToAsset() {
+  if (!project) return null
+  // Electron's clipboard is the async web-style API: find an image item and read its blob.
+  for (const item of await clipboard.read()) {
+    const type = item.types.find((t) => t.startsWith('image/'))
+    if (!type) continue
+    const blob = await item.getType(type)
+    if (!(blob instanceof Blob)) continue
+    const bytes = Buffer.from(await blob.arrayBuffer())
+    const img = nativeImage.createFromBuffer(bytes)
+    if (img.isEmpty()) continue
+    const dir = join(project.root, 'assets')
+    await fs.mkdir(dir, { recursive: true })
+    const name = await uniqueAssetName(dir, 'pasted.png')
+    await fs.writeFile(join(dir, name), img.toPNG())
+    const { width, height } = img.getSize()
+    return { path: `assets/${name}`, width, height }
+  }
+  return null
 }
 
 /** Moves a frame file to the system Trash (recoverable). */
@@ -498,14 +595,18 @@ function registerCanvasProtocol() {
  * Starts (or restarts) terminal session `id`: the user's login shell in the project folder,
  * optionally launching an agent CLI in it. Only known agent names are accepted.
  */
-function startPty(id: string, cols: number, rows: number, agent?: string) {
+const shQuote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`
+
+function startPty(id: string, cols: number, rows: number, agent?: string, prompt?: string) {
   terms.get(id)?.kill()
   const cwd = project?.root ?? homedir()
   const sh = userShell()
   const launch = agent && AGENT_CANDIDATES.includes(agent) && process.platform !== 'win32'
   // Run the agent as the shell's command (no echoed keystrokes); drop into a normal
   // login shell when it exits so the tab stays usable.
-  const args = process.platform === 'win32' ? [] : launch ? ['-ilc', `${agent}; exec ${sh} -l`] : ['-l']
+  // An initial prompt is passed as the agent's first argument (claude "…", codex "…").
+  const cmd = prompt ? `${agent} ${shQuote(prompt)}` : agent
+  const args = process.platform === 'win32' ? [] : launch ? ['-ilc', `${cmd}; exec ${sh} -l`] : ['-l']
   const t = pty.spawn(sh, args, {
     name: 'xterm-256color',
     cols: Math.max(cols, 2),
@@ -580,6 +681,13 @@ function registerIpc() {
   ipcMain.handle('project:pages', () => listPages())
   ipcMain.handle('page:create', (_e, name: string) => createPage(String(name ?? '')))
   ipcMain.handle('page:trash', (_e, id: string) => trashPage(String(id ?? '')))
+  ipcMain.handle('page:rename', async (_e, id: string, name: string) => {
+    try {
+      return await renamePage(String(id ?? ''), String(name ?? ''))
+    } catch (e) {
+      return { error: errorText(e) }
+    }
+  })
   ipcMain.handle('artboard:create', (_e, page: string, preset: FramePreset) => createArtboard(page ?? '', preset))
   ipcMain.handle('selection:set', (_e, sel: Selection | null) => writeSelection(sel))
   ipcMain.handle('tokens:list', () => listTokens())
@@ -610,9 +718,19 @@ function registerIpc() {
   ipcMain.handle('project:status', () => (project ? projectStatus(project.root) : null))
   ipcMain.handle('project:scaffold', () => (project ? scaffoldProject(project.root) : []))
   ipcMain.handle('agents:detect', () => detectAgents())
-  ipcMain.handle('pty:start', (_e, id: string, cols: number, rows: number, agent?: string) =>
-    startPty(String(id), cols, rows, agent)
+  ipcMain.handle('pty:start', (_e, id: string, cols: number, rows: number, agent?: string, prompt?: string) =>
+    startPty(String(id), cols, rows, agent, prompt ? String(prompt) : undefined)
   )
+  ipcMain.handle('assets:import', (_e, paths: string[]) => importAssets(paths.map(String)))
+  ipcMain.handle('assets:pick', async () => {
+    const r = await dialog.showOpenDialog(win!, {
+      title: 'Insert image',
+      properties: ['openFile', 'multiSelections'],
+      filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'avif'] }]
+    })
+    return r.canceled ? [] : importAssets(r.filePaths)
+  })
+  ipcMain.handle('assets:clipboardImage', () => clipboardImageToAsset())
   ipcMain.on('pty:kill', (_e, id: string) => killPty(String(id)))
   ipcMain.on('pty:input', (_e, id: string, data: string) => terms.get(id)?.write(data))
   ipcMain.on('pty:resize', (_e, id: string, cols: number, rows: number) => {

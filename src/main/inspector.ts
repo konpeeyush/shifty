@@ -95,6 +95,8 @@ export const INSPECTOR_JS = String.raw`
     const parent = el.parentElement && el.parentElement !== document.body ? el.parentElement : null;
     return {
       parentRect: parent ? rectOf(parent) : null,
+      isText: isText(el),
+      absolute: /^(absolute|fixed)$/.test(getComputedStyle(el).position),
       sizing: { width: sizing(el, 'width'), height: sizing(el, 'height') },
       selector: selectorOf(el),
       path: pathOf(el),
@@ -221,6 +223,16 @@ export const INSPECTOR_JS = String.raw`
     else if (m.dc === 'query') data = info(find(m.selector));
     else if (m.dc === 'styles') data = styles(find(m.selector));
     else if (m.dc === 'preview') data = preview(find(m.selector), m.changes || {});
+    else if (m.dc === 'children') {
+      const box = m.selector === 'body' ? document.body : find(m.selector);
+      if (box) {
+        const cs = getComputedStyle(box);
+        data = {
+          direction: /flex/.test(cs.display) && cs.flexDirection.indexOf('row') === 0 ? 'row' : 'column',
+          items: Array.prototype.filter.call(box.children, (c) => selectable(c) === c).map((c) => ({ selector: selectorOf(c), rect: rectOf(c) }))
+        };
+      }
+    }
     else if (m.dc === 'editText') data = editText(find(m.selector), m.selector);
     else if (m.dc === 'tree') data = Array.prototype.filter.call(document.body.children, (c) => selectable(c) === c).map((c) => tree(c, 0));
     else return;

@@ -4,6 +4,8 @@ import type { EditOp } from '../shared/types'
 import {
   appendChild,
   getOuterHTML,
+  insertAt,
+  moveElementTo,
   insertAfter,
   moveElement,
   replaceElement,
@@ -48,6 +50,7 @@ function abs(root: string, file: string) {
 }
 
 let lastIndex: number | undefined
+let lastSelector: string | undefined
 
 function apply(html: string, op: EditOp): string {
   switch (op.kind) {
@@ -61,6 +64,16 @@ function apply(html: string, op: EditOp): string {
       return wrapElement(html, op.selector)
     case 'unwrap':
       return unwrapElement(html, op.selector)
+    case 'moveTo': {
+      const r = moveElementTo(html, op.selector, op.parent, op.index)
+      lastSelector = r.selector
+      return r.html
+    }
+    case 'insertAt': {
+      const r = insertAt(html, op.parent, op.index, op.html)
+      lastSelector = r.selector
+      return r.html
+    }
     case 'move': {
       const r = moveElement(html, op.selector, op.to)
       lastIndex = r.index
@@ -87,12 +100,13 @@ const keyOf = (file: string, ops: EditOp[]) =>
   file + '|' + ops.map((o) => o.kind + ('selector' in o ? o.selector : '') + (o.kind === 'style' ? Object.keys(o.changes).sort().join(',') : '')).join(';')
 
 /** Applies ops; for a 'move' returns the element's new 1-based index among its siblings. */
-export async function applyEdits(root: string, file: string, ops: EditOp[]): Promise<{ index?: number }> {
+export async function applyEdits(root: string, file: string, ops: EditOp[]): Promise<{ index?: number; selector?: string }> {
   const p = abs(root, file)
   const before = await fs.readFile(p, 'utf8')
   lastIndex = undefined
+  lastSelector = undefined
   const after = ops.reduce(apply, before)
-  const result = { index: lastIndex }
+  const result = { index: lastIndex, selector: lastSelector }
   if (after === before) return result
   await fs.writeFile(p, after)
   const key = keyOf(file, ops)

@@ -275,3 +275,97 @@ export function moveElement(html: string, selector: string, to: MoveTo): { html:
   out += html.slice(ranges[ranges.length - 1][1])
   return { html: out, index: target + 1 }
 }
+
+// ---------- move anywhere / insert at a position (drag & drop, insert tools) ----------
+
+const elementKids = (parent: Element): Element[] =>
+  parent.childNodes.filter(isElement).filter((c: Element) => c.sourceCodeLocation)
+
+const lastStepIndex = (selector: string) => Number(/:nth-child\((\d+)\)$/.exec(selector)?.[1] ?? 0)
+
+/**
+ * Where to insert a new child of `parent` so it becomes child number `index` (0-based,
+ * counting element children except `skip`). Returns the offset, its indentation, and
+ * whether it starts its own line.
+ */
+function insertionPoint(html: string, parent: Element, index: number, skip?: Element) {
+  const kids = elementKids(parent).filter((k) => k !== skip)
+  const ploc = parent.sourceCodeLocation!
+  if (index < kids.length) {
+    const start = kids[index].sourceCodeLocation!.startOffset
+    const bs = blockStart(html, start)
+    return { offset: bs, indent: html.slice(bs, start), ownLine: bs < start || html[bs - 1] === '\n' }
+  }
+  if (!ploc.endTag) throw new Error('Container has no closing tag in source')
+  const last = kids[kids.length - 1]
+  const indent = last ? indentAt(html, last.sourceCodeLocation!.startOffset) : indentAt(html, ploc.startOffset) + '  '
+  return { offset: ploc.endTag.startOffset, indent, ownLine: false, append: true }
+}
+
+function insertFragment(html: string, at: ReturnType<typeof insertionPoint>, fragment: string, fromIndent: string) {
+  const frag = reindent(fragment.trim(), fromIndent, at.indent)
+  if ('append' in at && at.append) {
+    // Before the closing tag: keep the tag on its own line.
+    let end = at.offset
+    while (end > 0 && /[ \t]/.test(html[end - 1])) end--
+    const closeIndent = html.slice(end, at.offset)
+    const before = html.slice(0, end).replace(/\s*$/, '')
+    return { html: `${before}\n${at.indent}${frag}\n${closeIndent}` + html.slice(at.offset), start: before.length + 1 + at.indent.length }
+  }
+  if (at.ownLine) return { html: html.slice(0, at.offset) + `${at.indent}${frag}\n` + html.slice(at.offset), start: at.offset + at.indent.length }
+  return { html: html.slice(0, at.offset) + frag + html.slice(at.offset), start: at.offset }
+}
+
+/** Inserts `fragment` as child number `index` (0-based) of `parentSelector`. Returns its selector. */
+export function insertAt(html: string, parentSelector: string, index: number, fragment: string): { html: string; selector: string } {
+  const parent = locate(html, parentSelector)
+  const at = insertionPoint(html, parent, Math.max(0, index))
+  const out = insertFragment(html, at, fragment, indentAt(fragment, fragment.indexOf('<')))
+  const kids = elementKids(parent).length
+  const tag = /^<([a-z0-9-]+)/i.exec(fragment.trim())![1].toLowerCase()
+  return { html: out.html, selector: `${parentSelector} > ${tag}:nth-child(${Math.min(index, kids) + 1})` }
+}
+
+/**
+ * Moves an element to child number `index` (0-based, not counting itself) of another (or the
+ * same) parent. Returns the new html and the element's new selector.
+ */
+export function moveElementTo(html: string, selector: string, parentSelector: string, index: number): { html: string; selector: string } {
+  const el = locate(html, selector)
+  const parent = locate(html, parentSelector)
+  const eloc = el.sourceCodeLocation!
+  const ploc = parent.sourceCodeLocation!
+  if (ploc.startOffset >= eloc.startOffset && ploc.endOffset <= eloc.endOffset) {
+    throw new Error("Can't move a layer into itself")
+  }
+  const kids = elementKids(parent).filter((k) => k.sourceCodeLocation!.startOffset !== eloc.startOffset)
+  index = Math.max(0, Math.min(index, kids.length))
+  const at = insertionPoint(html, parent, index, kids.length === elementKids(parent).length ? undefined : elementKids(parent).find((k) => k.sourceCodeLocation!.startOffset === eloc.startOffset))
+  const fragment = html.slice(eloc.startOffset, eloc.endOffset)
+  const fromIndent = indentAt(html, eloc.startOffset)
+  // Removal range: the element's own line(s), including the newline before it.
+  let rs = blockStart(html, eloc.startOffset)
+  if (rs < eloc.startOffset || (rs > 0 && html[rs - 1] === '\n')) rs = rs > 0 && html[rs - 1] === '\n' ? rs - 1 : rs
+  const re = eloc.endOffset
+  if (at.offset > rs && at.offset < re) throw new Error("Can't move a layer into itself")
+  // Insert first (if it is after the removal range the removal offsets stay valid).
+  let out: string
+  if (at.offset >= re) {
+    out = insertFragment(html, at, fragment, fromIndent).html
+    out = out.slice(0, rs) + out.slice(re)
+  } else {
+    const removed = html.slice(0, rs) + html.slice(re)
+    out = insertFragment(removed, at, fragment, fromIndent).html
+  }
+  // New selector: the parent path shifts if the element was an earlier sibling of one of its steps.
+  const elSteps = selector.split(' > ')
+  const pSteps = parentSelector.split(' > ')
+  const depth = elSteps.length - 1
+  if (pSteps.length > depth && elSteps.slice(0, depth).join(' > ') === pSteps.slice(0, depth).join(' > ')) {
+    const own = lastStepIndex(selector)
+    const step = pSteps[depth]
+    const n = Number(/:nth-child\((\d+)\)$/.exec(step)?.[1] ?? 0)
+    if (n > own) pSteps[depth] = step.replace(/:nth-child\(\d+\)$/, `:nth-child(${n - 1})`)
+  }
+  return { html: out, selector: `${pSteps.join(' > ')} > ${el.tagName}:nth-child(${index + 1})` }
+}

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Artboard, LayerNode, Page, Selection } from '../shared/types'
 import { layerTree, onFrameReady, queryNode } from './bridge'
 import { Icon, type IconName } from './icons'
@@ -14,6 +14,19 @@ interface Props {
   onHover: (sel: Selection | null) => void
   onContextMenu: (target: Selection | null, x: number, y: number) => void
   onPageMenu: (page: Page, x: number, y: number) => void
+  /** Page id being renamed inline, or null */
+  renamingPage: string | null
+  onRenamingPage: (id: string | null) => void
+  onRenamePage: (id: string, name: string) => void
+  /** Drag & drop in the tree: move `selector` to child `index` of `parent` */
+  onMoveNode: (file: string, selector: string, parent: string, index: number) => void
+}
+
+type Zone = 'before' | 'after' | 'inside'
+const nth = (selector: string) => Number(/:nth-child\((\d+)\)$/.exec(selector)?.[1] ?? 1) - 1
+const parentOfSel = (selector: string) => {
+  const i = selector.lastIndexOf(' > ')
+  return i === -1 ? 'body' : selector.slice(0, i)
 }
 
 const Chevron = ({ open }: { open: boolean }) => (
@@ -30,6 +43,27 @@ const contains = (ancestor: string, selector: string) => selector.startsWith(anc
 
 export function LayersPanel(props: Props) {
   const { pages, page, onPage, onCreatePage, artboards, selection, onSelect, onHover, onContextMenu, onPageMenu } = props
+  const { renamingPage, onRenamingPage, onRenamePage, onMoveNode } = props
+  const dragged = useRef<{ file: string; selector: string } | null>(null)
+  const [hint, setHint] = useState<{ key: string; zone: Zone } | null>(null)
+
+  const zoneFor = (e: React.DragEvent, canNest: boolean): Zone => {
+    const r = e.currentTarget.getBoundingClientRect()
+    const f = (e.clientY - r.top) / r.height
+    if (canNest) return f < 0.3 ? 'before' : f > 0.7 ? 'after' : 'inside'
+    return f < 0.5 ? 'before' : 'after'
+  }
+
+  const dropOn = (a: Artboard, n: LayerNode, zone: Zone) => {
+    const d = dragged.current
+    if (!d || d.file !== a.file) return
+    let parent = zone === 'inside' ? n.selector : parentOfSel(n.selector)
+    let index = zone === 'inside' ? n.children.length : nth(n.selector) + (zone === 'after' ? 1 : 0)
+    // The dragged layer itself doesn't count when it sits earlier in the same parent.
+    if (parentOfSel(d.selector) === parent && nth(d.selector) < index) index--
+    if (zone === 'inside' && parentOfSel(d.selector) === n.selector) index = n.children.length - 1
+    onMoveNode(a.file, d.selector, parent, Math.max(0, index))
+  }
   const [adding, setAdding] = useState(false)
   const [newName, setNewName] = useState('')
   const [open, setOpen] = useState<Record<string, boolean>>({})
@@ -72,7 +106,33 @@ export function LayersPanel(props: Props) {
     return (
       <div key={key}>
         <div
-          className={`layer-row${selected ? ' selected' : ''}${holdsSelection ? ' ancestor' : ''}${n.hidden ? ' hidden-layer' : ''}`}
+          draggable
+          onDragStart={(e) => {
+            dragged.current = { file: a.file, selector: n.selector }
+            e.dataTransfer.effectAllowed = 'move'
+            e.dataTransfer.setData('text/plain', n.name)
+          }}
+          onDragEnd={() => {
+            dragged.current = null
+            setHint(null)
+          }}
+          onDragOver={(e) => {
+            const d = dragged.current
+            // same frame only, and never onto itself or into its own children
+            if (!d || d.file !== a.file || n.selector === d.selector || n.selector.startsWith(d.selector + ' > ')) return
+            e.preventDefault()
+            e.dataTransfer.dropEffect = 'move'
+            const zone = zoneFor(e, !n.text && !/^(img|svg|input|br|hr)$/.test(n.tag))
+            if (hint?.key !== key || hint.zone !== zone) setHint({ key, zone })
+          }}
+          onDragLeave={() => hint?.key === key && setHint(null)}
+          onDrop={(e) => {
+            e.preventDefault()
+            const z = hint?.key === key ? hint.zone : 'after'
+            setHint(null)
+            dropOn(a, n, z)
+          }}
+          className={`layer-row${selected ? ' selected' : ''}${holdsSelection ? ' ancestor' : ''}${n.hidden ? ' hidden-layer' : ''}${hint?.key === key ? ` drop-${hint.zone}` : ''}`}
           style={{ paddingLeft: 12 + depth * 12 }}
           onClick={() => pickNode(a, n.selector)}
           onContextMenu={async (e) => {
@@ -111,11 +171,30 @@ export function LayersPanel(props: Props) {
             <Icon name="add" size={14} />
           </button>
         </div>
-        {pages.map((p) => (
+        {pages.map((p) =>
+          renamingPage === p.id ? (
+            <input
+              key={p.id || '(root)'}
+              className="page-input"
+              autoFocus
+              defaultValue={p.name}
+              onFocus={(e) => e.target.select()}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
+                if (e.key === 'Escape') onRenamingPage(null)
+              }}
+              onBlur={(e) => {
+                const v = e.target.value.trim()
+                if (v && v !== p.name) onRenamePage(p.id, v)
+                else onRenamingPage(null)
+              }}
+            />
+          ) : (
           <div
             key={p.id || '(root)'}
             className={`page-row${p.id === page ? ' selected' : ''}`}
             onClick={() => onPage(p.id)}
+            onDoubleClick={() => onRenamingPage(p.id)}
             onContextMenu={(e) => {
               e.preventDefault()
               onPageMenu(p, e.clientX, e.clientY)
@@ -124,7 +203,8 @@ export function LayersPanel(props: Props) {
           >
             {p.name}
           </div>
-        ))}
+          )
+        )}
         {adding && (
           <input
             className="page-input"

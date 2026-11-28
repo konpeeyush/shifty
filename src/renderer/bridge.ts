@@ -1,4 +1,4 @@
-import type { LayerNode, NodeInfo, NodeStyles } from '../shared/types'
+import type { ChildLayout, LayerNode, NodeInfo, NodeStyles } from '../shared/types'
 
 /**
  * Talks to the inspector script injected into each artboard iframe (see main/inspector.ts).
@@ -53,6 +53,7 @@ function ask<T>(file: string, msg: Record<string, unknown>): Promise<T | null> {
 export const hitTest = (file: string, x: number, y: number) => ask<NodeInfo>(file, { dc: 'hit', x, y })
 export const queryNode = (file: string, selector: string) => ask<NodeInfo>(file, { dc: 'query', selector })
 export const layerTree = (file: string) => ask<LayerNode[]>(file, { dc: 'tree' })
+export const childLayout = (file: string, selector: string) => ask<ChildLayout>(file, { dc: 'children', selector })
 export const nodeStyles = (file: string, selector: string) => ask<NodeStyles>(file, { dc: 'styles', selector })
 /** Applies inline styles in the live frame only (instant feedback before the file write). */
 export const previewStyles = (file: string, selector: string, changes: Record<string, string | null>) =>

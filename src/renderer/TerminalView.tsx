@@ -7,6 +7,8 @@ interface Props {
   id: string
   /** Agent CLI to launch in the shell, or undefined for a plain shell */
   agent?: string
+  /** First prompt for the agent (passed as its argument) */
+  prompt?: string
   active: boolean
 }
 
@@ -14,7 +16,7 @@ interface Props {
  * One xterm.js view bound to a main-process shell session. It stays mounted while its tab
  * is in the background so scrollback survives; remount (new key) to restart it.
  */
-export function TerminalView({ id, agent, active }: Props) {
+export function TerminalView({ id, agent, prompt, active }: Props) {
   const host = useRef<HTMLDivElement>(null)
   const termRef = useRef<Terminal | null>(null)
   const fitRef = useRef<FitAddon | null>(null)
@@ -48,11 +50,11 @@ export function TerminalView({ id, agent, active }: Props) {
 
     const offData = window.api.onPtyData((sid, d) => sid === id && term.write(d))
     const offExit = window.api.onPtyExit((sid, code) => {
-      if (sid === id) term.write(`\r\n\x1b[2m[exited with code ${code} — use ↻ to restart]\x1b[0m\r\n`)
+      if (sid === id) term.write(`\r\n\x1b[2m[exited with code ${code} — close this tab and click the agent again to restart]\x1b[0m\r\n`)
     })
     const input = term.onData((d) => window.api.ptyInput(id, d))
     const resize = term.onResize(({ cols, rows }) => window.api.ptyResize(id, cols, rows))
-    window.api.ptyStart(id, term.cols, term.rows, agent)
+    window.api.ptyStart(id, term.cols, term.rows, agent, prompt)
 
     const ro = new ResizeObserver(() => {
       if (el.offsetWidth === 0) return

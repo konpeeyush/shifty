@@ -293,6 +293,53 @@ export function useEditing({ project, selection, select, setArtboards }: Args) {
     if (await apply(sel.file, ops)) selectAfterReload(sel.file, selector)
   }, [apply, selectAfterReload])
 
+  // ---------- drag & drop, insert tools ----------
+
+  /** Moves a layer to child `index` of `parent` (layers panel / canvas drag). */
+  const moveNodeTo = useCallback(
+    async (file: string, selector: string, parent: string, index: number) => {
+      flush(file)
+      const res = await window.api.applyEdits(file, [{ kind: 'moveTo', selector, parent, index }])
+      if (res.error) return fail(res.error)
+      if (res.selector) selectAfterReload(file, res.selector)
+    },
+    [flush, fail, selectAfterReload]
+  )
+
+  /** Inserts html as child `index` of `parent`, selects it, optionally starts text editing. */
+  const insertNode = useCallback(
+    async (file: string, parent: string, index: number, html: string, editText = false) => {
+      flush(file)
+      const res = await window.api.applyEdits(file, [{ kind: 'insertAt', parent, index, html }])
+      if (res.error) return fail(res.error)
+      if (!res.selector) return
+      const selector = res.selector
+      const off = onFrameReady(async (f) => {
+        if (f !== file) return
+        off()
+        const node = await queryNode(file, selector)
+        select({ file, artboard: selRef.current?.file === file ? selRef.current.artboard : file, node })
+        if (editText && node && (await startTextEdit(file, selector))) setEditingText({ file, selector })
+      })
+      window.setTimeout(off, 4000)
+    },
+    [flush, fail, select]
+  )
+
+  /** Inserts imported images (assets/…) at a position, sized to fit. */
+  const insertImages = useCallback(
+    async (file: string, parent: string, index: number, assets: { path: string; width: number; height: number }[]) => {
+      const up = '../'.repeat(file.split('/').length - 1)
+      for (const [i, a] of assets.entries()) {
+        const w = Math.round(Math.min(a.width, 480))
+        const name = a.path.split('/').pop()!.replace(/\.[^.]+$/, '')
+        const html = `<img layer-name="${name}" src="${up}${a.path}" alt="" style="width: ${w}px; height: auto; display: block;">`
+        await insertNode(file, parent, index + i, html)
+      }
+    },
+    [insertNode]
+  )
+
   // ---------- frames as files ----------
   const duplicateFrame = useCallback(async (file: string) => {
     const created = await window.api.duplicateFrame(file)
@@ -390,6 +437,9 @@ export function useEditing({ project, selection, select, setArtboards }: Args) {
     toggleHidden,
     duplicateFrame,
     trashFrame,
+    moveNodeTo,
+    insertNode,
+    insertImages,
     resizeFrame,
     renameFrame,
     resizeNode,

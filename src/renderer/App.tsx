@@ -6,7 +6,8 @@ import {
   type Page,
   type Project,
   type ProjectStatus,
-  type Selection
+  type Selection,
+  type NodeInfo
 } from '../shared/types'
 import { onFrameReady, parentSelector, queryNode } from './bridge'
 import { Canvas } from './Canvas'
@@ -19,6 +20,8 @@ import { ContextMenu, type MenuItem } from './ContextMenu'
 import { Home } from './Home'
 import { Icon } from './icons'
 import { ConfirmDialog } from './controls'
+import { placeAt, isContainer } from './placement'
+import { parentSelector as parentOf } from './bridge'
 
 const MIN_SIDEBAR = 300
 const MAX_SIDEBAR = 900
@@ -200,6 +203,54 @@ export function App() {
     if (node) select({ ...sel, node })
   }, [select])
 
+  // ---------- insert tools, images, ask ----------
+
+  const AGENT_NAMES: Record<string, string> = { claude: 'Claude', codex: 'Codex', gemini: 'Gemini', aider: 'Aider', opencode: 'opencode' }
+  const [agentName, setAgentName] = useState('the agent')
+  useEffect(() => {
+    window.api.detectAgents().then((a) => a[0] && setAgentName(AGENT_NAMES[a[0]] ?? a[0]))
+  }, [])
+
+  const RECT = '<div layer-name="Rectangle" style="width: 120px; height: 120px; background: #d9d9d9; flex-shrink: 0;"></div>'
+  const TEXT = '<div layer-name="Text" style="font-size: 16px;">Text</div>'
+
+  const placeTool = useCallback(
+    async (t: 'rect' | 'text', file: string, node: NodeInfo | null, x: number, y: number) => {
+      setTool('move')
+      const { parent, index } = await placeAt(file, node, x, y)
+      editing.insertNode(file, parent, index, t === 'rect' ? RECT : TEXT, t === 'text')
+    },
+    [editing]
+  )
+
+  /** Where images go when there is no pointer position: into / after the selection, else the first frame. */
+  const imageTarget = async () => {
+    const sel = selectionRef.current
+    const file = sel?.file ?? artboards[0]?.file
+    if (!file) return null
+    const n = sel?.file === file ? sel.node : null
+    if (n && isContainer(n)) return { file, parent: n.selector, index: n.childCount }
+    if (n) {
+      const own = Number(/:nth-child\((\d+)\)$/.exec(n.selector)?.[1] ?? 0)
+      return { file, parent: parentOf(n.selector) ?? 'body', index: own }
+    }
+    const p = await placeAt(file, null, 1e6, 1e6)
+    return { file, parent: p.parent, index: p.index }
+  }
+
+  const insertImagesHere = async (assets: { path: string; width: number; height: number }[]) => {
+    if (!assets.length) return
+    const t = await imageTarget()
+    if (!t) return notify('Add a frame first, then insert images into it.')
+    editing.insertImages(t.file, t.parent, t.index, assets)
+  }
+
+  const pickImage = async () => insertImagesHere(await window.api.pickImages())
+
+  const ask = useCallback((text: string) => {
+    window.dispatchEvent(new CustomEvent('driftcanvas:ask', { detail: { text, selection: selectionRef.current } }))
+  }, [])
+
   // ---------- actions shared by shortcuts and the context menu ----------
 
   const isFlex = /flex/.test(editing.styles?.computed.display ?? '')
@@ -258,6 +309,7 @@ export function App() {
       if (cmd && e.shiftKey && code === 'KeyR') return run(() => editing.paste('replace'))
       if (cmd && !e.shiftKey && code === 'KeyR') return run(act.rename)
       if (cmd && code === 'KeyD') return run(act.duplicate)
+      if (cmd && e.shiftKey && code === 'KeyK') return run(pickImage)
       if (cmd && code === 'BracketRight') return run(() => editing.moveSelected('forward'))
       if (cmd && code === 'BracketLeft') return run(() => editing.moveSelected('backward'))
       if (cmd || e.altKey) return
@@ -268,7 +320,14 @@ export function App() {
       if (e.key === 'Delete' || e.key === 'Backspace') return run(act.del)
       if (e.shiftKey) return
       const k = e.key.toLowerCase()
-      if (k === 'v') setTool('move')
+      if (e.key === '/' && selectionRef.current?.node) {
+        e.preventDefault()
+        window.dispatchEvent(new Event('driftcanvas:open-ask'))
+        return
+      }
+      if (k === 'r') setTool('rect')
+      else if (k === 't') setTool('text')
+      else if (k === 'v') setTool('move')
       else if (k === 'h') setTool('hand')
       else if (k === 'f' || k === 'a') setTool('frame')
       else if (e.key === 'Escape') {
@@ -284,8 +343,16 @@ export function App() {
       e.preventDefault()
       editing.copy()
     }
-    const onPaste = (e: ClipboardEvent) => {
-      if (isTyping(document.activeElement) || !selectionRef.current) return
+    const onPaste = async (e: ClipboardEvent) => {
+      if (isTyping(document.activeElement)) return
+      // A copied image (screenshot, image from a browser) becomes an <img> in the design.
+      if ([...(e.clipboardData?.items ?? [])].some((i) => i.type.startsWith('image/'))) {
+        e.preventDefault()
+        const a = await window.api.clipboardImage()
+        if (a) insertImagesHere([a])
+        return
+      }
+      if (!selectionRef.current) return
       e.preventDefault()
       editing.paste('after', e.clipboardData?.getData('text/plain'))
     }
@@ -306,6 +373,18 @@ export function App() {
   // ---------- pages: delete ----------
   const [pageMenu, setPageMenu] = useState<{ x: number; y: number; page: Page } | null>(null)
   const [pageToDelete, setPageToDelete] = useState<{ page: Page; frames: number } | null>(null)
+  const [renamingPage, setRenamingPage] = useState<string | null>(null)
+
+  const renamePage = async (id: string, name: string) => {
+    setRenamingPage(null)
+    const r = await window.api.renamePage(id, name)
+    if (r.error || r.id === undefined) return notify(r.error ?? 'Could not rename the page')
+    setPages(await window.api.listPages())
+    if (id === page) {
+      select(null) // frame paths changed
+      setPage(r.id)
+    }
+  }
 
   const askDeletePage = async (p: Page) => {
     const frames = p.id === page ? artboards.length : (await window.api.listArtboards(p.id)).length
@@ -489,6 +568,10 @@ export function App() {
             onHover={setHover}
             onContextMenu={openMenu}
             onPageMenu={(p, x, y) => setPageMenu({ x, y, page: p })}
+            renamingPage={renamingPage}
+            onRenamingPage={setRenamingPage}
+            onRenamePage={renamePage}
+            onMoveNode={editing.moveNodeTo}
           />
         )}
         {pageMenu && (
@@ -496,7 +579,11 @@ export function App() {
             x={pageMenu.x}
             y={pageMenu.y}
             onClose={() => setPageMenu(null)}
-            items={[{ label: 'Delete page', icon: 'trash', danger: true, onClick: () => askDeletePage(pageMenu.page) }]}
+            items={[
+              { label: 'Rename', icon: 'rename', onClick: () => setRenamingPage(pageMenu.page.id) },
+              'separator',
+              { label: 'Delete page', icon: 'trash', danger: true, onClick: () => askDeletePage(pageMenu.page) }
+            ]}
           />
         )}
         {pageToDelete && (
@@ -535,6 +622,17 @@ export function App() {
             onResizeFrame={editing.resizeFrame}
             onContextMenu={openMenu}
             onAddFrame={createFrame}
+            onPlace={placeTool}
+            onDropFiles={async (paths, file, node, x, y) => {
+              const assets = await window.api.importAssets(paths)
+              if (!assets.length) return notify('Only images can be dropped (png, jpg, gif, webp, svg, avif).')
+              const { parent, index } = await placeAt(file, node, x, y)
+              editing.insertImages(file, parent, index, assets)
+            }}
+            onReorder={editing.moveNodeTo}
+            onMoveAbsolute={(left, top) => editing.editStyle({ left: `${left}px`, top: `${top}px` })}
+            agentName={agentName}
+            onAsk={ask}
             positions={positions}
             onMoveFrames={(moved) => {
               setPositions((p) => ({ ...p, ...moved }))
@@ -544,7 +642,7 @@ export function App() {
           {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems()} onClose={() => setMenu(null)} />}
           {editing.toast && <div className="toast">{editing.toast}</div>}
           {project && (
-            <Toolbar tool={tool} onTool={setTool} preset={preset} onPreset={setPreset} />
+            <Toolbar tool={tool} onTool={setTool} preset={preset} onPreset={setPreset} onImage={pickImage} />
           )}
           {status && !status.rulesCurrent && (
             <div className="setup-banner">

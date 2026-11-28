@@ -1,5 +1,7 @@
-import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
 import type { Artboard, EditOp, FramePreset, Page, Project, ProjectStatus, RecentProject, Selection, Token } from '../shared/types'
+
+type Asset = { path: string; width: number; height: number }
 
 type UndoResult = { file: string | null; error?: string } | null
 
@@ -27,11 +29,13 @@ const api = {
   listPages: (): Promise<Page[]> => ipcRenderer.invoke('project:pages'),
   createPage: (name: string): Promise<Page | null> => ipcRenderer.invoke('page:create', name),
   trashPage: (id: string): Promise<{ frames?: number; error?: string }> => ipcRenderer.invoke('page:trash', id),
+  renamePage: (id: string, name: string): Promise<{ id?: string; error?: string }> =>
+    ipcRenderer.invoke('page:rename', id, name),
   createArtboard: (page: string, preset: FramePreset): Promise<string | null> =>
     ipcRenderer.invoke('artboard:create', page, preset),
   setSelection: (sel: Selection | null): Promise<void> => ipcRenderer.invoke('selection:set', sel),
   listTokens: (): Promise<Token[]> => ipcRenderer.invoke('tokens:list'),
-  applyEdits: (file: string, ops: EditOp[]): Promise<{ error?: string; index?: number }> =>
+  applyEdits: (file: string, ops: EditOp[]): Promise<{ error?: string; index?: number; selector?: string }> =>
     ipcRenderer.invoke('edit:apply', file, ops),
   readSource: (file: string, selector: string): Promise<{ html?: string; error?: string }> =>
     ipcRenderer.invoke('edit:source', file, selector),
@@ -47,8 +51,13 @@ const api = {
   projectStatus: (): Promise<ProjectStatus | null> => ipcRenderer.invoke('project:status'),
   scaffoldProject: (): Promise<string[]> => ipcRenderer.invoke('project:scaffold'),
   detectAgents: (): Promise<string[]> => ipcRenderer.invoke('agents:detect'),
-  ptyStart: (id: string, cols: number, rows: number, agent?: string): Promise<void> =>
-    ipcRenderer.invoke('pty:start', id, cols, rows, agent),
+  ptyStart: (id: string, cols: number, rows: number, agent?: string, prompt?: string): Promise<void> =>
+    ipcRenderer.invoke('pty:start', id, cols, rows, agent, prompt),
+  /** Absolute path of a dropped File (Electron removed File.path). */
+  pathForFile: (file: File): string => webUtils.getPathForFile(file),
+  importAssets: (paths: string[]): Promise<Asset[]> => ipcRenderer.invoke('assets:import', paths),
+  pickImages: (): Promise<Asset[]> => ipcRenderer.invoke('assets:pick'),
+  clipboardImage: (): Promise<Asset | null> => ipcRenderer.invoke('assets:clipboardImage'),
   ptyKill: (id: string) => ipcRenderer.send('pty:kill', id),
   ptyInput: (id: string, data: string) => ipcRenderer.send('pty:input', id, data),
   ptyResize: (id: string, cols: number, rows: number) => ipcRenderer.send('pty:resize', id, cols, rows),

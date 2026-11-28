@@ -48,6 +48,10 @@ export interface NodeInfo {
   childCount: number
   parentRect: Rect | null
   sizing: { width: SizeMode; height: SizeMode }
+  /** Text layer (text with only inline children) */
+  isText: boolean
+  /** position: absolute/fixed (moves freely instead of reordering) */
+  absolute: boolean
 }
 
 export type SizeMode = 'fixed' | 'fit' | 'fill'
@@ -99,6 +103,16 @@ export type EditOp =
   | { kind: 'wrap'; selector: string }
   | { kind: 'unwrap'; selector: string }
   | { kind: 'move'; selector: string; to: 'front' | 'back' | 'forward' | 'backward' }
+  /** Move to child number `index` (0-based, not counting itself) of `parent` */
+  | { kind: 'moveTo'; selector: string; parent: string; index: number }
+  /** Insert `html` as child number `index` (0-based) of `parent` */
+  | { kind: 'insertAt'; parent: string; index: number; html: string }
+
+/** A container's children as laid out in the frame (for drop positions). */
+export interface ChildLayout {
+  direction: 'row' | 'column'
+  items: { selector: string; rect: Rect }[]
+}
 
 export interface Token {
   name: string

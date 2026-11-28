@@ -2,16 +2,17 @@ import { useEffect, useRef, useState } from 'react'
 import { FRAME_PRESETS, type FramePreset } from '../shared/types'
 import { Icon } from './icons'
 
-export type Tool = 'move' | 'hand' | 'frame'
+export type Tool = 'move' | 'hand' | 'frame' | 'rect' | 'text'
 
 interface Props {
   tool: Tool
   onTool: (t: Tool) => void
   preset: FramePreset
   onPreset: (p: FramePreset) => void
+  onImage: () => void
 }
 
-export function Toolbar({ tool, onTool, preset, onPreset }: Props) {
+export function Toolbar({ tool, onTool, preset, onPreset, onImage }: Props) {
   const [menu, setMenu] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
 
@@ -31,7 +32,7 @@ export function Toolbar({ tool, onTool, preset, onPreset }: Props) {
       title={`${label} (${key})`}
       aria-pressed={tool === t}
     >
-      <Icon name={t} size={18} />
+      <Icon name={t === 'rect' ? 'rectTool' : t === 'text' ? 'textTool' : t} size={18} />
     </button>
   )
 
@@ -68,6 +69,11 @@ export function Toolbar({ tool, onTool, preset, onPreset }: Props) {
         </div>
         )}
       </div>
+      {btn('rect', 'Rectangle', 'R')}
+      {btn('text', 'Text', 'T')}
+      <button className="tool" onClick={onImage} title="Image (⇧⌘K) — also drop or paste images">
+        <Icon name="imageTool" size={18} />
+      </button>
     </div>
   )
 }
