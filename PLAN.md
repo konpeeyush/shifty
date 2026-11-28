@@ -171,6 +171,18 @@ Electron `capturePage` for screenshots.
   - Ask bar: "Ask" pill on the selection ("/" opens it). Sends "[selected: …] request" to
     the agent tab in use, or starts the first installed agent (Claude first) with the
     request as its first prompt (shell-quoted argument).
+  - Design tab (2026-11-28): Canvas | Design switch at the top of the stage.
+    Design = Brief (DESIGN.md, safe Markdown preview + autosave editor), Theme (tokens.css
+    list grouped by kind with light/dark values, add/edit/rename/delete — rename updates
+    var() uses — plus a visual board), References (references/ images + references.json
+    links and notes; drop/paste/pick). Right panel has Design | Theme tabs; Light/Dark
+    also previews frames via data-theme. Rules block + scaffold mention DESIGN.md and
+    references/. Engine: src/main/design.ts. Verified: token engine + reference unit tests;
+    in the app: Theme tab (dark preview flips frames), DESIGN.md create/preview, token
+    edit from the list, reference image/link/note. Layers panel hides in Design mode.
+  - Left sidebar (Paper-style): project name + collapse button, Design | Theme tabs
+    (Design = collapsible Pages + Layers; Theme = token list, larger rows). The whole
+    sidebar collapses to a slim strip. Right panel = inspector only.
   - Remaining for step 5: multi-select + marquee, snapping/smart guides, drawing a
     rectangle by dragging, selection-colors editing, per-corner radius, lock.
 
