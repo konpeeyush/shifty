@@ -1,7 +1,7 @@
 {
   "name": "shifty",
   "productName": "Shifty",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "private": true,
   "description": "Local-first AI design canvas with an embedded terminal for your own CLI agent",
   "license": "MIT",
