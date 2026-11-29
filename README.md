@@ -1,12 +1,104 @@
-# Shifty
+<p align="center">
+  <img src="build/icon.png" width="128" alt="Shifty icon">
+</p>
 
-Local-first AI design canvas with an embedded terminal for your own CLI agent. See PLAN.md.
+<h1 align="center">Shifty</h1>
 
-## Continue working
-```bash
-cd ~/GitHub/driftcanvas
-claude            # new session — CLAUDE.md + PLAN.md give it full context
-claude --continue # resume the most recent session in this folder
-claude --resume   # pick from a list of past sessions in this folder
+<p align="center">
+  A local-first design canvas that works with the AI agent you already use.<br>
+  Claude Code, Codex, Gemini CLI, Antigravity, aider or opencode run in a built-in terminal next to your canvas.
+</p>
+
+<p align="center">
+  <a href="https://github.com/konpeeyush/shifty/releases/latest">Download</a> ·
+  <a href="CONTRIBUTING.md">Contributing</a> ·
+  <a href="LICENSE">MIT License</a>
+</p>
+
+---
+
+## Why Shifty
+
+- **Bring your own agent.** No API keys, no MCP server, no extra subscription. Shifty embeds a real
+  terminal (xterm.js + node-pty) and runs your CLI agent in it, with your own login.
+- **Files are the source of truth.** Every artboard is a plain HTML file in `design/`, styled with
+  inline flexbox and CSS variables from `tokens.css`. The canvas watches the folder and updates as the
+  agent writes.
+- **Edit by hand too.** Select, move, resize and restyle on the canvas; changes are written back to the
+  HTML, with undo and redo.
+- **Light on tokens.** The agent writes a whole screen in one file write and reads small JSON for the
+  current selection, instead of dozens of tool calls and screenshots.
+
+## Download
+
+Get the latest build from [Releases](https://github.com/konpeeyush/shifty/releases/latest):
+
+| Platform | File |
+| --- | --- |
+| macOS, Apple silicon (M1 and later) | `Shifty-x.y.z-mac-arm64.dmg` |
+| macOS, Intel | `Shifty-x.y.z-mac-x64.dmg` |
+| Windows (x64 / ARM) | `Shifty-x.y.z-win-x64-setup.exe` / `…-win-arm64-setup.exe` |
+| Linux (x64 / ARM) | `.AppImage` or `.deb` |
+
+**macOS: first launch.** Shifty isn't notarised by Apple yet, so macOS will say it can't verify the
+developer. Right-click the app in Applications and choose **Open**, then **Open** again (or allow it in
+System Settings → Privacy & Security). You only need to do this once. If macOS says the app is
+"damaged", run `xattr -cr /Applications/Shifty.app`.
+
+**Windows.** The installer isn't code-signed yet; in the SmartScreen prompt choose **More info → Run
+anyway**.
+
+**Linux.** Make the AppImage executable (`chmod +x Shifty-*.AppImage`) and run it, or install the
+`.deb` with `sudo apt install ./Shifty-*.deb`.
+
+You also need at least one agent CLI installed and signed in, for example
+[Claude Code](https://docs.claude.com/en/docs/claude-code) or [Codex](https://github.com/openai/codex).
+Shifty detects the ones on your `PATH`.
+
+## How it works
+
 ```
-Codex: `codex` (reads AGENTS.md), `codex resume` to pick a past session.
+project/
+  design/*.html          one file per artboard (source of truth)
+  tokens.css             design tokens as CSS variables
+  CLAUDE.md / AGENTS.md  rules Shifty writes for the agent
+  .canvas/selection.json what you have selected right now
+```
+
+Open a folder, click **Set up** to add the rules file and starter tokens, pick your agent in the
+sidebar and ask for a screen. Select something on the canvas and say "make this bigger": the agent
+reads your selection from `.canvas/selection.json`.
+
+## Develop
+
+Requirements: Node.js 22 and npm. On Windows, the Visual Studio Build Tools (C++ workload) are needed
+to build `node-pty`.
+
+```bash
+git clone https://github.com/konpeeyush/shifty.git
+cd shifty
+npm install
+npm run dev:demo   # opens the example project in examples/demo
+```
+
+| Script | What it does |
+| --- | --- |
+| `npm run dev` | Run the app with hot reload |
+| `npm run typecheck` | TypeScript check |
+| `npm run dist:mac` | Build macOS DMG + zip for Apple silicon and Intel |
+| `npm run dist:win` / `dist:linux` | Build for Windows / Linux (on that OS) |
+
+If Electron fails with "Electron uninstall" after `npm install`, run
+`node node_modules/electron/install.js && npx electron-rebuild -f -w node-pty`.
+
+Stack: Electron, React, TypeScript, electron-vite, xterm.js, node-pty, chokidar, parse5. The design
+notes and roadmap live in [PLAN.md](PLAN.md).
+
+## Contributing
+
+Bug reports, ideas and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first, and
+please follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+
+## License
+
+[MIT](LICENSE) © konpeeyush
