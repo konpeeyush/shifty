@@ -1,6 +1,8 @@
 import { HugeiconsIcon } from '@hugeicons/react'
 import {
   Add01Icon,
+  GithubIcon,
+  StarIcon,
   ArrowDown01Icon,
   ArrowRight01Icon,
   Cursor02Icon,
@@ -152,6 +154,8 @@ export const icons = {
   commandLine: CommandLineIcon,
   terminal: ComputerTerminal01Icon,
   close: Cancel01Icon,
+  github: GithubIcon,
+  star: StarIcon,
   panelClose: PanelRightCloseIcon,
   panelOpen: PanelRightOpenIcon
 }

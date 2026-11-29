@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, protocol, shell } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, net, protocol, shell } from 'electron'
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path'
 import { existsSync, promises as fs, renameSync, rmSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -699,6 +699,15 @@ function detectAgents(): Promise<string[]> {
 let appWriteUntil = 0
 const MUTATING = /^(edit:(apply|undo|redo)|artboard:create|frame:|page:|design:(setToken|deleteToken|renameToken|writeMd|createMd)|project:(create|scaffold)|assets:|refs:)/
 
+/** The repo's star count, fetched once per launch (null when offline or rate-limited). */
+let starsPromise: Promise<number | null> | null = null
+const githubStars = () =>
+  (starsPromise ??= net
+    .fetch('https://api.github.com/repos/konpeeyush/shifty', { headers: { Accept: 'application/vnd.github+json' } })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((j) => (typeof j?.stargazers_count === 'number' ? j.stargazers_count : null))
+    .catch(() => null))
+
 function registerIpc() {
   // Wrap handlers that write project files so the watcher can tell app writes from agent writes.
   const handle = (channel: string, fn: (e: Electron.IpcMainInvokeEvent, ...args: any[]) => unknown) =>
@@ -837,6 +846,7 @@ function registerIpc() {
     return r.canceled ? [] : importAssets(r.filePaths)
   })
   handle('assets:clipboardImage', () => clipboardImageToAsset('assets'))
+  handle('github:stars', () => githubStars())
   ipcMain.on('pty:kill', (_e, id: string) => killPty(String(id)))
   ipcMain.on('pty:input', (_e, id: string, data: string) => terms.get(id)?.write(data))
   ipcMain.on('pty:resize', (_e, id: string, cols: number, rows: number) => {

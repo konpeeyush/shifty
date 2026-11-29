@@ -85,6 +85,7 @@ const api = {
   /** Changed project paths; `app` = written by Shifty itself (not the agent). */
   onProjectChanged: listener<[{ path: string; app: boolean }[]?]>('project:changed'),
   onMenu: (name: 'undo' | 'redo', cb: () => void) => listener<[]>(`menu:${name}`)(cb),
+  githubStars: (): Promise<number | null> => ipcRenderer.invoke('github:stars'),
   getUpdateState: (): Promise<UpdateState> => ipcRenderer.invoke('update:get'),
   checkForUpdates: (): Promise<void> => ipcRenderer.invoke('update:check'),
   /** Restarts into a downloaded update, or opens the release page where it can't self-install. */

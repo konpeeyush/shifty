@@ -24,6 +24,7 @@ import { setFrameTheme } from './bridge'
 import { Icon } from './icons'
 import { ConfirmDialog } from './controls'
 import { UpdateNotice } from './UpdateNotice'
+import { StarButton } from './StarButton'
 import { useFrameAgents } from './agentActivity'
 import { placeAt, isContainer } from './placement'
 import { parentSelector as parentOf } from './bridge'
@@ -539,6 +540,8 @@ export function App() {
   return (
     <div className={`app ${window.api.platform}${resizing ? ' resizing' : ''}`}>
       <header className="titlebar">
+        <StarButton />
+        <span className="titlebar-divider" />
         <div className="tabs">
           <button className={`tab${home ? ' on' : ''}`} onClick={() => setOnHome(true)}>
             <Icon name="home" size={14} />
