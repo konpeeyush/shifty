@@ -171,3 +171,15 @@ export interface Reference {
   note: string
   addedAt: number
 }
+
+/** Auto-update progress, sent from main to the renderer. */
+export type UpdateState =
+  | { status: 'idle' }
+  | { status: 'checking' }
+  | { status: 'latest' }
+  /** A newer version exists but must be downloaded by hand (macOS without a Developer ID). */
+  | { status: 'available'; version: string }
+  | { status: 'downloading'; version: string; percent?: number }
+  /** Downloaded; installs on restart. */
+  | { status: 'ready'; version: string }
+  | { status: 'error'; message: string }

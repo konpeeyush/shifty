@@ -234,8 +234,20 @@ Electron `capturePage` for screenshots.
   - Repo is public (github.com/konpeeyush/shifty). Commits use the GitHub noreply email.
     LICENSE (MIT), README, CONTRIBUTING, CODE_OF_CONDUCT, SECURITY (private vulnerability
     reporting enabled), issue forms, PR template, Dependabot for Actions.
-  - Next: bump to 1.0.0, tag, check the draft release on all platforms; later auto-update
-    (electron-updater) and signing if an Apple/Windows certificate is ever added.
+  - v1.0.0 published 2026-11-29 (all 10 installers). Dependabot Actions bumps merged (v7).
+- [x] Auto-update (2026-11-29), `src/main/updater.ts` + `src/renderer/UpdateNotice.tsx`
+  - electron-updater, GitHub provider (reads latest*.yml of the newest published release).
+    Checks 10 s after start and every 4 h; packaged builds only.
+  - Windows (NSIS) + Linux (AppImage/deb): downloads in the background, then a bottom-right
+    card "Shifty X is ready · Restart"; also installs on quit.
+  - macOS: ad-hoc signed apps can't self-install (Squirrel.Mac needs a Developer ID), so the
+    card says "Shifty X is available · Download" and opens the release page. Switch
+    `canInstall` on once the app is signed + notarised.
+  - "Check for Updates…" in the app menu (mac) / Help menu (win/linux) shows checking,
+    progress, up-to-date or error in the same card.
+  - Verified on mac with a 0.9.0 build against the published 1.0.0. Windows/Linux install
+    path not yet tested on real machines (first chance: the next release).
+  - Releasing: bump version, tag `v*`, publish the draft. Drafts are invisible to the updater.
 
 ## App spec — Figma-style editor (Refero research, 2026-11-28)
 References: Figma UI3 file view (left Pages + Layers, bottom floating toolbar, right

@@ -23,6 +23,7 @@ import { ThemeList, type ThemeMode } from './Theme'
 import { setFrameTheme } from './bridge'
 import { Icon } from './icons'
 import { ConfirmDialog } from './controls'
+import { UpdateNotice } from './UpdateNotice'
 import { useFrameAgents } from './agentActivity'
 import { placeAt, isContainer } from './placement'
 import { parentSelector as parentOf } from './bridge'
@@ -576,6 +577,7 @@ export function App() {
         }}
       />
       {notice && <div className="toast app-toast">{notice}</div>}
+      <UpdateNotice />
       <main className="workspace" style={{ display: home ? 'none' : undefined }}>
         {project && leftCollapsed && (
           <div className="left-rail">

@@ -51,6 +51,11 @@ anyway**.
 **Linux.** Make the AppImage executable (`chmod +x Shifty-*.AppImage`) and run it, or install the
 `.deb` with `sudo apt install ./Shifty-*.deb`.
 
+**Updates.** Shifty checks GitHub for new versions. On Windows and Linux it downloads them in the
+background and asks you to restart. On macOS it tells you a new version is out and links to the
+download (automatic install needs an Apple-signed app). You can also use **Check for Updates** in the
+app menu (macOS) or the Help menu.
+
 You also need at least one agent CLI installed and signed in, for example
 [Claude Code](https://docs.claude.com/en/docs/claude-code) or [Codex](https://github.com/openai/codex).
 Shifty detects the ones on your `PATH`.

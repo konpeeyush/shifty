@@ -11,6 +11,7 @@ import { applyEdits, readSource, redo, resetHistory, undo } from './edits'
 import * as design from './design'
 import { INSPECTOR_JS } from './inspector'
 import { projectStatus, scaffoldProject } from './scaffold'
+import { checkForUpdatesFromMenu, setupUpdater } from './updater'
 
 // Design files are served from the project folder via canvas://project/<relative path>,
 // so relative links like ../tokens.css resolve the same way they do on disk.
@@ -850,7 +851,25 @@ function buildMenu() {
   const isMac = process.platform === 'darwin'
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
-      ...(isMac ? [{ role: 'appMenu' as const }] : []),
+      ...(isMac
+        ? [
+            {
+              label: app.name,
+              submenu: [
+                { role: 'about' as const },
+                { label: 'Check for Updates…', click: checkForUpdatesFromMenu },
+                { type: 'separator' as const },
+                { role: 'services' as const },
+                { type: 'separator' as const },
+                { role: 'hide' as const },
+                { role: 'hideOthers' as const },
+                { role: 'unhide' as const },
+                { type: 'separator' as const },
+                { role: 'quit' as const }
+              ]
+            }
+          ]
+        : []),
       { role: 'fileMenu' },
       {
         // Undo/redo go to the renderer, which decides between canvas history and text fields.
@@ -875,7 +894,8 @@ function buildMenu() {
           { role: 'togglefullscreen' }
         ]
       },
-      { role: 'windowMenu' }
+      { role: 'windowMenu' },
+      ...(isMac ? [] : [{ label: 'Help', submenu: [{ label: 'Check for Updates', click: checkForUpdatesFromMenu }] }])
     ])
   )
 }
@@ -921,6 +941,7 @@ app.whenReady().then(async () => {
   if (!app.isPackaged && process.platform === 'darwin') app.dock?.setIcon(DEV_ICON)
   registerCanvasProtocol()
   registerIpc()
+  setupUpdater(() => win)
   buildMenu()
   const root = await initialProject()
   if (root) await setProject(root)

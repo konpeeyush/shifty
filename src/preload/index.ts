@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
-import type { Artboard, DesignToken, EditOp, FramePreset, Page, Project, ProjectStatus, RecentProject, Reference, Selection, Token } from '../shared/types'
+import type { Artboard, DesignToken, EditOp, FramePreset, Page, Project, ProjectStatus, RecentProject, Reference, Selection, Token, UpdateState } from '../shared/types'
 
 type Result<T> = { ok?: T; error?: string }
 
@@ -84,7 +84,13 @@ const api = {
   onProjectOpened: listener<[Project | null]>('project:opened'),
   /** Changed project paths; `app` = written by Shifty itself (not the agent). */
   onProjectChanged: listener<[{ path: string; app: boolean }[]?]>('project:changed'),
-  onMenu: (name: 'undo' | 'redo', cb: () => void) => listener<[]>(`menu:${name}`)(cb)
+  onMenu: (name: 'undo' | 'redo', cb: () => void) => listener<[]>(`menu:${name}`)(cb),
+  getUpdateState: (): Promise<UpdateState> => ipcRenderer.invoke('update:get'),
+  checkForUpdates: (): Promise<void> => ipcRenderer.invoke('update:check'),
+  /** Restarts into a downloaded update, or opens the release page where it can't self-install. */
+  installUpdate: (): Promise<void> => ipcRenderer.invoke('update:install'),
+  dismissUpdate: (): Promise<void> => ipcRenderer.invoke('update:dismiss'),
+  onUpdateState: listener<[UpdateState]>('update:state')
 }
 
 contextBridge.exposeInMainWorld('api', api)

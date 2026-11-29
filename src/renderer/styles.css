@@ -2259,3 +2259,29 @@ span.swatch { cursor: inherit; }
 .home-main { display: flex; flex-direction: column; }
 .home-head, .project-grid, .project-list { width: 100%; }
 .home-welcome { margin: auto; padding-bottom: 60px; }
+
+/* ---------- update notice ---------- */
+.update-notice {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 50;
+  max-width: 360px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 8px 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  box-shadow: 0 4px 16px #00000066;
+  color: var(--dim);
+  animation: update-in 240ms var(--ease-out);
+}
+.update-notice strong { color: var(--text); font-weight: 600; }
+.update-notice .update-text { flex: 1; min-width: 0; }
+.update-notice .btn { flex-shrink: 0; }
+@keyframes update-in {
+  from { opacity: 0; translate: 0 8px; }
+  to { opacity: 1; translate: 0 0; }
+}
