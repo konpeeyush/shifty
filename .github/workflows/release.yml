@@ -46,6 +46,19 @@ jobs:
         # Publish only for tag pushes; manual runs just build.
         run: npx electron-builder ${{ matrix.target }} --publish ${{ startsWith(github.ref, 'refs/tags/') && 'always' || 'never' }}
 
+      # Fail if node-pty was compiled for the wrong CPU (the terminal would not start).
+      - name: Check native module architecture
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          find dist -path '*node-pty/build/Release/pty.node' -print0 | while IFS= read -r -d '' f; do
+            info=$(file -b "$f"); echo "$f: $info"
+            case "$f" in
+              *arm64*) echo "$info" | grep -qiE 'arm64|aarch64' ;;
+              *) echo "$info" | grep -qiE 'x86[-_]64' ;;
+            esac || { echo "::error::wrong architecture: $f"; exit 1; }
+          done
+
       - uses: actions/upload-artifact@v4
         with:
           name: shifty-${{ matrix.os }}

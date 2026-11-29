@@ -1,5 +1,7 @@
 # Packaging for macOS (Apple silicon + Intel), Windows and Linux.
 # Local:  npm run dist:mac   (other platforms are built on CI, see .github/workflows/release.yml)
+# Architectures come from the command line (--arm64 / --x64), never from this file: a per-target
+# arch list here overrides the CLI and makes a runner cross-compile node-pty, which breaks on Linux.
 appId: com.konpeeyush.shifty
 productName: Shifty
 copyright: Copyright © 2026 konpeeyush
@@ -19,10 +21,8 @@ mac:
   category: public.app-category.graphics-design
   icon: build/icon.icns
   target:
-    - target: dmg
-      arch: [arm64, x64]
-    - target: zip
-      arch: [arm64, x64]
+    - dmg
+    - zip
   # Ad-hoc signed until there is an Apple Developer ID (then: real identity, hardened runtime, notarise).
   identity: "-"
   hardenedRuntime: false
@@ -32,11 +32,12 @@ dmg:
 win:
   icon: build/icon.png
   target:
-    - target: nsis
-      arch: [x64, arm64]
+    - nsis
 nsis:
   oneClick: false
   allowToChangeInstallationDirectory: true
+  # One installer per architecture instead of an extra combined x64+arm64 one.
+  buildUniversalInstaller: false
   artifactName: ${productName}-${version}-win-${arch}-setup.${ext}
 
 linux:
@@ -45,10 +46,8 @@ linux:
   maintainer: konpeeyush <konpeeyush@users.noreply.github.com>
   synopsis: AI design canvas with an embedded terminal for your own CLI agent
   target:
-    - target: AppImage
-      arch: [x64, arm64]
-    - target: deb
-      arch: [x64, arm64]
+    - AppImage
+    - deb
 
 publish:
   provider: github
