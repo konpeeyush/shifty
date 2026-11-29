@@ -16,7 +16,7 @@ export function StarButton() {
     // target=_blank goes through the window-open handler, which opens the system browser.
     <a className="star-btn" href={REPO} target="_blank" rel="noreferrer" title="Star Shifty on GitHub">
       <Icon name="github" size={14} />
-      <span>Star</span>
+      <span>Star on GitHub</span>
       {stars != null && stars > 0 && (
         <span className="star-count">
           <Icon name="star" size={11} />
