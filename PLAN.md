@@ -219,6 +219,23 @@ Electron `capturePage` for screenshots.
     they never overlap when zoomed out.
   - Remaining for step 5: multi-select + marquee, snapping/smart guides, drawing a
     rectangle by dragging, selection-colors editing, per-corner radius, lock.
+- [x] Packaging + open-source setup (2026-11-29)
+  - electron-builder (`electron-builder.yml`): mac DMG + zip for arm64 and x64, Windows NSIS
+    x64 + arm64, Linux AppImage + deb x64 + arm64. node-pty is asarUnpacked. Mac builds are
+    ad-hoc signed (`identity: "-"`), not notarised: no Apple Developer account, so testers
+    right-click → Open. Local: `npm run dist:mac` (both arches cross-build on Apple silicon;
+    verified both launch, detect agents and run the pty, x64 via Rosetta).
+  - Windows terminal: PowerShell; agents found with `where.exe`, launched with
+    `-NoExit -Command`. Linux default shell is bash when $SHELL is unset. Untested on real
+    Windows/Linux machines yet.
+  - CI: `.github/workflows/ci.yml` (typecheck + electron-vite build on mac/win/linux) and
+    `release.yml` (tag `v*` matching package.json version → builds every platform on native
+    runners → draft GitHub Release; manual run = build artifacts only).
+  - Repo is public (github.com/konpeeyush/shifty). Commits use the GitHub noreply email.
+    LICENSE (MIT), README, CONTRIBUTING, CODE_OF_CONDUCT, SECURITY (private vulnerability
+    reporting enabled), issue forms, PR template, Dependabot for Actions.
+  - Next: bump to 1.0.0, tag, check the draft release on all platforms; later auto-update
+    (electron-updater) and signing if an Apple/Windows certificate is ever added.
 
 ## App spec — Figma-style editor (Refero research, 2026-11-28)
 References: Figma UI3 file view (left Pages + Layers, bottom floating toolbar, right
