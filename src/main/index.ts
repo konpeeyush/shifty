@@ -53,6 +53,9 @@ const userShell = () =>
 
 // ---------- settings ----------
 
+// Separate data folder (settings, recents, localStorage) for test runs next to a real install.
+if (process.env.SHIFTY_USER_DATA) app.setPath('userData', resolve(process.env.SHIFTY_USER_DATA))
+
 // One-time move of the pre-rename data folder (settings, recents, localStorage). Runs before
 // app ready so Chromium hasn't opened the folder yet.
 {

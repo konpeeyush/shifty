@@ -235,14 +235,23 @@ Electron `capturePage` for screenshots.
     LICENSE (MIT), README, CONTRIBUTING, CODE_OF_CONDUCT, SECURITY (private vulnerability
     reporting enabled), issue forms, PR template, Dependabot for Actions.
   - v1.0.0 published 2026-11-29 (all 10 installers). Dependabot Actions bumps merged (v7).
+  - v1.1.0 (auto-update, Star button) and v1.1.1 (Star button on the right, mac full-screen
+    title-bar fix) published 2026-11-29.
 - [x] Auto-update (2026-11-29), `src/main/updater.ts` + `src/renderer/UpdateNotice.tsx`
   - electron-updater, GitHub provider (reads latest*.yml of the newest published release).
     Checks 10 s after start and every 4 h; packaged builds only.
   - Windows (NSIS) + Linux (AppImage/deb): downloads in the background, then a bottom-right
     card "Shifty X is ready · Restart"; also installs on quit.
-  - macOS: ad-hoc signed apps can't self-install (Squirrel.Mac needs a Developer ID), so the
-    card says "Shifty X is available · Download" and opens the release page. Switch
-    `canInstall` on once the app is signed + notarised.
+  - macOS (from 1.1.2): own updater in `src/main/macUpdater.ts`, because Squirrel.Mac only
+    installs into Developer-ID-signed apps and ours are ad-hoc signed. electron-updater still does
+    the check; we download the arch's .zip from latest-mac.yml, verify sha512, `ditto` unzip to
+    a temp folder, check its version + `codesign --verify`, then a detached sh script waits for
+    the app to exit, swaps the bundle (rollback on failure) and reopens it for Restart; also
+    installs on quit. Falls back to "available · Download" (release page) when the bundle can't
+    be replaced (DMG, App Translocation, no write access) or the download fails. Verified both
+    paths with a packaged 1.1.0 test build updating to the published 1.1.1. With a Developer ID
+    later, this could go back to plain electron-updater.
+  - `SHIFTY_USER_DATA=<dir>` gives a run its own data folder (test builds next to a real install).
   - "Check for Updates…" in the app menu (mac) / Help menu (win/linux) shows checking,
     progress, up-to-date or error in the same card.
   - Verified on mac with a 0.9.0 build against the published 1.0.0. Windows/Linux install

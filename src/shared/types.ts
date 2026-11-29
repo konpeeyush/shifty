@@ -177,7 +177,7 @@ export type UpdateState =
   | { status: 'idle' }
   | { status: 'checking' }
   | { status: 'latest' }
-  /** A newer version exists but must be downloaded by hand (macOS without a Developer ID). */
+  /** A newer version exists but must be downloaded by hand (macOS app that can't be replaced in place, or its download failed). */
   | { status: 'available'; version: string }
   | { status: 'downloading'; version: string; percent?: number }
   /** Downloaded; installs on restart. */
