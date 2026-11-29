@@ -45,6 +45,11 @@ export function App() {
   const onHomeRef = useRef(home)
   onHomeRef.current = home
   const [notice, setNotice] = useState('')
+  const [fullScreen, setFullScreen] = useState(false)
+  useEffect(() => {
+    window.api.isFullScreen().then(setFullScreen)
+    return window.api.onFullScreen(setFullScreen)
+  }, [])
   const notify = (msg: string) => {
     setNotice(msg)
     window.setTimeout(() => setNotice((n) => (n === msg ? '' : n)), 5000)
@@ -538,10 +543,8 @@ export function App() {
   }
 
   return (
-    <div className={`app ${window.api.platform}${resizing ? ' resizing' : ''}`}>
+    <div className={`app ${window.api.platform}${fullScreen ? ' fullscreen' : ''}${resizing ? ' resizing' : ''}`}>
       <header className="titlebar">
-        <StarButton />
-        <span className="titlebar-divider" />
         <div className="tabs">
           <button className={`tab${home ? ' on' : ''}`} onClick={() => setOnHome(true)}>
             <Icon name="home" size={14} />
@@ -565,6 +568,7 @@ export function App() {
           )}
         </div>
         <span className="spacer" />
+        <StarButton />
       </header>
       <Home
         visible={home}

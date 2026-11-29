@@ -847,6 +847,7 @@ function registerIpc() {
   })
   handle('assets:clipboardImage', () => clipboardImageToAsset('assets'))
   handle('github:stars', () => githubStars())
+  handle('window:isFullScreen', () => win?.isFullScreen() ?? false)
   ipcMain.on('pty:kill', (_e, id: string) => killPty(String(id)))
   ipcMain.on('pty:input', (_e, id: string, data: string) => terms.get(id)?.write(data))
   ipcMain.on('pty:resize', (_e, id: string, cols: number, rows: number) => {
@@ -933,6 +934,9 @@ function createWindow() {
     if (/^https?:/.test(url)) shell.openExternal(url)
     return { action: 'deny' }
   })
+  // macOS hides the traffic lights in full screen; the renderer drops their title-bar inset.
+  win.on('enter-full-screen', () => win?.webContents.send('window:fullscreen', true))
+  win.on('leave-full-screen', () => win?.webContents.send('window:fullscreen', false))
   win.on('closed', () => {
     win = null
   })

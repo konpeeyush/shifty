@@ -248,9 +248,11 @@ Electron `capturePage` for screenshots.
   - Verified on mac with a 0.9.0 build against the published 1.0.0. Windows/Linux install
     path not yet tested on real machines (first chance: the next release).
   - Releasing: bump version, tag `v*`, publish the draft. Drafts are invisible to the updater.
-- [x] "Star on GitHub" button (2026-11-29): first item in the title bar (after the mac traffic
-  lights, divider, then tabs). Opens the repo in the browser; shows the live star count
+- [x] "Star on GitHub" button (2026-11-29): right end of the title bar (moved from the left,
+  next to the traffic lights, on 2026-11-29). Opens the repo in the browser; shows the live star count
   (main fetches api.github.com once per launch, `github:stars`), hidden while it is 0 or offline.
+- [x] Full screen (macOS, 2026-11-29): main sends `window:fullscreen` on enter/leave; the app root
+  gets `.fullscreen` and the title bar drops the 84px traffic-light inset.
 
 ## App spec — Figma-style editor (Refero research, 2026-11-28)
 References: Figma UI3 file view (left Pages + Layers, bottom floating toolbar, right

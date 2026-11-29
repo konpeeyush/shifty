@@ -86,6 +86,8 @@ const api = {
   onProjectChanged: listener<[{ path: string; app: boolean }[]?]>('project:changed'),
   onMenu: (name: 'undo' | 'redo', cb: () => void) => listener<[]>(`menu:${name}`)(cb),
   githubStars: (): Promise<number | null> => ipcRenderer.invoke('github:stars'),
+  isFullScreen: (): Promise<boolean> => ipcRenderer.invoke('window:isFullScreen'),
+  onFullScreen: listener<[boolean]>('window:fullscreen'),
   getUpdateState: (): Promise<UpdateState> => ipcRenderer.invoke('update:get'),
   checkForUpdates: (): Promise<void> => ipcRenderer.invoke('update:check'),
   /** Restarts into a downloaded update, or opens the release page where it can't self-install. */
