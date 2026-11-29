@@ -83,7 +83,7 @@ to build `node-pty`.
 git clone https://github.com/konpeeyush/shifty.git
 cd shifty
 npm install
-npm run dev:demo   # opens the example project in examples/demo
+npm run dev:demo   # opens the example project, examples/Welcome to Shifty!
 ```
 
 | Script | What it does |

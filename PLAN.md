@@ -86,7 +86,7 @@ Electron `capturePage` for screenshots.
     agent picker + Launch (`Sidebar.tsx`), resizable splitter.
   - Artboard convention: `<meta name="artboard" content="1440x900">`, `<title>` = label,
     files sorted by name and laid out left to right. Default size 1440x900.
-  - Demo project: `examples/demo` (`npm run dev:demo`).
+  - Demo project: `examples/Welcome to Shifty!` (was `examples/demo`) (`npm run dev:demo`).
   - UI styled after Figma UI3 dark (Refero reference): #2c2c2c panels, #1e1e1e canvas,
     #0d99ff accent, 11px Inter, small gray frame labels.
   - Install gotcha: on this machine npm didn't run dependency install scripts, so after
@@ -253,6 +253,12 @@ Electron `capturePage` for screenshots.
   (main fetches api.github.com once per launch, `github:stars`), hidden while it is 0 or offline.
 - [x] Full screen (macOS, 2026-11-29): main sends `window:fullscreen` on enter/leave; the app root
   gets `.fullscreen` and the title bar drops the 84px traffic-light inset.
+- [x] Demo project rebuilt as Shifty's own landing page (2026-11-29), `examples/Welcome to Shifty!` (renamed from `demo` so it opens as "Welcome to Shifty!"): layout
+  modelled on the Applio Framer template (sky hero, glass nav, pill tags, bento cards, FAQ, CTA).
+  Desktop 1440 + mobile 393 frames; real app screenshots (`assets/app-*.jpg`, captured from a
+  scratch copy of this project, so the page shows itself), Codex-generated sky images,
+  coloured agent logos (`assets/agents/`, exported from the app's Hugeicons + Antigravity svg),
+  Instrument Serif + Inter bundled in `assets/fonts/` via @font-face in tokens.css.
 
 ## App spec — Figma-style editor (Refero research, 2026-11-28)
 References: Figma UI3 file view (left Pages + Layers, bottom floating toolbar, right
@@ -323,6 +329,6 @@ selection, collapsible) · agent terminal sidebar.
   rectangle by dragging; selection-colors editing; per-corner radius; lock; comments pinned to
   elements; packaging (signed app, fix npm install scripts).
 - How UI work is verified here: run `npx electron-vite dev --remoteDebuggingPort 9333` on a
-  scratch copy of examples/demo (SHIFTY_PROJECT=…), drive it over CDP (real mouse/key
+  scratch copy of `examples/Welcome to Shifty!` (SHIFTY_PROJECT=…), drive it over CDP (real mouse/key
   events, screenshots), check the written files, then remove the scratch project from
   recents in userData/settings.json.

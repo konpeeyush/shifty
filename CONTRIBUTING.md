@@ -31,7 +31,7 @@ Tools on macOS, `build-essential` and `python3` on Linux, Visual Studio Build To
 | `src/preload/` | The `window.api` bridge between main and renderer |
 | `src/renderer/` | React UI: canvas, layers, inspector, terminal sidebar |
 | `src/shared/` | Types shared by both sides |
-| `examples/demo/` | Sample project used by `npm run dev:demo` |
+| `examples/Welcome to Shifty!/` | Sample project used by `npm run dev:demo` |
 | `PLAN.md` | Architecture, design decisions and roadmap |
 
 ## Principles

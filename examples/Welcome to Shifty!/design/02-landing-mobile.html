@@ -1,0 +1,106 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="artboard" content="393x3130" />
+    <title>Landing — Mobile</title>
+    <link rel="stylesheet" href="../tokens.css" />
+  </head>
+  <body>
+    <div layer-name="Landing" style="display: flex; flex-direction: column; gap: var(--space-24); padding: var(--space-2) var(--space-2) var(--space-10);">
+
+      <div layer-name="Hero" style="display: flex; flex-direction: column; align-items: center; gap: var(--space-12); height: 760px; overflow: hidden; border-radius: var(--radius-lg); background: var(--color-sky) url(../assets/sky.jpg) center bottom / cover; padding: var(--space-2) var(--space-4) 0;">
+        <div layer-name="Nav" style="display: flex; align-items: center; justify-content: space-between; width: 100%; padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3); border-radius: var(--radius-md); background: var(--color-glass); border: 1px solid var(--color-glass-border);">
+          <div style="display: flex; align-items: center; gap: var(--space-2); color: var(--color-ink-text); font-size: var(--text-lg); font-family: var(--font-wordmark); font-weight: 800; letter-spacing: 0.015em; line-height: 1;">
+            <img src="../assets/icon.png" alt="" style="width: 28px; height: 28px;" />Shifty
+          </div>
+          <div layer-name="Menu" style="display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: var(--radius-sm); background: var(--color-ink); color: var(--color-ink-text);">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 9h14M5 15h14" /></svg>
+          </div>
+        </div>
+        <div layer-name="Hero copy" style="display: flex; flex-direction: column; align-items: center; gap: var(--space-5); padding-top: var(--space-6); text-align: center;">
+          <div style="display: flex; padding: var(--space-1); border-radius: 16px; background: rgba(255, 255, 255, 0.35); border: 1px solid var(--color-glass-border);">
+            <img src="../assets/icon.png" alt="Shifty" style="width: 52px; height: 52px;" />
+          </div>
+          <div style="font-family: var(--font-serif); font-size: 46px; line-height: 1.02; letter-spacing: var(--tracking-display); color: var(--color-ink-text);">Design with the AI agent you <span style="font-style: italic; color: var(--color-lime);">already</span> use.</div>
+          <div style="font-size: var(--text-md); line-height: 1.4; font-weight: 500; color: rgba(255, 255, 255, 0.88);">A local-first canvas with a real terminal beside it.</div>
+          <div style="display: flex; flex-direction: column; gap: var(--space-2); width: 100%; padding-top: var(--space-2);">
+            <div style="display: flex; align-items: center; justify-content: center; gap: var(--space-2); padding: var(--space-3); border-radius: var(--radius-md); background: var(--color-ink); color: var(--color-ink-text); font-size: var(--text-md); font-weight: 500;">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" /></svg>
+              Download for free
+            </div>
+            <div style="display: flex; justify-content: center; padding: var(--space-3); border-radius: var(--radius-md); background: var(--color-surface); font-size: var(--text-md); font-weight: 500;">See how it works</div>
+          </div>
+        </div>
+        <div layer-name="App window" style="display: flex; width: 560px; flex-shrink: 0; border-radius: var(--radius-md); overflow: hidden; border: 4px solid rgba(255, 255, 255, 0.45); box-shadow: var(--shadow-float);">
+          <img src="../assets/app-canvas.jpg" alt="Shifty app" style="display: block; width: 100%;" />
+        </div>
+      </div>
+
+      <div layer-name="Agents" style="display: flex; flex-direction: column; gap: var(--space-4); padding: 0 var(--space-4);">
+        <div style="font-size: var(--text-sm); font-weight: 500; color: var(--color-muted); text-align: center;">Works with the CLI agent you already pay for.</div>
+        <div style="display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-4) var(--space-6); padding: var(--space-6); border-radius: var(--radius-lg); background: var(--color-surface); box-shadow: var(--shadow-card); font-size: var(--text-md); font-weight: 600;">
+          <div layer-name="Claude Code" style="display: flex; align-items: center; gap: var(--space-2);"><img src="../assets/agents/claude.svg" alt="" style="width: 22px; height: 22px;" /><span>Claude Code</span></div><div layer-name="Codex" style="display: flex; align-items: center; gap: var(--space-2);"><img src="../assets/agents/codex.svg" alt="" style="width: 22px; height: 22px;" /><span>Codex</span></div><div layer-name="Gemini CLI" style="display: flex; align-items: center; gap: var(--space-2);"><img src="../assets/agents/gemini.svg" alt="" style="width: 22px; height: 22px;" /><span>Gemini CLI</span></div><div layer-name="Antigravity" style="display: flex; align-items: center; gap: var(--space-2);"><img src="../assets/agents/antigravity.svg" alt="" style="width: 22px; height: 22px;" /><span>Antigravity</span></div><div layer-name="aider" style="display: flex; align-items: center; gap: var(--space-2);"><img src="../assets/agents/aider.svg" alt="" style="width: 22px; height: 22px;" /><span>aider</span></div><div layer-name="opencode" style="display: flex; align-items: center; gap: var(--space-2);"><img src="../assets/agents/opencode.svg" alt="" style="width: 22px; height: 22px;" /><span>opencode</span></div>
+        </div>
+      </div>
+
+      <div layer-name="How it works" style="display: flex; flex-direction: column; gap: var(--space-5); padding: 0 var(--space-4);">
+        <div style="display: flex; align-self: flex-start; align-items: center; gap: var(--space-2); padding: 6px var(--space-3); border-radius: var(--radius-pill); background: var(--color-accent-soft); border: 1px solid var(--color-accent-line); color: var(--color-accent); font-size: var(--text-sm); font-weight: 600;">How it works</div>
+        <div style="font-family: var(--font-serif); font-size: var(--display-sm); line-height: 1; letter-spacing: var(--tracking-display);">Three steps.<br />No API key.</div>
+        <div style="display: flex; justify-content: center; padding: var(--space-6) var(--space-4); border-radius: var(--radius-lg); background: var(--bg-sunset);">
+          <div style="display: flex; border-radius: var(--radius-sm); overflow: hidden; border: 3px solid rgba(255, 255, 255, 0.6);">
+            <img src="../assets/app-select.jpg" alt="Selecting an element in Shifty" style="display: block; width: 100%;" />
+          </div>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: var(--space-2);">
+          <div style="display: flex; gap: var(--space-3); padding: var(--space-4); border-radius: var(--radius-md); background: var(--color-surface); box-shadow: var(--shadow-card);">
+            <div style="display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; flex-shrink: 0; border-radius: var(--radius-sm); border: 1px solid var(--color-border); font-size: var(--text-sm); font-weight: 600;">1</div>
+            <div style="display: flex; flex-direction: column; gap: 2px;"><div style="font-weight: 600;">Open a folder</div><div style="font-size: var(--text-sm); line-height: 1.4; color: var(--color-muted);">Shifty sets up design/ and tokens.css.</div></div>
+          </div>
+          <div style="display: flex; gap: var(--space-3); padding: var(--space-4); border-radius: var(--radius-md); background: var(--color-surface); box-shadow: var(--shadow-card);">
+            <div style="display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; flex-shrink: 0; border-radius: var(--radius-sm); border: 1px solid var(--color-border); font-size: var(--text-sm); font-weight: 600;">2</div>
+            <div style="display: flex; flex-direction: column; gap: 2px;"><div style="font-weight: 600;">Launch your agent</div><div style="font-size: var(--text-sm); line-height: 1.4; color: var(--color-muted);">It runs in the sidebar terminal.</div></div>
+          </div>
+          <div style="display: flex; gap: var(--space-3); padding: var(--space-4); border-radius: var(--radius-md); background: var(--color-surface); box-shadow: var(--shadow-card);">
+            <div style="display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; flex-shrink: 0; border-radius: var(--radius-sm); border: 1px solid var(--color-border); font-size: var(--text-sm); font-weight: 600;">3</div>
+            <div style="display: flex; flex-direction: column; gap: 2px;"><div style="font-weight: 600;">Point and ask</div><div style="font-size: var(--text-sm); line-height: 1.4; color: var(--color-muted);">Click an element, say what to change.</div></div>
+          </div>
+        </div>
+      </div>
+
+      <div layer-name="Features" style="display: flex; flex-direction: column; gap: var(--space-3); padding: 0 var(--space-4);">
+        <div style="display: flex; flex-direction: column; gap: var(--space-5); padding-bottom: var(--space-3);">
+          <div style="display: flex; align-self: flex-start; padding: 6px var(--space-3); border-radius: var(--radius-pill); background: var(--color-accent-soft); border: 1px solid var(--color-accent-line); color: var(--color-accent); font-size: var(--text-sm); font-weight: 600;">Features</div>
+          <div style="font-family: var(--font-serif); font-size: var(--display-sm); line-height: 1; letter-spacing: var(--tracking-display);">Your files <span style="font-style: italic;">are</span> the design.</div>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-6); border-radius: var(--radius-lg); background: var(--color-surface); box-shadow: var(--shadow-card);">
+          <div style="font-family: var(--font-serif); font-size: 32px; line-height: 1.05; letter-spacing: var(--tracking-display);">One frame, one HTML file.</div>
+          <div style="display: flex; flex-direction: column; gap: 2px; padding: var(--space-3); border-radius: var(--radius-sm); background: var(--color-ink); font-family: var(--font-mono); font-size: 12px; line-height: 1.6; color: var(--color-ink-muted);">
+            <span><span style="color: var(--color-pink);">design/</span>01-landing.html</span>
+            <span><span style="color: var(--color-sun);">tokens.css</span></span>
+          </div>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-6); border-radius: var(--radius-lg); background: var(--color-ink); color: var(--color-ink-text);">
+          <div style="font-family: var(--font-serif); font-size: 72px; line-height: 0.9; letter-spacing: var(--tracking-display);">0</div>
+          <div style="font-size: var(--text-md); color: var(--color-ink-muted);">API keys, MCP servers or extra subscriptions.</div>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-6); border-radius: var(--radius-lg); background: var(--bg-lime); color: var(--color-ink);">
+          <div style="font-size: var(--text-lg); font-weight: 500; line-height: 1.3;">Local-first and open source. Your designs never leave your disk.</div>
+        </div>
+      </div>
+
+      <div layer-name="Closing" style="display: flex; flex-direction: column; gap: var(--space-12);">
+        <div layer-name="CTA" style="display: flex; flex-direction: column; align-items: center; gap: var(--space-4); padding: var(--space-16) var(--space-6); border-radius: var(--radius-lg); background: var(--color-sky) url(../assets/sky-banner.jpg) center bottom / cover; text-align: center;">
+          <img src="../assets/icon.png" alt="" style="width: 52px; height: 52px;" />
+          <div style="font-family: var(--font-serif); font-size: 48px; line-height: 1; letter-spacing: var(--tracking-display); color: var(--color-ink-text);">Start <span style="font-style: italic;">shifting.</span></div>
+          <div style="font-size: var(--text-md); font-weight: 500; color: rgba(255, 255, 255, 0.88);">Free and open source.</div>
+          <div style="display: flex; padding: var(--space-3) var(--space-6); border-radius: var(--radius-md); background: var(--color-ink); color: var(--color-ink-text); font-weight: 500;">Download for free</div>
+        </div>
+        <div layer-name="Footer" style="display: flex; flex-direction: column; gap: var(--space-2); padding: 0 var(--space-4);">
+          <div style="display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-lg); font-family: var(--font-wordmark); font-weight: 800; letter-spacing: 0.015em; line-height: 1;"><img src="../assets/mark.svg" alt="" style="height: 24px; width: auto;" />Shifty</div>
+          <div style="font-size: var(--text-sm); color: var(--color-muted);">GitHub · Contributing · MIT License</div>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>
