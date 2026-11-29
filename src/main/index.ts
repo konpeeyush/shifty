@@ -46,8 +46,9 @@ let watcher: FSWatcher | null = null
 /** Terminal sessions by id (one per agent tab in the sidebar). */
 const terms = new Map<string, pty.IPty>()
 
+const isWin = process.platform === 'win32'
 const userShell = () =>
-  process.env.SHELL || (process.platform === 'win32' ? 'powershell.exe' : '/bin/zsh')
+  isWin ? 'powershell.exe' : process.env.SHELL || (process.platform === 'darwin' ? '/bin/zsh' : '/bin/bash')
 
 // ---------- settings ----------
 
@@ -621,17 +622,25 @@ function registerCanvasProtocol() {
  * optionally launching an agent CLI in it. Only known agent names are accepted.
  */
 const shQuote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`
+/** PowerShell single-quoted string: only ' needs escaping (doubled). */
+const psQuote = (s: string) => `'${s.replace(/'/g, "''")}'`
 
 function startPty(id: string, cols: number, rows: number, agent?: string, prompt?: string) {
   terms.get(id)?.kill()
   const cwd = project?.root ?? homedir()
   const sh = userShell()
-  const launch = agent && AGENT_CANDIDATES.includes(agent) && process.platform !== 'win32'
+  const launch = !!agent && AGENT_CANDIDATES.includes(agent)
   // Run the agent as the shell's command (no echoed keystrokes); drop into a normal
   // login shell when it exits so the tab stays usable.
   // An initial prompt is passed as the agent's first argument (claude "…", codex "…").
-  const cmd = prompt ? [agent, PROMPT_FLAG[agent ?? ''], shQuote(prompt)].filter(Boolean).join(' ') : agent
-  const args = process.platform === 'win32' ? [] : launch ? ['-ilc', `${cmd}; exec ${sh} -l`] : ['-l']
+  // On Windows the agent runs inside PowerShell (-NoExit keeps the tab usable afterwards).
+  const quote = isWin ? psQuote : shQuote
+  const cmd = prompt ? [agent, PROMPT_FLAG[agent ?? ''], quote(prompt)].filter(Boolean).join(' ') : agent
+  const args = isWin
+    ? ['-NoLogo', ...(launch ? ['-NoExit', '-Command', `& ${cmd}`] : [])]
+    : launch
+      ? ['-ilc', `${cmd}; exec ${sh} -l`]
+      : ['-l']
   const t = pty.spawn(sh, args, {
     name: 'xterm-256color',
     cols: Math.max(cols, 2),
@@ -663,7 +672,17 @@ function killPty(id: string) {
 
 /** Finds installed agent CLIs using the user's interactive login shell PATH. */
 function detectAgents(): Promise<string[]> {
-  if (process.platform === 'win32') return Promise.resolve([])
+  if (isWin) {
+    // where.exe exits non-zero if any name is missing but still prints the ones it found.
+    return new Promise((done) => {
+      execFile('where.exe', AGENT_CANDIDATES, { timeout: 6000 }, (_err, stdout) => {
+        const found = new Set(
+          String(stdout ?? '').split(/\r?\n/).map((p) => basename(p.trim()).replace(/\.(exe|cmd|bat|ps1)$/i, '').toLowerCase())
+        )
+        done(AGENT_CANDIDATES.filter((c) => found.has(c)))
+      })
+    })
+  }
   const script = AGENT_CANDIDATES.map((c) => `command -v ${c} >/dev/null 2>&1 && echo ${c}`).join('; ')
   return new Promise((done) => {
     execFile(userShell(), ['-ilc', script], { timeout: 6000 }, (_err, stdout) => {
