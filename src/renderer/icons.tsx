@@ -3,6 +3,7 @@ import {
   Add01Icon,
   GithubIcon,
   StarIcon,
+  FavouriteIcon,
   ArrowDown01Icon,
   ArrowRight01Icon,
   Cursor02Icon,
@@ -156,6 +157,7 @@ export const icons = {
   close: Cancel01Icon,
   github: GithubIcon,
   star: StarIcon,
+  heart: FavouriteIcon,
   panelClose: PanelRightCloseIcon,
   panelOpen: PanelRightOpenIcon
 }

@@ -24,7 +24,7 @@ import { setFrameTheme } from './bridge'
 import { Icon } from './icons'
 import { ConfirmDialog } from './controls'
 import { UpdateNotice } from './UpdateNotice'
-import { StarButton } from './StarButton'
+import { SponsorButton, StarButton } from './StarButton'
 import { useFrameAgents } from './agentActivity'
 import { placeAt, isContainer } from './placement'
 import { parentSelector as parentOf } from './bridge'
@@ -568,6 +568,7 @@ export function App() {
           )}
         </div>
         <span className="spacer" />
+        <SponsorButton />
         <StarButton />
       </header>
       <Home

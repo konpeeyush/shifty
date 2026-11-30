@@ -13,6 +13,8 @@ import { INSPECTOR_JS } from './inspector'
 import { projectStatus, scaffoldProject } from './scaffold'
 import { checkForUpdatesFromMenu, setupUpdater } from './updater'
 
+const openSponsors = () => shell.openExternal('https://github.com/sponsors/konpeeyush')
+
 // Design files are served from the project folder via canvas://project/<relative path>,
 // so relative links like ../tokens.css resolve the same way they do on disk.
 protocol.registerSchemesAsPrivileged([
@@ -872,6 +874,7 @@ function buildMenu() {
               submenu: [
                 { role: 'about' as const },
                 { label: 'Check for Updates…', click: checkForUpdatesFromMenu },
+                { label: 'Sponsor Shifty…', click: openSponsors },
                 { type: 'separator' as const },
                 { role: 'services' as const },
                 { type: 'separator' as const },
@@ -909,7 +912,15 @@ function buildMenu() {
         ]
       },
       { role: 'windowMenu' },
-      ...(isMac ? [] : [{ label: 'Help', submenu: [{ label: 'Check for Updates', click: checkForUpdatesFromMenu }] }])
+      ...(isMac ? [] : [
+            {
+              label: 'Help',
+              submenu: [
+                { label: 'Check for Updates', click: checkForUpdatesFromMenu },
+                { label: 'Sponsor Shifty', click: openSponsors }
+              ]
+            }
+          ])
     ])
   )
 }
