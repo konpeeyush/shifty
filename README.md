@@ -12,6 +12,7 @@
 <p align="center">
   <a href="https://github.com/konpeeyush/shifty/releases/latest">Download</a> ·
   <a href="CONTRIBUTING.md">Contributing</a> ·
+  <a href="https://github.com/sponsors/konpeeyush">Sponsor</a> ·
   <a href="LICENSE">MIT License</a>
 </p>
 
@@ -103,6 +104,12 @@ notes and roadmap live in [PLAN.md](PLAN.md).
 
 Bug reports, ideas and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first, and
 please follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+
+## Support Shifty
+
+Shifty is free and open source, and it will stay that way. If it saves you time and you'd like to
+help keep it going, you can [sponsor it on GitHub](https://github.com/sponsors/konpeeyush). Starring the
+repo and sharing it help too.
 
 ## License
 
