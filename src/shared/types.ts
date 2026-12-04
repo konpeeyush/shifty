@@ -133,6 +133,8 @@ export type EditOp =
   | { kind: 'insertAt'; parent: string; index: number; html: string }
   /** Sets (or removes, with null) <meta name="…" content="…"> in <head> */
   | { kind: 'meta'; name: string; content: string | null }
+  /** Makes sure <head> loads `<script src defer>` (e.g. the shader runtime) */
+  | { kind: 'script'; src: string }
 
 /** A container's children as laid out in the frame (for drop positions). */
 export interface ChildLayout {
@@ -156,6 +158,10 @@ export interface NodeStyles {
   isText: boolean
   /** Distinct visible colors used in this element and its descendants */
   colors: string[]
+  /** data-* attributes of the element (shader settings live here) */
+  data: Record<string, string>
+  /** Selector of a direct child <canvas data-shader> (the element's shader fill), if any */
+  shaderChild: string | null
 }
 
 /** A project shown on the Home screen (from the recents list in settings). */

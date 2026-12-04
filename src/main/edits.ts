@@ -17,6 +17,7 @@ import {
   setAttribute,
   setInnerHTML,
   setMeta,
+  ensureScript,
   setStyles,
   setTitle
 } from './patch'
@@ -39,9 +40,17 @@ const LIMIT = 200
 let undoStack: Entry[] = []
 let redoStack: Entry[] = []
 
+/** Called whenever the undo/redo stacks change (the app shows it on the Undo/Redo buttons). */
+let historyListener: ((h: { undo: number; redo: number }) => void) | null = null
+export function onHistory(fn: (h: { undo: number; redo: number }) => void) {
+  historyListener = fn
+}
+const notifyHistory = () => historyListener?.({ undo: undoStack.length, redo: redoStack.length })
+
 export function resetHistory() {
   undoStack = []
   redoStack = []
+  notifyHistory()
 }
 
 function abs(root: string, file: string) {
@@ -96,6 +105,8 @@ function apply(html: string, op: EditOp): string {
       return setTitle(html, op.title)
     case 'meta':
       return setMeta(html, op.name, op.content)
+    case 'script':
+      return ensureScript(html, op.src)
   }
 }
 
@@ -136,6 +147,7 @@ async function applyEditsNow(root: string, file: string, ops: EditOp[]): Promise
     if (undoStack.length > LIMIT) undoStack.shift()
   }
   redoStack = []
+  notifyHistory()
   return result
 }
 
@@ -158,6 +170,7 @@ async function step(root: string, from: Entry[], to: Entry[], dir: 'undo' | 'red
   await fs.writeFile(p, dir === 'undo' ? e.before : e.after)
   e.at = 0 // never merge into a restored entry
   to.push(e)
+  notifyHistory()
   return { file: e.file }
 }
 

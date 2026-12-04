@@ -308,6 +308,36 @@ Electron `capturePage` for screenshots.
     component" hands harder cases to the agent. Verified: both demo frames convert to JSX that
     compiles and server-renders with no React warnings; every format exported from the demo.
 
+- [x] Assets (2026-12-04, issues #4 #5 #13 #16)
+  - Paste SVG / Figma "Copy as SVG" (`svgImport.ts`): measured off screen; rect/circle/ellipse/
+    text/image → absolutely positioned layers with inline styles, groups → named containers
+    (Figma ids → layer names), paths, gradients and rotated shapes → small inline SVGs with their
+    transform and inherited paint baked in. A single top-level group becomes the root layer.
+  - Shader fills: drawn by the Shaders engine (github.com/shader-effects-inc/shaders, MIT, WebGPU,
+    devDependency `shaders`). `src/runtime/shaders.ts` is bundled by a Vite plugin in
+    electron.vite.config.ts into one script (`virtual:shifty-shaders-runtime`, ~2.9 MB) that the app
+    writes to `assets/shifty-shaders.js` (refreshed when a project opens; served from the app if
+    missing). Markup: `<canvas data-shader="<preset>" data-colors="…" data-speed="1">` as the layer's
+    first child (layer gets position: relative; isolation: isolate) + `<script defer>` in the head.
+    Telemetry is always off. Reduced motion / speed 0 = still; no WebGPU = CSS gradient fallback.
+  - 14 presets in `src/shared/shaderPresets.ts`, adapted (own names, palettes, seeds, speeds; mouse
+    drivers pinned, extra colors mapped to the nearest palette slot) from compositions in the
+    shaders-guide preset library (github.com/codepeeyush/shaders-guide, cloned to ~/Github). The
+    one-off generator lives outside the repo. Exports wait for every shader's first frame and
+    use a regular hidden window when a frame has shaders (offscreen capture misses WebGPU).
+  - `canvas` CLI (`src/main/cli.ts`): local server (127.0.0.1, random port + token) and a
+    `canvas` script in userData/bin, put first on PATH in Shifty terminals (SHIFTY_URL/TOKEN).
+    `canvas icon <name> [--size --stroke --color --set]`, `canvas icons <words>`, `canvas sets`.
+  - Icons (`src/main/icons.ts`): Assets tab (left sidebar) with search, size, stroke; click to
+    insert into the selection, drag onto the canvas. Project icon set in `.canvas/project.json`.
+    Sets: Hugeicons and Lucide (devDependency `lucide`); the set picker shows in the Assets tab.
+  - Font picker (`FontPicker.tsx`, `src/main/fonts.ts`): Project (font tokens, @font-face),
+    Recent, On this computer (Local Font Access API), Google Fonts (catalogue cached a week,
+    previews as tiny subsets). Picking a Google Font downloads its Latin woff2 files to
+    `assets/fonts/`, adds @font-face + a `--font-<name>` token to tokens.css, sets the layer to it.
+  - Rules: icons via `canvas icon`, only the project's fonts; guide documents shader presets.
+  - Export: a layer that sticks out of its frame now exports (window grows to fit).
+
 ## App spec — Figma-style editor (Refero research, 2026-11-28)
 References: Figma UI3 file view (left Pages + Layers, bottom floating toolbar, right
 Design/Prototype inspector with Position, Layout, Appearance, Fill, Stroke, Effects,

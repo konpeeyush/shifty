@@ -86,7 +86,9 @@ import {
   RadiusIcon,
   FileExportIcon,
   SourceCodeIcon,
-  ReactIcon
+  ReactIcon,
+  Undo02Icon,
+  Redo02Icon
 } from '@hugeicons/core-free-icons'
 
 /** App UI icons — Hugeicons (free set), one place to swap them. */
@@ -193,7 +195,9 @@ export const icons = {
   radiusCorner: RadiusIcon,
   export: FileExportIcon,
   code: SourceCodeIcon,
-  react: ReactIcon
+  react: ReactIcon,
+  undo: Undo02Icon,
+  redo: Redo02Icon
 }
 
 export type IconName = keyof typeof icons

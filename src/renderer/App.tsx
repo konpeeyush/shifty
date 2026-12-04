@@ -28,6 +28,8 @@ import { UpdateNotice } from './UpdateNotice'
 import { SponsorButton, StarButton } from './StarButton'
 import { useFrameAgents } from './agentActivity'
 import { placeAt, isContainer } from './placement'
+import { looksLikeSvg, svgToLayers } from './svgImport'
+import { AssetsPanel } from './AssetsPanel'
 import { parentSelector as parentOf } from './bridge'
 
 const MIN_SIDEBAR = 300
@@ -309,6 +311,33 @@ export function App() {
 
   const pickImage = async () => insertImagesHere(await window.api.pickImages())
 
+  /** Inserts markup (e.g. an icon) into the selected container, after the selected layer, or into the first frame. */
+  const insertHtmlHere = async (html: string) => {
+    const t = await imageTarget()
+    if (!t) return notify('Add a frame first.')
+    editing.insertNode(t.file, t.parent, t.index, html)
+  }
+
+  /**
+   * Pasted SVG (e.g. Figma "Copy as SVG") becomes editable layers in the selection / frame, or
+   * takes the selected layer's place.
+   */
+  const insertSvg = async (svg: string, mode: 'after' | 'replace' = 'after') => {
+    const html = svgToLayers(svg)
+    if (!html) return notify('That SVG could not be read.')
+    if (mode === 'replace' && selectionRef.current?.node) return editing.paste('replace', html)
+    const t = await imageTarget()
+    if (!t) return notify('Add a frame first, then paste the SVG into it.')
+    editing.insertNode(t.file, t.parent, t.index, html)
+  }
+
+  /** Paste from the clipboard (or `text`): SVG from elsewhere becomes layers; layers copied in Shifty are pasted as they are. */
+  const pasteText = async (mode: 'after' | 'replace' = 'after', text?: string) => {
+    const raw = text ?? (await window.api.clipboardRead())
+    if (looksLikeSvg(raw) && !editing.isOwnCopy(raw)) return insertSvg(raw, mode)
+    return editing.paste(mode, raw)
+  }
+
   const ask = useCallback((text: string) => {
     window.dispatchEvent(new CustomEvent('shifty:ask', { detail: { text, selection: selectionRef.current, selections: selectionsRef.current } }))
   }, [])
@@ -442,7 +471,7 @@ export function App() {
       if (cmd && e.altKey && code === 'KeyG') return run(editing.wrapSelected)
       if (cmd && e.shiftKey && code === 'KeyG') return run(editing.unwrapSelected)
       if (cmd && e.shiftKey && code === 'KeyH') return run(editing.toggleHidden)
-      if (cmd && e.shiftKey && code === 'KeyR') return run(() => editing.paste('replace'))
+      if (cmd && e.shiftKey && code === 'KeyR') return run(() => pasteText('replace'))
       if (cmd && !e.shiftKey && code === 'KeyR') return run(act.rename)
       if (cmd && code === 'KeyD') return run(act.duplicate)
       if (cmd && e.shiftKey && code === 'KeyL') return run(() => editing.toggleLocked())
@@ -491,8 +520,20 @@ export function App() {
     const onPaste = async (e: ClipboardEvent) => {
       if (stageModeRef.current !== 'canvas' || onHomeRef.current) return
       if (isTyping(document.activeElement)) return
+      const items = [...(e.clipboardData?.items ?? [])]
+      // SVG markup (as text or as an image/svg+xml item) becomes editable layers.
+      const svgItem = items.find((i) => i.type === 'image/svg+xml')
+      const plain = e.clipboardData?.getData('text/plain') ?? ''
+      if (svgItem || looksLikeSvg(plain)) {
+        e.preventDefault()
+        if (looksLikeSvg(plain)) return pasteText('after', plain)
+        // Read synchronously: clipboard items are gone after the first await.
+        const file = svgItem?.getAsFile()
+        const markup = e.clipboardData?.getData('image/svg+xml') ?? ''
+        return insertSvg(file ? await file.text() : markup)
+      }
       // A copied image (screenshot, image from a browser) becomes an <img> in the design.
-      if ([...(e.clipboardData?.items ?? [])].some((i) => i.type.startsWith('image/'))) {
+      if (items.some((i) => i.type.startsWith('image/'))) {
         e.preventDefault()
         const a = await window.api.clipboardImage()
         if (a) insertImagesHere([a])
@@ -500,7 +541,7 @@ export function App() {
       }
       if (!selectionRef.current) return
       e.preventDefault()
-      editing.paste('after', e.clipboardData?.getData('text/plain'))
+      pasteText('after', plain)
     }
     window.addEventListener('keydown', onKey)
     document.addEventListener('copy', onCopy)
@@ -607,7 +648,7 @@ export function App() {
         { label: 'Select children', icon: 'layerBox', shortcut: 'Enter', onClick: selectChild },
         { label: 'Deselect', icon: 'close', shortcut: '⇧Esc', onClick: act.deselect },
         'separator',
-        { label: 'Paste into frame', icon: 'file', shortcut: '⌘V', onClick: () => editing.paste() },
+        { label: 'Paste into frame', icon: 'file', shortcut: '⌘V', onClick: () => pasteText() },
         'separator',
         { label: 'Rename', icon: 'rename', shortcut: '⌘R', onClick: act.rename },
         { label: 'Duplicate frame', icon: 'copy', shortcut: '⌘D', onClick: act.duplicate },
@@ -660,8 +701,8 @@ export function App() {
         ]
       },
       'separator',
-      { label: 'Paste', shortcut: '⌘V', onClick: () => editing.paste() },
-      { label: 'Paste to replace', shortcut: '⇧⌘R', onClick: () => editing.paste('replace') },
+      { label: 'Paste', shortcut: '⌘V', onClick: () => pasteText() },
+      { label: 'Paste to replace', shortcut: '⇧⌘R', onClick: () => pasteText('replace') },
       { label: 'Duplicate', shortcut: '⌘D', onClick: act.duplicate },
       'separator',
       { label: 'Copy styles', shortcut: '⌥⌘C', onClick: editing.copyStyles },
@@ -761,6 +802,7 @@ export function App() {
             projectName={project.name}
             onCollapse={() => setLeftCollapsed(true)}
             theme={<ThemeList mode={themeMode} onMode={setThemeMode} />}
+            assets={<AssetsPanel projectRoot={project.root} onInsert={insertHtmlHere} />}
             designNav={stageMode === 'design' ? <DesignNav section={designSection} onSection={setDesignSection} /> : undefined}
             pages={pages}
             page={page}
@@ -868,12 +910,19 @@ export function App() {
               const { parent, index } = await placeAt(file, node, x, y)
               editing.insertImages(file, parent, index, assets)
             }}
+            onDropHtml={async (html, file, node, x, y) => {
+              const { parent, index } = await placeAt(file, node, x, y)
+              editing.insertNode(file, parent, index, html)
+            }}
             onReorder={editing.moveNodesTo}
             onMoveAbsolute={(moves) =>
               editing.editStyles(moves.map((m) => ({ file: m.file, selector: m.selector, changes: { left: `${m.left}px`, top: `${m.top}px` } })))
             }
             agentName={agentName}
             onAsk={ask}
+            history={editing.history}
+            onUndo={editing.undo}
+            onRedo={editing.redo}
             frameAgents={frameAgents}
             positions={positions}
             onMoveFrames={(moved) => {
@@ -933,6 +982,13 @@ export function App() {
               onExport={exportSelection}
               onExportAll={exportAllFrames}
               onCopyCode={copyCode}
+              onAttrLive={editing.editAttrLive}
+              onAddShader={editing.addShader}
+              onRemoveShader={editing.removeShader}
+              onSelectLayer={async (selector) => {
+                const node = await queryNode(shown.file, selector)
+                if (node) select({ ...shown, node })
+              }}
               onAlign={editing.align}
             />
           )}

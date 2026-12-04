@@ -87,7 +87,24 @@ const api = {
   /** Changed project paths; `app` = written by Shifty itself (not the agent). */
   onProjectChanged: listener<[{ path: string; app: boolean }[]?]>('project:changed'),
   onMenu: (name: 'undo' | 'redo', cb: () => void) => listener<[]>(`menu:${name}`)(cb),
+  /** Undo/redo stack sizes, sent whenever they change. */
+  onHistory: listener<[{ undo: number; redo: number }]>('edit:history'),
   githubStars: (): Promise<number | null> => ipcRenderer.invoke('github:stars'),
+  /** Writes assets/shifty-shaders.js (the shader runtime) into the project. */
+  installShaders: (): Promise<void> => ipcRenderer.invoke('shader:install'),
+  googleFonts: (): Promise<{ family: string; category: string; weights: number[]; popularity: number }[]> => ipcRenderer.invoke('fonts:google'),
+  /** A preview subset of a Google Font (data URI), or null offline. */
+  fontPreview: (family: string): Promise<string | null> => ipcRenderer.invoke('fonts:preview', family),
+  projectFonts: (): Promise<{ tokens: { name: string; value: string }[]; faces: string[] }> => ipcRenderer.invoke('fonts:project'),
+  /** Downloads a Google Font into the project; returns its --font token. */
+  installFont: (family: string): Promise<{ token?: string; error?: string }> => ipcRenderer.invoke('fonts:install', family),
+  iconSets: (): Promise<{ id: string; label: string; license: string; count: number }[]> => ipcRenderer.invoke('icons:sets'),
+  searchIcons: (set: string, query: string, limit = 200): Promise<{ name: string; svg: string }[]> =>
+    ipcRenderer.invoke('icons:search', set, query, limit),
+  iconSvg: (set: string, name: string, opts: { size?: number; stroke?: number; color?: string }): Promise<string | null> =>
+    ipcRenderer.invoke('icons:svg', set, name, opts),
+  projectIconSet: (): Promise<string> => ipcRenderer.invoke('icons:projectSet'),
+  setProjectIconSet: (set: string): Promise<void> => ipcRenderer.invoke('icons:setProjectSet', set),
   exportPrefs: (): Promise<{ format: ExportFormat; scale: number }> => ipcRenderer.invoke('export:prefs'),
   /** Asks where to save, renders and writes the file. */
   exportRun: (job: ExportJob, name: string): Promise<{ path?: string; canceled?: boolean; error?: string }> =>

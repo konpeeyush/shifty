@@ -186,6 +186,17 @@ export function setMeta(html: string, name: string, content: string | null): str
   return html.replace(/<head[^>]*>/i, (h) => `${h}\n    ${line}`)
 }
 
+/** Adds `<script src="…" defer></script>` to <head> unless the file already loads that script. */
+export function ensureScript(html: string, src: string): string {
+  const name = src.split('/').pop()!
+  if (new RegExp(`<script\\b[^>]*\\bsrc=["'][^"']*${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}["']`, 'i').test(html)) return html
+  const tag = `<script src="${escapeAttr(src)}" defer></script>`
+  const close = /([ \t]*)<\/head>/i.exec(html)
+  if (!close) return html.replace(/<body[^>]*>/i, (b) => `${tag}\n${b}`)
+  const indent = close[1] + '  '
+  return html.slice(0, close.index) + `${indent}${tag}\n` + html.slice(close.index)
+}
+
 /** Updates <title> (the artboard's name on the canvas). */
 export function setTitle(html: string, title: string): string {
   const safe = title.replace(/</g, '&lt;')

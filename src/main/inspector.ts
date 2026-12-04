@@ -194,7 +194,11 @@ export const INSPECTOR_JS = String.raw`
       for (const c of e.children) if (selectable(c) === c) walk(c, n);
     };
     walk(el, { count: 0 });
+    const data = {};
+    for (const a of el.attributes) if (a.name.indexOf('data-') === 0) data[a.name.slice(5)] = a.value;
+    const shader = Array.prototype.find.call(el.children, (c) => c.tagName.toLowerCase() === 'canvas' && c.hasAttribute('data-shader'));
     return {
+      data, shaderChild: shader ? selectorOf(shader) : null,
       inline, computed, isText: isText(el), colors: Array.from(seen).slice(0, 12),
       parent: { display: ps ? ps.display : 'block', flexDirection: ps ? ps.flexDirection : 'row', rect: p && p !== document.body ? rectOf(p) : null }
     };
@@ -259,6 +263,11 @@ export const INSPECTOR_JS = String.raw`
     else if (m.dc === 'query') data = info(find(m.selector));
     else if (m.dc === 'styles') data = styles(find(m.selector));
     else if (m.dc === 'preview') data = preview(find(m.selector), m.changes || {});
+    else if (m.dc === 'attr') {
+      const el = find(m.selector);
+      if (el) { if (m.value === null) el.removeAttribute(m.name); else el.setAttribute(m.name, m.value); }
+      data = !!el;
+    }
     else if (m.dc === 'theme') {
       if (m.value === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
       else document.documentElement.removeAttribute('data-theme');

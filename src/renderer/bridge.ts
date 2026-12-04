@@ -60,6 +60,9 @@ export const previewStyles = (file: string, selector: string, changes: Record<st
   ask<NodeInfo>(file, { dc: 'preview', selector, changes })
 /** Layers touched by a drag-select box (artboard-local rect). */
 export const marqueeNodes = (file: string, rect: Rect) => ask<NodeInfo[]>(file, { dc: 'marquee', rect })
+/** Sets an attribute in the live frame only (instant feedback, e.g. shader settings). */
+export const previewAttr = (file: string, selector: string, name: string, value: string | null) =>
+  ask<boolean>(file, { dc: 'attr', selector, name, value })
 export const startTextEdit = (file: string, selector: string) => ask<boolean>(file, { dc: 'editText', selector })
 
 /** Text edit finished: html = new inner HTML, or null if cancelled / unchanged. */

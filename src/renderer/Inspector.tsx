@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { FRAME_PRESETS, type Artboard, type ExportFormat, type LayoutGrid, type NodeStyles, type Selection, type SizeMode, type Token } from '../shared/types'
 import { DEFAULT_GRID, formatLayoutGrid } from '../shared/grid'
 import type { AlignKind } from './useEditing'
+import { SHADER_PRESETS, type ShaderPreset } from '../shared/shaders'
+import { FontPicker } from './FontPicker'
 import { Icon } from './icons'
 import { Select } from './Select'
 import { Checkbox, ColorPicker, Slider } from './controls'
@@ -33,6 +35,108 @@ interface Props {
   onExportAll: (format: ExportFormat, scale: number) => void
   /** Resolves to true once the code is on the clipboard */
   onCopyCode: (tailwind: boolean) => Promise<boolean>
+  /** data-* change with live preview (shader settings) */
+  onAttrLive: (name: string, value: string | null) => void
+  onAddShader: (preset: ShaderPreset) => void
+  /** Removes the shader fill at this <canvas> selector */
+  onRemoveShader: (selector: string) => void
+  /** Select another layer of this frame (e.g. the shader fill) */
+  onSelectLayer: (selector: string) => void
+}
+
+/** Settings of a <canvas data-shader> (all stored as data-* attributes). */
+function ShaderSection({ data, onAttr, onRemove }: { data: Record<string, string>; onAttr: (name: string, value: string | null) => void; onRemove: () => void }) {
+  const preset = SHADER_PRESETS.find((p) => p.id === data.shader) ?? SHADER_PRESETS[0]
+  const own = (data.colors ?? '').split(',').map((c) => c.trim()).filter(Boolean)
+  const colors = preset.colors.map((d, i) => own[i] ?? d)
+  const speed = Number.isFinite(parseFloat(data.speed ?? '')) ? parseFloat(data.speed!) : 1
+  return (
+    <section className="insp-section">
+      <div className="insp-head">
+        <span>Shader</span>
+        <button className="icon-btn" title="Remove shader fill" onClick={onRemove}>
+          <Icon name="minus" size={14} />
+        </button>
+      </div>
+      <Select
+        className="full"
+        value={preset.id}
+        onChange={(id) => {
+          const p = SHADER_PRESETS.find((x) => x.id === id)
+          if (!p) return
+          onAttr('data-shader', id)
+          onAttr('data-colors', p.colors.join(', '))
+          onAttr('layer-name', p.name)
+        }}
+        options={SHADER_PRESETS.map((p) => ({
+          value: p.id,
+          label: (
+            <span className="shader-option">
+              <span className="shader-swatch" style={{ background: `linear-gradient(135deg, ${p.colors.join(', ')})` }} />
+              {p.name}
+            </span>
+          )
+        }))}
+      />
+      <div className="shader-colors">
+        {colors.map((c, i) => (
+          <ColorPicker
+            key={i}
+            hex={toHex(c)}
+            alpha={100}
+            onChange={(h) => {
+              const next = [...colors]
+              next[i] = h
+              onAttr('data-colors', next.join(', '))
+            }}
+          />
+        ))}
+      </div>
+      <div className="shader-slider">
+        <span className="dim">Speed</span>
+        <Slider min={0} max={3} step={0.05} value={speed} onChange={(v) => onAttr('data-speed', String(Math.round(v * 100) / 100))} />
+        <span className="shader-value">{speed.toFixed(2).replace(/\.?0+$/, '') || '0'}</span>
+      </div>
+      <div className="hint">Speed 0 (or reduced motion) shows a still frame. Exports capture one frame.</div>
+    </section>
+  )
+}
+
+/** "+ Shader" menu in the Fill section. */
+function ShaderAdd({ onAdd }: { onAdd: (p: ShaderPreset) => void }) {
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const close = (e: PointerEvent) => !ref.current?.contains(e.target as Node) && setOpen(false)
+    window.addEventListener('pointerdown', close)
+    return () => window.removeEventListener('pointerdown', close)
+  }, [open])
+  return (
+    <div className="shader-add" ref={ref}>
+      <button className="btn ghost full" onClick={() => setOpen((o) => !o)}>
+        <Icon name="sparkles" size={13} />
+        Add shader fill
+      </button>
+      {open && (
+        <div className="menu shader-menu">
+          {SHADER_PRESETS.map((p) => (
+            <button
+              key={p.id}
+              className="menu-item"
+              onClick={() => {
+                setOpen(false)
+                onAdd(p)
+              }}
+            >
+              <span className="shader-swatch" style={{ background: `linear-gradient(135deg, ${p.colors.join(', ')})` }} />
+              <span>{p.name}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
 }
 
 const FORMAT_LABELS: Record<ExportFormat, string> = { png: 'PNG', jpg: 'JPG', svg: 'SVG', pdf: 'PDF', html: 'HTML' }
@@ -614,6 +718,7 @@ export function Inspector(props: Props) {
   const setRadius = (v: string | null) => set({ 'border-radius': v, ...Object.fromEntries(CORNERS.map((k) => [`border-${k}-radius`, null])) })
   const rotation = num(c.rotate === 'none' ? '0' : c.rotate)
   const hasText = styles.isText
+  const canShader = !styles.isText && !/^(canvas|img|svg|input|video)$/.test(node.tag)
 
   return (
     <aside className="inspector">
@@ -799,21 +904,7 @@ export function Inspector(props: Props) {
 
       {hasText && (
         <Section title="Text">
-          <Select
-            className="full"
-            value={inline['font-family'] ?? ''}
-            onChange={(f) => set({ 'font-family': f || null })}
-            options={[
-              { value: '', label: c['font-family'].split(',')[0].replace(/['"]/g, ''), hint: 'inherited' },
-              ...tokens
-                .filter((t) => /font/.test(t.name))
-                .map((t) => ({ value: `var(${t.name})`, label: t.name.replace(/^--/, ''), hint: 'token' })),
-              ...['Inter, sans-serif', 'system-ui, sans-serif', 'Georgia, serif', 'Menlo, monospace'].map((f) => ({
-                value: f,
-                label: <span style={{ fontFamily: f }}>{f.split(',')[0]}</span>
-              }))
-            ]}
-          />
+          <FontPicker raw={inline['font-family']} computed={c['font-family']} onPick={(v) => set({ 'font-family': v })} />
           <div className="grid2">
             <Select
               value={String(num(c['font-weight']))}
@@ -839,20 +930,47 @@ export function Inspector(props: Props) {
         </Section>
       )}
 
+      {styles.data.shader !== undefined && node.tag === 'canvas' && (
+        <ShaderSection data={styles.data} onAttr={props.onAttrLive} onRemove={() => props.onRemoveShader(node.selector)} />
+      )}
+
       <Section
         title="Fill"
-        open={!!hasFill}
+        open={!!hasFill || !!styles.shaderChild}
         onAdd={() => set({ 'background-color': '#ffffff' })}
-        onRemove={() => set({ background: null, 'background-color': null, 'background-image': null })}
+        onRemove={() => {
+          if (hasFill) set({ background: null, 'background-color': null, 'background-image': null })
+          if (styles.shaderChild) props.onRemoveShader(styles.shaderChild)
+        }}
       >
         {c['background-image'] && c['background-image'] !== 'none' && <div className="hint mono">{inline['background-image'] ?? inline.background ?? c['background-image']}</div>}
+{hasFill && (
         <ColorField
           raw={inline['background-color'] ?? (inline.background && !/gradient|url\(/.test(inline.background) ? inline.background : undefined)}
           computed={c['background-color']}
           tokens={tokens}
           onCommit={(v) => set({ background: null, 'background-color': v })}
         />
+        )}
+        {styles.shaderChild ? (
+          <div className="shader-row">
+            <button className="btn ghost shader-edit" onClick={() => props.onSelectLayer(styles.shaderChild!)}>
+              <Icon name="sparkles" size={13} />
+              Edit shader fill
+            </button>
+            <button className="icon-btn" title="Remove shader fill" onClick={() => props.onRemoveShader(styles.shaderChild!)}>
+              <Icon name="trash" size={13} />
+            </button>
+          </div>
+        ) : (
+          canShader && <ShaderAdd onAdd={props.onAddShader} />
+        )}
       </Section>
+      {!hasFill && !styles.shaderChild && canShader && (
+        <div className="insp-section tight">
+          <ShaderAdd onAdd={props.onAddShader} />
+        </div>
+      )}
 
       <Section
         title="Outline"

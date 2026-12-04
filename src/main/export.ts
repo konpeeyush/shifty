@@ -138,7 +138,9 @@ const settle = (win: BrowserWindow) =>
       document.fonts.ready,
       ...[...document.images].map((i) => i.complete ? (i.decode ? i.decode().catch(() => 0) : 0) : new Promise((r) => { i.onload = i.onerror = r })),
       ...[...bg].map(load)
-    ]).then(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 100)))));
+    ])
+      .then(() => (window.__shiftyShadersReady ? Promise.race([window.__shiftyShadersReady(), new Promise((r) => setTimeout(r, 8000))]) : 0))
+      .then(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 100)))));
   })()`)
 
 /** Layer box (CSS px) plus the text styles it inherits, read from the rendered frame. */
@@ -164,13 +166,32 @@ export async function renderExport(root: string, job: ExportJob): Promise<Buffer
   const size = frameSize(src)
   const raster = job.format === 'png' || job.format === 'jpg'
   const scale = raster ? Math.min(4, Math.max(0.25, job.scale || 1)) : 1
-  const win = await openFrame(job.file, size.width, size.height, scale, job.format !== 'pdf')
+  // Offscreen rendering doesn't capture WebGPU canvases (shader fills): use a regular hidden
+  // window for those, as for PDF printing.
+  const usesShaders = /data-shader=/.test(src)
+  const win = await openFrame(job.file, size.width, size.height, scale, job.format !== 'pdf' && !usesShaders)
   try {
     const layer = job.selector ? await layerInfo(win, job.selector) : null
     const box = layer
       ? { x: Math.floor(layer.x), y: Math.floor(layer.y), width: Math.ceil(layer.width), height: Math.ceil(layer.height) }
       : { x: 0, y: 0, ...size }
     if (box.width < 1 || box.height < 1) throw new Error('Nothing to export: the layer has no size')
+    // Above or left of the frame: shift the page so the whole layer can be captured.
+    if (raster && (box.x < 0 || box.y < 0)) {
+      const dx = Math.max(0, -box.x)
+      const dy = Math.max(0, -box.y)
+      await win.webContents.executeJavaScript(`document.documentElement.style.translate = '${dx}px ${dy}px'; 0`)
+      box.x += dx
+      box.y += dy
+      await settle(win)
+    }
+    // A layer can stick out of its frame (e.g. below a fixed-height frame): grow the window to fit it.
+    const needW = Math.max(size.width, box.x + box.width)
+    const needH = Math.max(size.height, box.y + box.height)
+    if (needW > size.width || needH > size.height) {
+      win.setContentSize(Math.ceil(needW * scale), Math.ceil(needH * scale))
+      await settle(win)
+    }
 
     if (raster) {
       const img = await win.webContents.capturePage({
@@ -180,7 +201,10 @@ export async function renderExport(root: string, job: ExportJob): Promise<Buffer
         height: Math.round(box.height * scale)
       })
       if (img.isEmpty()) throw new Error('The frame rendered empty')
-      return job.format === 'png' ? img.toPNG() : img.toJPEG(92)
+      // A regular window captures at the screen's pixel density: bring it to the asked scale.
+      const want = { width: Math.round(box.width * scale), height: Math.round(box.height * scale) }
+      const out = img.getSize().width === want.width ? img : img.resize({ ...want, quality: 'best' })
+      return job.format === 'png' ? out.toPNG() : out.toJPEG(92)
     }
 
     if (job.format === 'pdf') {

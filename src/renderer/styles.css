@@ -2480,3 +2480,72 @@ span.swatch { cursor: inherit; }
 .btn.secondary.code-btn.done { color: #3ecf8e; border-color: #3ecf8e66; background: #3ecf8e1a; }
 .btn.secondary.code-btn.failed { color: #f24822; border-color: #f2482266; background: #f248221a; }
 .insp-section .grid2 + .hint { margin-top: 6px; }
+
+/* ---------- shader fills ---------- */
+
+.shader-add { position: relative; }
+.shader-add .btn, .shader-edit { gap: 6px; justify-content: flex-start; }
+.insp-section .shader-add, .insp-section .shader-edit { margin-top: 6px; }
+.insp-section.tight { padding-top: 6px; padding-bottom: 6px; }
+.insp-section.tight .shader-add { margin-top: 0; }
+.shader-menu { position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 20; }
+.shader-menu .menu-item { justify-content: flex-start; gap: 8px; }
+.shader-swatch { width: 16px; height: 16px; border-radius: 4px; flex-shrink: 0; box-shadow: inset 0 0 0 1px #ffffff26; }
+.shader-colors { display: flex; gap: 6px; margin: 8px 0; }
+.shader-slider { display: grid; grid-template-columns: 44px 1fr 36px; align-items: center; gap: 8px; height: 24px; margin-bottom: 6px; }
+.shader-value { text-align: right; font-variant-numeric: tabular-nums; color: var(--dim); }
+
+/* ---------- assets: icon library ---------- */
+
+.assets-panel { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.assets-panel .panel-head .icon-set { min-width: 0; width: 120px; }
+.icon-search {
+  display: flex; align-items: center; gap: 6px; height: 28px; margin: 4px 12px 6px; padding: 0 8px;
+  border: 1px solid var(--border); border-radius: 6px; color: var(--dim);
+}
+.icon-search:focus-within { border-color: var(--accent); }
+.icon-search input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: var(--text); font: inherit; }
+.icon-opts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 0 12px 8px; }
+.icon-opts .field-label { width: auto; padding: 0 6px; cursor: default; }
+.icon-grid {
+  flex: 1; min-height: 0; overflow: auto; padding: 4px 8px 12px;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(36px, 1fr)); gap: 2px; align-content: start;
+}
+.icon-cell {
+  aspect-ratio: 1; display: flex; align-items: center; justify-content: center; padding: 0;
+  border: 0; border-radius: 6px; background: transparent; color: var(--text); cursor: pointer;
+}
+.icon-cell:hover { background: var(--hover); }
+.icon-cell:active { scale: 0.94; }
+.icon-cell svg { width: 20px; height: 20px; pointer-events: none; }
+
+/* ---------- font picker ---------- */
+
+.font-trigger { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 6px; }
+.font-current { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.font-picker {
+  position: fixed; z-index: 1000; height: 420px; display: flex; flex-direction: column;
+  border: 1px solid var(--border); border-radius: 8px; background: var(--panel); box-shadow: 0 8px 28px #00000080;
+  animation: fade-in 120ms var(--ease-out);
+}
+.font-search { margin: 8px; }
+.font-list { flex: 1; overflow: auto; padding: 0 4px 8px; }
+.font-section { padding: 8px 8px 4px; font-size: 10px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--dim); }
+.font-row {
+  width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 30px; padding: 0 8px;
+  border: 0; border-radius: 5px; background: transparent; color: var(--text); cursor: pointer; text-align: left;
+}
+.font-row:hover:not(:disabled) { background: var(--hover); }
+.font-row:disabled { opacity: 0.6; cursor: progress; }
+.font-name { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.font-hint { flex-shrink: 0; font-size: 10px; }
+.font-error { margin: 0 8px 6px; padding: 6px 8px; border-radius: 5px; background: #f248221a; color: #f24822; }
+
+.shader-option { display: inline-flex; align-items: center; gap: 8px; }
+
+.shader-row { display: flex; align-items: center; gap: 4px; margin-top: 6px; }
+.shader-row .shader-edit { flex: 1; margin-top: 0; }
+
+/* Undo / redo next to zoom */
+.controls-sep { width: 1px; margin: 4px 2px; background: var(--border); }
+.canvas-controls .btn:disabled { opacity: 0.35; cursor: default; }

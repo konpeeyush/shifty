@@ -2,6 +2,9 @@ import { promises as fs } from 'node:fs'
 import { join } from 'node:path'
 import type { ProjectStatus } from '../shared/types'
 import { DESIGN_MD_TEMPLATE } from './design'
+import { SHADER_PRESETS } from '../shared/shaders'
+
+const PRESET_LIST = SHADER_PRESETS.map((p) => '`' + p.id + '` (' + p.colors.length + ')').join(', ')
 
 /**
  * Step 3 — project generator. Deterministic, idempotent, never overwrites user content:
@@ -117,6 +120,10 @@ saved changes appear instantly.
   template, tips) and \`DESIGN.md\`. Don't re-read them for small edits.
 - Change existing files with small targeted edits; write a new screen in one write.
 - Use \`var(--…)\` from \`tokens.css\`; to restyle everything, change a token, not every file.
+- Icons: insert real ones with \`canvas icon <name>\` (find names with \`canvas icons <word>\`);
+  never draw icon paths by hand.
+- Fonts: use only the project's (the --font tokens in \`tokens.css\`); don't add new families or
+  font links. The user adds fonts in the app.
 - Don't edit \`.canvas/\` or this block; the app manages them.
 - Reply in a line or two: what changed, in which frame.
 `
@@ -156,7 +163,7 @@ Managed by Shifty (overwritten on update). Read when creating new screens.
 
 ## Markup rules
 - Inline styles only, flexbox layout (\`display: flex\`, \`gap\`, \`padding\`). No margins, grid,
-  tables, \`<style>\` blocks, JavaScript, frameworks or CDNs.
+  tables, \`<style>\` blocks, JavaScript (except the shader runtime below), frameworks or CDNs.
 - Name meaningful elements with \`layer-name="…"\` (shown in the Layers panel).
 - \`data-locked\` marks a layer the user locked: don't move, restyle or delete it unless asked.
 - A frame may declare a layout grid, e.g.
@@ -164,7 +171,18 @@ Managed by Shifty (overwritten on update). Read when creating new screens.
   its columns (side padding = margin, gaps = gutter).
 - Colors, type, spacing and radius come from tokens. Add a token to \`tokens.css\` instead of
   repeating a raw value.
-- Icons as inline \`<svg>\`; images as \`<img>\` from \`assets/\`.
+- Icons as inline \`<svg>\` from \`canvas icon <name>\` (the project's icon set); images as \`<img>\`
+  from \`assets/\`.
+
+## Shader fills
+- For animated or textured backgrounds (aurora, lava, clouds, grain, dither, halftone…), use a
+  preset by name; never write GLSL/WGSL. Give the layer \`position: relative; isolation: isolate;\`,
+  make this its first child, and load the runtime in \`<head>\` with
+  \`<script src="../assets/shifty-shaders.js" defer></script>\` (\`../../\` from a page):
+  \`<canvas data-shader="aurora" data-colors="#7c3aed, #22d3a6, #38bdf8, #0b1026" data-speed="1"
+  style="position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none;
+  border-radius: inherit;"></canvas>\`
+- Presets (colors in order): ${PRESET_LIST}. Speed 0 = still.
 
 ## Working efficiently
 - Find things with search (e.g. grep for a \`layer-name\` or text) instead of reading whole files.

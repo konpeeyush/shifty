@@ -28,6 +28,8 @@ interface Props {
   projectName: string
   /** Content of the Theme tab (the token list) */
   theme: React.ReactNode
+  /** Content of the Assets tab (icon library) */
+  assets: React.ReactNode
   onCollapse: () => void
   /** Design mode: show this (the Brief / Theme / References list) instead of the tabs */
   designNav?: React.ReactNode
@@ -54,10 +56,11 @@ const contains = (ancestor: string, selector: string) => selector.startsWith(anc
 
 export function LayersPanel(props: Props) {
   const { pages, page, onPage, onCreatePage, artboards, selection, selections, onSelect, onToggleSelect, onToggleLock, onHover, onContextMenu, onPageMenu } = props
-  const { renamingPage, onRenamingPage, onRenamePage, onMoveNode, projectName, theme, onCollapse, designNav } = props
-  const [tab, setTab] = useState<'design' | 'theme'>(() => (localStorage.getItem('leftTab') as 'design' | 'theme') || 'design')
+  const { renamingPage, onRenamingPage, onRenamePage, onMoveNode, projectName, theme, assets, onCollapse, designNav } = props
+  type Tab = 'design' | 'theme' | 'assets'
+  const [tab, setTab] = useState<Tab>(() => (localStorage.getItem('leftTab') as Tab) || 'design')
   const [pagesOpen, setPagesOpen] = useState(() => localStorage.getItem('pagesOpen') !== '0')
-  const pickTab = (t: 'design' | 'theme') => {
+  const pickTab = (t: Tab) => {
     setTab(t)
     localStorage.setItem('leftTab', t)
   }
@@ -219,9 +222,14 @@ export function LayersPanel(props: Props) {
         <button className={tab === 'theme' ? 'on' : ''} onClick={() => pickTab('theme')}>
           Theme
         </button>
+        <button className={tab === 'assets' ? 'on' : ''} onClick={() => pickTab('assets')}>
+          Assets
+        </button>
       </div>
       {tab === 'theme' ? (
         theme
+      ) : tab === 'assets' ? (
+        assets
       ) : (
       <>
       <div className="panel-section">

@@ -8,7 +8,8 @@ const siblingSelector = (selector: string, delta: number) =>
 const retag = (selector: string, tag: string) => selector.replace(/([a-z0-9-]+)(:nth-child\(\d+\))$/i, `${tag}$2`)
 /** After ungrouping, the first former child sits where the group was. */
 const firstChildInPlace = (selector: string) => selector.replace(/[a-z0-9-]+(:nth-child\(\d+\))$/i, '*$1')
-import { nodeStyles, onFrameReady, onTextEdit, parentSelector, previewStyles, queryNode, startTextEdit } from './bridge'
+import { nodeStyles, onFrameReady, onTextEdit, parentSelector, previewAttr, previewStyles, queryNode, startTextEdit } from './bridge'
+import { SHADER_SCRIPT, shaderCanvas, type ShaderPreset } from '../shared/shaders'
 import { compareDoc, duplicatedSelectors, outermost, stepsOf } from './selectors'
 import type { NodeInfo } from '../shared/types'
 
@@ -117,8 +118,17 @@ export function useEditing({ project, selection, selections, select, selectMany,
     [fail, setArtboards]
   )
 
+  /** Attribute changes not written yet (see editAttrLive). */
+  const attrTimer = useRef<{ file: string; ops: Map<string, EditOp>; timer: number } | null>(null)
+
   const flush = useCallback(
     (file: string) => {
+      const a = attrTimer.current
+      if (a?.file === file) {
+        attrTimer.current = null
+        window.clearTimeout(a.timer)
+        apply(file, [...a.ops.values()], true)
+      }
       const p = pending.current.get(file)
       if (!p) return
       pending.current.delete(file)
@@ -174,6 +184,69 @@ export function useEditing({ project, selection, selections, select, selectMany,
       if (sel?.node) apply(sel.file, [{ kind: 'attr', selector: sel.node.selector, name, value }])
     },
     [apply]
+  )
+
+  /** Attribute change on the primary layer with live preview; the write is debounced (sliders). */
+  const editAttrLive = useCallback(
+    (name: string, value: string | null) => {
+      const sel = selRef.current
+      if (!sel?.node) return
+      const selector = sel.node.selector
+      markSelf(sel.file)
+      previewAttr(sel.file, selector, name, value)
+      if (attrTimer.current && attrTimer.current.file !== sel.file) flush(attrTimer.current.file)
+      const p = attrTimer.current ?? { file: sel.file, ops: new Map<string, EditOp>(), timer: 0 }
+      p.ops.set(`${selector}|${name}`, { kind: 'attr', selector, name, value })
+      window.clearTimeout(p.timer)
+      p.timer = window.setTimeout(() => flush(p.file), COMMIT_MS)
+      attrTimer.current = p
+      refreshStyles()
+    },
+    [flush, refreshStyles]
+  )
+
+  /**
+   * Adds a shader fill behind the selected layer's content: installs the runtime, loads it in
+   * the frame's <head>, makes the layer a positioning context, inserts the <canvas> first.
+   */
+  const addShader = useCallback(
+    async (preset: ShaderPreset) => {
+      const sel = selRef.current
+      if (!sel?.node) return
+      flush(sel.file)
+      await window.api.installShaders()
+      const up = '../'.repeat(sel.file.split('/').length - 1)
+      const selector = sel.node.selector
+      const st = await nodeStyles(sel.file, selector)
+      const changes: Changes = { isolation: 'isolate' }
+      if (!st || st.computed.position === 'static') changes.position = 'relative'
+      const ok = await apply(sel.file, [
+        { kind: 'script', src: `${up}${SHADER_SCRIPT}` },
+        { kind: 'style', selector, changes },
+        { kind: 'insertAt', parent: selector, index: 0, html: shaderCanvas(preset) }
+      ])
+      if (ok) selectAfterReload(sel.file, `${selector} > canvas:nth-child(1)`)
+    },
+    [apply, flush]
+  )
+
+  /**
+   * Removes a shader fill (the <canvas data-shader> `canvasSelector`) and the isolation it added
+   * to its layer, then selects that layer.
+   */
+  const removeShader = useCallback(
+    async (canvasSelector: string) => {
+      const sel = selRef.current
+      if (!sel) return
+      flush(sel.file)
+      const parent = parentSelector(canvasSelector) ?? 'body'
+      const ok = await apply(sel.file, [
+        { kind: 'remove', selector: canvasSelector },
+        ...(parent !== 'body' ? [{ kind: 'style' as const, selector: parent, changes: { isolation: null } }] : [])
+      ])
+      if (ok && parent !== 'body') selectAfterReload(sel.file, parent)
+    },
+    [apply, flush]
   )
 
   /** Selects `selector` in `file` once that frame has reloaded after an edit. */
@@ -267,13 +340,22 @@ export function useEditing({ project, selection, selections, select, selectMany,
     return r.html ?? null
   }
 
+  const copiedRef = useRef('')
   const copy = useCallback(async () => {
     const sel = selRef.current
     if (!sel?.node) return
     const list = [...layersByFile(allRef.current).values()].flat()
     const parts = await Promise.all((list.length ? list : [sel]).map(sourceOf))
     const html = parts.filter(Boolean).join('\n')
-    if (html) await window.api.clipboardWrite(html)
+    if (!html) return
+    copiedRef.current = html
+    await window.api.clipboardWrite(html)
+  }, [])
+
+  /** Is this clipboard text the layers last copied here? (Windows rewrites line endings.) */
+  const isOwnCopy = useCallback((text: string) => {
+    const norm = (s: string) => s.replace(/\r\n/g, '\n').trim()
+    return !!copiedRef.current && norm(text) === norm(copiedRef.current)
   }, [])
 
   const copyAs = useCallback(async (kind: 'css' | 'selector' | 'path') => {
@@ -611,15 +693,27 @@ export function useEditing({ project, selection, selections, select, selectMany,
     [apply, refreshNode]
   )
 
-  // ---------- undo / redo (from the Edit menu, so ⌘Z works everywhere) ----------
+  // ---------- undo / redo (Edit menu, so ⌘Z works everywhere, and the canvas buttons) ----------
+  const [history, setHistory] = useState({ undo: 0, redo: 0 })
+  useEffect(() => window.api.onHistory(setHistory), [])
+  useEffect(() => setHistory({ undo: 0, redo: 0 }), [project?.root])
+
+  const stepHistory = useCallback(
+    async (dir: 'undo' | 'redo') => {
+      for (const file of [...pending.current.keys()]) flush(file)
+      if (attrTimer.current) flush(attrTimer.current.file)
+      const res = await (dir === 'undo' ? window.api.undo() : window.api.redo())
+      if (res?.error) fail(res.error)
+    },
+    [flush, fail]
+  )
+
   useEffect(() => {
     const run = async (dir: 'undo' | 'redo') => {
       const active = document.activeElement as HTMLElement | null
       if (active?.closest('input, textarea, [contenteditable="true"]')) return document.execCommand(dir)
       if (active?.closest('.sidebar')) return // the terminal handles its own keys
-      for (const file of [...pending.current.keys()]) flush(file)
-      const res = await (dir === 'undo' ? window.api.undo() : window.api.redo())
-      if (res?.error) fail(res.error)
+      stepHistory(dir)
     }
     const offU = window.api.onMenu('undo', () => run('undo'))
     const offR = window.api.onMenu('redo', () => run('redo'))
@@ -627,9 +721,12 @@ export function useEditing({ project, selection, selections, select, selectMany,
       offU()
       offR()
     }
-  }, [flush, fail])
+  }, [stepHistory])
 
   return {
+    history,
+    undo: () => stepHistory('undo'),
+    redo: () => stepHistory('redo'),
     styles,
     tokens,
     toast,
@@ -638,6 +735,10 @@ export function useEditing({ project, selection, selections, select, selectMany,
     editStyle,
     editStyles,
     editAttr,
+    editAttrLive,
+    isOwnCopy,
+    addShader,
+    removeShader,
     toggleLocked,
     align,
     nudge,

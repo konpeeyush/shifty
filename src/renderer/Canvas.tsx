@@ -9,6 +9,7 @@ import { DotLogo } from './DotLogo'
 import type { ChildLayout, NodeInfo } from '../shared/types'
 import type { Tool } from './Toolbar'
 import { Icon } from './icons'
+import { ICON_DRAG } from './AssetsPanel'
 
 const GAP = 120
 const MIN_ZOOM = 0.02
@@ -86,12 +87,18 @@ interface Props {
   /** Rectangle / Text tool click: insert at that point */
   onPlace: (tool: 'rect' | 'text', file: string, node: NodeInfo | null, x: number, y: number) => void
   onDropFiles: (paths: string[], file: string, node: NodeInfo | null, x: number, y: number) => void
+  /** Markup dropped from the Assets panel (icons) */
+  onDropHtml: (html: string, file: string, node: NodeInfo | null, x: number, y: number) => void
   /** Drag of selected flow layers (siblings) to a new position in their parent */
   onReorder: (file: string, items: { selector: string; tag: string }[], parent: string, index: number, siblingCount: number) => void
   /** Drag of selected absolutely positioned layers (new left/top for each) */
   onMoveAbsolute: (moves: AbsoluteMove[]) => void
   agentName: string
   onAsk: (text: string) => void
+  /** Undo / redo of in-app edits (buttons next to zoom) */
+  history: { undo: number; redo: number }
+  onUndo: () => void
+  onRedo: () => void
   /** Frame file → agent working on it (shows an animated logo before the title) */
   frameAgents: Record<string, string>
 }
@@ -821,11 +828,18 @@ export function Canvas(props: Props) {
         onContextMenu(a ? { file: a.file, artboard: a.name, node: null } : await resolveAt(x, y), x, y)
       }}
       onDragOver={(e) => {
-        if (!e.dataTransfer.types.includes('Files')) return
+        if (!e.dataTransfer.types.includes('Files') && !e.dataTransfer.types.includes(ICON_DRAG)) return
         e.preventDefault()
         e.dataTransfer.dropEffect = 'copy'
       }}
       onDrop={async (e) => {
+        const html = e.dataTransfer.getData(ICON_DRAG)
+        if (html) {
+          e.preventDefault()
+          const hit = pick(e.clientX, e.clientY)
+          if (hit) props.onDropHtml(html, hit.a.file, await hitTest(hit.a.file, hit.x, hit.y), hit.x, hit.y)
+          return
+        }
         if (!e.dataTransfer.files.length) return
         e.preventDefault()
         const paths = [...e.dataTransfer.files].map((f) => window.api.pathForFile(f)).filter(Boolean)
@@ -1035,6 +1049,13 @@ export function Canvas(props: Props) {
       )}
       {!!artboards.length && (
         <div className="canvas-controls">
+          <button className="btn icon" onClick={props.onUndo} disabled={!props.history.undo} title={`Undo (${window.api.platform === 'darwin' ? '⌘Z' : 'Ctrl+Z'})`}>
+            <Icon name="undo" size={14} />
+          </button>
+          <button className="btn icon" onClick={props.onRedo} disabled={!props.history.redo} title={`Redo (${window.api.platform === 'darwin' ? '⇧⌘Z' : 'Ctrl+Shift+Z'})`}>
+            <Icon name="redo" size={14} />
+          </button>
+          <span className="controls-sep" />
           <button className="btn icon" onClick={() => zoomBy(0.8)} title="Zoom out (⌘−)">
             <Icon name="minus" size={14} />
           </button>

@@ -8,7 +8,7 @@ import { watch, type FSWatcher } from 'chokidar'
 import type { Artboard, EditOp, FramePreset, Guides, Page, Project, RecentProject, Selection, Token } from '../shared/types'
 import { FRAME_PRESETS } from '../shared/types'
 import { parseLayoutGrid } from '../shared/grid'
-import { applyEdits, readSource, redo, resetHistory, undo } from './edits'
+import { applyEdits, onHistory, readSource, redo, resetHistory, undo } from './edits'
 import * as design from './design'
 import { INSPECTOR_JS } from './inspector'
 import { projectStatus, scaffoldProject } from './scaffold'
@@ -16,6 +16,11 @@ import { checkForUpdatesFromMenu, setupUpdater } from './updater'
 import { exportName, FORMATS, renderExport, type ExportFormat, type ExportJob } from './export'
 import { toReact } from './jsx'
 import { getOuterHTML } from './patch'
+import { SHADERS_JS } from './shaders'
+import { readIconSet, startCli, writeIconSet, type CliEnv } from './cli'
+import { iconSets, iconSvg, searchIcons } from './icons'
+import { googleFonts, installGoogleFont, previewFont, projectFonts } from './fonts'
+import { SHADER_SCRIPT } from '../shared/shaders'
 
 const openSponsors = () => shell.openExternal('https://github.com/sponsors/konpeeyush')
 
@@ -48,6 +53,8 @@ const MIME: Record<string, string> = {
 }
 
 let win: BrowserWindow | null = null
+/** The `canvas` command for agents (local server + script on the terminals' PATH). */
+let cli: CliEnv | null = null
 let project: Project | null = null
 let watcher: FSWatcher | null = null
 /** Terminal sessions by id (one per agent tab in the sidebar). */
@@ -189,6 +196,8 @@ async function setProject(root: string) {
   resetHistory()
   await touchRecent(root)
   await watchProject(root)
+  // The shader runtime is app-managed: bring an existing copy up to date with this version.
+  if (existsSync(join(root, SHADER_SCRIPT))) installShaders(root).catch(() => undefined)
   win?.setTitle(`${project.name} — Shifty`)
   win?.webContents.send('project:opened', project)
 }
@@ -245,6 +254,10 @@ async function watchProject(root: string) {
     if (rel === 'tokens.css' || rel === 'DESIGN.md' || rel === 'design' || rel.startsWith('design/') || rel.startsWith('references')) {
       // app = written by Shifty itself; otherwise by something else (usually the agent)
       batch.push({ path: rel, app: Date.now() < appWriteUntil })
+      // A frame now uses shader fills: make sure the runtime file exists next to the designs.
+      if (/^design\/.+\.html?$/i.test(rel) && !existsSync(join(root, SHADER_SCRIPT))) {
+        fs.readFile(p, 'utf8').then((h) => (h.includes('data-shader') ? installShaders(root) : undefined)).catch(() => undefined)
+      }
       clearTimeout(timer)
       timer = setTimeout(() => {
         win?.webContents.send('project:changed', batch)
@@ -724,6 +737,14 @@ async function listArtboards(page = ''): Promise<Artboard[]> {
   return boards.filter((b): b is Artboard => b !== null)
 }
 
+/** Writes the shader runtime into the project (always the app's current version). */
+async function installShaders(root: string) {
+  const p = join(root, SHADER_SCRIPT)
+  if ((await fs.readFile(p, 'utf8').catch(() => null)) === SHADERS_JS) return
+  await fs.mkdir(dirname(p), { recursive: true })
+  await fs.writeFile(p, SHADERS_JS)
+}
+
 function injectInspector(html: string) {
   const tag = `<script>${INSPECTOR_JS}</script>`
   const i = html.search(/<\/body>(?![\s\S]*<\/body>)/i)
@@ -741,6 +762,11 @@ function registerCanvasProtocol() {
     const abs = resolve(root, rel)
     if (abs !== root && !abs.startsWith(root + sep)) {
       return new Response('Forbidden', { status: 403 })
+    }
+    // A frame that uses shader fills before the runtime was written (e.g. the agent added one):
+    // serve the app's copy so it still renders.
+    if (rel === SHADER_SCRIPT && !existsSync(abs)) {
+      return new Response(SHADERS_JS, { headers: { 'Content-Type': MIME['.js'], 'Cache-Control': 'no-store' } })
     }
     try {
       const raw = await fs.readFile(abs)
@@ -792,6 +818,10 @@ function startPty(id: string, cols: number, rows: number, agent?: string, prompt
     cwd,
     env: {
       ...(process.env as Record<string, string>),
+      // `canvas icon …` etc. for the agent: the script dir goes first on PATH.
+      ...(cli
+        ? { PATH: `${cli.binDir}${isWin ? ';' : ':'}${process.env.PATH ?? ''}`, SHIFTY_URL: cli.url, SHIFTY_TOKEN: cli.token }
+        : {}),
       TERM: 'xterm-256color',
       COLORTERM: 'truecolor',
       TERM_PROGRAM: 'shifty'
@@ -840,7 +870,7 @@ function detectAgents(): Promise<string[]> {
 
 /** Until when file changes count as the app's own writes (see the IPC wrapper below). */
 let appWriteUntil = 0
-const MUTATING = /^(edit:(apply|undo|redo)|artboard:create|frame:|page:|design:(setToken|deleteToken|renameToken|writeMd|createMd)|project:(create|scaffold)|assets:|refs:)/
+const MUTATING = /^(fonts:install|edit:(apply|undo|redo)|artboard:create|frame:|page:|design:(setToken|deleteToken|renameToken|writeMd|createMd)|project:(create|scaffold)|assets:|refs:)/
 
 /** The repo's star count, fetched once per launch (null when offline or rate-limited). */
 let starsPromise: Promise<number | null> | null = null
@@ -992,6 +1022,27 @@ function registerIpc() {
   })
   handle('assets:clipboardImage', () => clipboardImageToAsset('assets'))
   handle('github:stars', () => githubStars())
+  handle('icons:sets', () => Object.values(iconSets()).map((s) => ({ id: s.id, label: s.label, license: s.license, count: s.names.length })))
+  handle('icons:search', (_e, set: string, query: string, limit: number) =>
+    searchIcons(String(set), String(query ?? ''), Math.min(600, Number(limit) || 200)).map((name) => ({ name, svg: iconSvg(String(set), name)! }))
+  )
+  handle('icons:svg', (_e, set: string, name: string, opts: { size?: number; stroke?: number; color?: string }) =>
+    iconSvg(String(set), String(name), { size: Number(opts?.size) || undefined, stroke: Number(opts?.stroke) || undefined, color: opts?.color ? String(opts.color) : undefined })
+  )
+  handle('icons:projectSet', () => (project ? readIconSet(project.root) : 'hugeicons'))
+  handle('icons:setProjectSet', (_e, set: string) => (project && iconSets()[String(set)] ? writeIconSet(project.root, String(set)) : undefined))
+  handle('fonts:google', () => googleFonts())
+  handle('fonts:preview', (_e, family: string) => previewFont(String(family)))
+  handle('fonts:project', () => (project ? projectFonts(project.root) : { tokens: [], faces: [] }))
+  handle('fonts:install', async (_e, family: string) => {
+    if (!project) return { error: 'No project open' }
+    try {
+      return await installGoogleFont(project.root, String(family))
+    } catch (e) {
+      return { error: errorText(e) }
+    }
+  })
+  handle('shader:install', () => (project ? installShaders(project.root) : undefined))
   handle('export:prefs', () => readExportPrefs())
   handle('export:run', async (_e, job: ExportJob, name: string) => {
     try {
@@ -1132,6 +1183,8 @@ app.whenReady().then(async () => {
   if (!app.isPackaged && process.platform === 'darwin') app.dock?.setIcon(DEV_ICON)
   registerCanvasProtocol()
   registerIpc()
+  onHistory((h) => win?.webContents.send('edit:history', h))
+  cli = await startCli(join(app.getPath('userData'), 'bin'), () => project?.root ?? null).catch(() => null)
   setupUpdater(() => win)
   buildMenu()
   const root = await initialProject()
