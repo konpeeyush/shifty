@@ -1,4 +1,4 @@
-import type { ChildLayout, LayerNode, NodeInfo, NodeStyles } from '../shared/types'
+import type { ChildLayout, LayerNode, NodeInfo, NodeStyles, Rect } from '../shared/types'
 
 /**
  * Talks to the inspector script injected into each artboard iframe (see main/inspector.ts).
@@ -58,6 +58,8 @@ export const nodeStyles = (file: string, selector: string) => ask<NodeStyles>(fi
 /** Applies inline styles in the live frame only (instant feedback before the file write). */
 export const previewStyles = (file: string, selector: string, changes: Record<string, string | null>) =>
   ask<NodeInfo>(file, { dc: 'preview', selector, changes })
+/** Layers touched by a drag-select box (artboard-local rect). */
+export const marqueeNodes = (file: string, rect: Rect) => ask<NodeInfo[]>(file, { dc: 'marquee', rect })
 export const startTextEdit = (file: string, selector: string) => ask<boolean>(file, { dc: 'editText', selector })
 
 /** Text edit finished: html = new inner HTML, or null if cancelled / unchanged. */

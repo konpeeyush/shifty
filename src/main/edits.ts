@@ -16,6 +16,7 @@ import {
   setArtboardSize,
   setAttribute,
   setInnerHTML,
+  setMeta,
   setStyles,
   setTitle
 } from './patch'
@@ -93,14 +94,29 @@ function apply(html: string, op: EditOp): string {
       return setArtboardSize(html, op.width, op.height)
     case 'title':
       return setTitle(html, op.title)
+    case 'meta':
+      return setMeta(html, op.name, op.content)
   }
 }
 
 const keyOf = (file: string, ops: EditOp[]) =>
   file + '|' + ops.map((o) => o.kind + ('selector' in o ? o.selector : '') + (o.kind === 'style' ? Object.keys(o.changes).sort().join(',') : '')).join(';')
 
+/**
+ * Edits run one at a time: two overlapping read-modify-write cycles on the same file (e.g. two
+ * lock toggles sent together) would otherwise lose one change or interleave the writes.
+ */
+let queue: Promise<unknown> = Promise.resolve()
+function serial<T>(fn: () => Promise<T>): Promise<T> {
+  const run = queue.then(fn, fn)
+  queue = run.catch(() => undefined)
+  return run
+}
+
 /** Applies ops; for a 'move' returns the element's new 1-based index among its siblings. */
-export async function applyEdits(root: string, file: string, ops: EditOp[]): Promise<{ index?: number; selector?: string }> {
+export const applyEdits = (root: string, file: string, ops: EditOp[]) => serial(() => applyEditsNow(root, file, ops))
+
+async function applyEditsNow(root: string, file: string, ops: EditOp[]): Promise<{ index?: number; selector?: string }> {
   const p = abs(root, file)
   const before = await fs.readFile(p, 'utf8')
   lastIndex = undefined
@@ -145,5 +161,5 @@ async function step(root: string, from: Entry[], to: Entry[], dir: 'undo' | 'red
   return { file: e.file }
 }
 
-export const undo = (root: string) => step(root, undoStack, redoStack, 'undo')
-export const redo = (root: string) => step(root, redoStack, undoStack, 'redo')
+export const undo = (root: string) => serial(() => step(root, undoStack, redoStack, 'undo'))
+export const redo = (root: string) => serial(() => step(root, redoStack, undoStack, 'redo'))

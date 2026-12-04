@@ -9,7 +9,7 @@ import {
   type Selection,
   type NodeInfo
 } from '../shared/types'
-import { onFrameReady, parentSelector, queryNode } from './bridge'
+import { childLayout, onFrameReady, parentSelector, queryNode } from './bridge'
 import { Canvas } from './Canvas'
 import { LayersPanel } from './LayersPanel'
 import { Sidebar } from './Sidebar'
@@ -60,7 +60,9 @@ export function App() {
   const [page, setPage] = useState<string | null>(null)
   const [artboards, setArtboards] = useState<Artboard[]>([])
   const [loaded, setLoaded] = useState(false)
-  const [selection, setSelectionState] = useState<Selection | null>(null)
+  /** Everything selected; the last one is the primary (drives the inspector). */
+  const [selections, setSelections] = useState<Selection[]>([])
+  const selection = selections.length ? selections[selections.length - 1] : null
   const [hover, setHover] = useState<Selection | null>(null)
   const [tool, setTool] = useState<Tool>('move')
   const [preset, setPreset] = useState<FramePreset>(FRAME_PRESETS[0])
@@ -91,12 +93,35 @@ export function App() {
   }, [])
   const widthRef = useRef(sidebarWidth)
 
-  const select = useCallback((sel: Selection | null) => {
-    setSelectionState(sel)
-    window.api.setSelection(sel)
+  const selectionsRef = useRef(selections)
+  selectionsRef.current = selections
+  const selectMany = useCallback((list: Selection[]) => {
+    selectionsRef.current = list
+    setSelections(list)
+    window.api.setSelection(list)
   }, [])
+  const select = useCallback((sel: Selection | null) => selectMany(sel ? [sel] : []), [selectMany])
+  const sameSel = (a: Selection, b: Selection) => a.file === b.file && (a.node?.selector ?? null) === (b.node?.selector ?? null)
+  /** Shift-click: add to the selection, or remove when already selected. */
+  const toggleSelect = useCallback(
+    (sel: Selection) => {
+      const cur = selectionsRef.current
+      const i = cur.findIndex((s) => sameSel(s, sel))
+      selectMany(i >= 0 ? cur.filter((_, k) => k !== i) : [...cur, sel])
+    },
+    [selectMany]
+  )
+  /** New measurements for a selected layer (after a style preview or a reload). */
+  const refreshNode = useCallback(
+    (file: string, selector: string, node: NodeInfo) => {
+      const cur = selectionsRef.current
+      if (!cur.some((s) => s.file === file && s.node?.selector === selector)) return
+      selectMany(cur.map((s) => (s.file === file && s.node?.selector === selector ? { ...s, node } : s)))
+    },
+    [selectMany]
+  )
 
-  const editing = useEditing({ project, selection, select, setArtboards })
+  const editing = useEditing({ project, selection, selections, select, selectMany, refreshNode, setArtboards })
   const frameAgents = useFrameAgents()
   // Keep showing the last selection while the inspector slides closed.
   const lastSelection = useRef(selection)
@@ -175,19 +200,27 @@ export function App() {
       select({ file: created.file, artboard: created.name, node: null })
       return
     }
-    if (selection && loaded && !artboards.some((a) => a.file === selection.file)) select(null)
-  }, [artboards, loaded, selection, select])
+    const cur = selectionsRef.current
+    if (loaded && cur.some((s) => !artboards.some((a) => a.file === s.file))) {
+      selectMany(cur.filter((s) => artboards.some((a) => a.file === s.file)))
+    }
+  }, [artboards, loaded, select, selectMany])
 
-  // Re-measure the selected element when its artboard reloads.
+  // Re-measure the selected layers when their artboard reloads (dropping ones that are gone).
   useEffect(
     () =>
       onFrameReady(async (file) => {
-        const sel = selectionRef.current
-        if (!sel || sel.file !== file || !sel.node) return
-        const node = await queryNode(file, sel.node.selector)
-        select({ ...sel, node })
+        const cur = selectionsRef.current
+        if (!cur.some((s) => s.file === file && s.node)) return
+        const next = await Promise.all(
+          cur.map(async (s) => (s.file === file && s.node ? { ...s, node: await queryNode(file, s.node.selector) } : s))
+        )
+        if (selectionsRef.current !== cur) return // selection changed meanwhile
+        const kept = next.filter((s) => s.file !== file || s.node)
+        const primary = cur[cur.length - 1]
+        selectMany(kept.length ? kept : primary.file === file ? [{ ...primary, node: null }] : [])
       }),
-    [select]
+    [selectMany]
   )
   const selectionRef = useRef(selection)
   selectionRef.current = selection
@@ -276,13 +309,14 @@ export function App() {
   const pickImage = async () => insertImagesHere(await window.api.pickImages())
 
   const ask = useCallback((text: string) => {
-    window.dispatchEvent(new CustomEvent('shifty:ask', { detail: { text, selection: selectionRef.current } }))
+    window.dispatchEvent(new CustomEvent('shifty:ask', { detail: { text, selection: selectionRef.current, selections: selectionsRef.current } }))
   }, [])
 
   // ---------- actions shared by shortcuts and the context menu ----------
 
   const isFlex = /flex/.test(editing.styles?.computed.display ?? '')
   const isHidden = editing.styles?.computed.display === 'none'
+  const isLocked = !!selection?.node?.locked
 
   const act = useMemo(
     () => ({
@@ -301,21 +335,33 @@ export function App() {
       del: async () => {
         const sel = selectionRef.current
         if (!sel) return
-        if (sel.node) editing.removeSelected()
-        else editing.trashFrame(sel.file)
+        if (sel.node) return editing.removeSelected()
+        for (const s of selectionsRef.current.filter((x) => !x.node)) await editing.trashFrame(s.file)
       },
       duplicate: async () => {
         const sel = selectionRef.current
         if (!sel) return
         if (sel.node) return editing.duplicateSelected()
-        const created = await editing.duplicateFrame(sel.file)
+        let created: string | null = null
+        for (const s of selectionsRef.current.filter((x) => !x.node)) created = (await editing.duplicateFrame(s.file)) ?? created
         if (created) {
           pendingSelect.current = created
           setReveal({ file: created, n: Date.now() })
         }
+      },
+      /** ⌘A: the primary layer's siblings, or every frame on the page. */
+      selectAll: async () => {
+        const sel = selectionRef.current
+        if (sel?.node) {
+          const parent = parentSelector(sel.node.selector) ?? 'body'
+          const layout = await childLayout(sel.file, parent)
+          const nodes = await Promise.all((layout?.items ?? []).map((it) => queryNode(sel.file, it.selector)))
+          const list = nodes.filter((n): n is NodeInfo => !!n && !n.locked).map((node) => ({ file: sel.file, artboard: sel.artboard, node }))
+          if (list.length) selectMany(list)
+        } else selectMany(artboards.map((a) => ({ file: a.file, artboard: a.name, node: null })))
       }
     }),
-    [editing, isFlex, select]
+    [editing, isFlex, select, selectMany, artboards]
   )
 
   // ---------- shortcuts ----------
@@ -338,10 +384,17 @@ export function App() {
       if (cmd && e.shiftKey && code === 'KeyR') return run(() => editing.paste('replace'))
       if (cmd && !e.shiftKey && code === 'KeyR') return run(act.rename)
       if (cmd && code === 'KeyD') return run(act.duplicate)
+      if (cmd && e.shiftKey && code === 'KeyL') return run(() => editing.toggleLocked())
+      if (cmd && !e.shiftKey && !e.altKey && code === 'KeyA') return run(act.selectAll)
       if (cmd && e.shiftKey && code === 'KeyK') return run(pickImage)
       if (cmd && code === 'BracketRight') return run(() => editing.moveSelected('forward'))
       if (cmd && code === 'BracketLeft') return run(() => editing.moveSelected('backward'))
       if (cmd || e.altKey) return
+      const arrows: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
+      if (arrows[e.key] && selectionsRef.current.some((s) => s.node?.absolute)) {
+        const k = e.shiftKey ? 10 : 1
+        return run(() => editing.nudge(arrows[e.key][0] * k, arrows[e.key][1] * k))
+      }
       if (code === 'BracketRight') return run(() => editing.moveSelected('front'))
       if (code === 'BracketLeft') return run(() => editing.moveSelected('back'))
       if (e.shiftKey && code === 'KeyA') return run(act.toggleFlex)
@@ -441,10 +494,13 @@ export function App() {
       // One right-click can deliver two contextmenu events (press + release); keep the first.
       if (Date.now() - lastMenuAt.current < 250) return
       lastMenuAt.current = Date.now()
-      const cur = selectionRef.current
       const inside =
-        cur && target && cur.file === target.file &&
-        (!cur.node || (target.node && (target.node.selector === cur.node.selector || target.node.selector.startsWith(cur.node.selector + ' > '))))
+        !!target &&
+        selectionsRef.current.some(
+          (cur) =>
+            cur.file === target.file &&
+            (!cur.node || (target.node && (target.node.selector === cur.node.selector || target.node.selector.startsWith(cur.node.selector + ' > '))))
+        )
       if (!inside) select(target)
       setMenu({ x, y })
     },
@@ -457,6 +513,31 @@ export function App() {
       return [
         { label: 'Add frame', icon: 'frame', shortcut: 'F', onClick: () => setTool('frame') },
         { label: 'Paste', icon: 'file', shortcut: '⌘V', disabled: true }
+      ]
+    }
+    const all = selections
+    if (all.length > 1) {
+      const frames = all.every((s) => !s.node)
+      if (frames) {
+        return [
+          { label: `${all.length} frames`, disabled: true },
+          'separator',
+          { label: 'Duplicate frames', icon: 'copy', shortcut: '⌘D', onClick: act.duplicate },
+          { label: 'Deselect', icon: 'close', shortcut: '⇧Esc', onClick: act.deselect },
+          'separator',
+          { label: 'Delete frames', icon: 'trash', shortcut: '⌫', danger: true, onClick: act.del }
+        ]
+      }
+      return [
+        { label: `${all.filter((s) => s.node).length} layers`, disabled: true },
+        'separator',
+        { label: 'Copy', shortcut: '⌘C', onClick: editing.copy },
+        { label: 'Duplicate', shortcut: '⌘D', onClick: act.duplicate },
+        { label: 'Deselect', shortcut: '⇧Esc', onClick: act.deselect },
+        'separator',
+        { label: isLocked ? 'Unlock' : 'Lock', shortcut: '⇧⌘L', onClick: () => editing.toggleLocked() },
+        { label: isHidden ? 'Show' : 'Hide', shortcut: '⇧⌘H', onClick: editing.toggleHidden },
+        { label: 'Delete', shortcut: '⌫', danger: true, onClick: act.del }
       ]
     }
     if (!sel.node) {
@@ -521,6 +602,7 @@ export function App() {
       { label: 'Move backward', shortcut: '⌘[', onClick: () => editing.moveSelected('backward') },
       'separator',
       { label: isHidden ? 'Show' : 'Hide', shortcut: '⇧⌘H', onClick: editing.toggleHidden },
+      { label: isLocked ? 'Unlock' : 'Lock', shortcut: '⇧⌘L', onClick: () => editing.toggleLocked() },
       { label: 'Delete', shortcut: '⌫', danger: true, onClick: act.del }
     ]
   }
@@ -610,7 +692,10 @@ export function App() {
             onCreatePage={createPage}
             artboards={artboards}
             selection={selection}
+            selections={selections}
             onSelect={select}
+            onToggleSelect={toggleSelect}
+            onToggleLock={(file, selector, locked) => editing.toggleLocked({ file, selector, locked })}
             onHover={setHover}
             onContextMenu={openMenu}
             onPageMenu={(p, x, y) => setPageMenu({ x, y, page: p })}
@@ -674,13 +759,21 @@ export function App() {
           )}
           <Canvas
             project={project}
+            page={page}
             artboards={artboards}
             loaded={loaded}
             selection={selection}
+            selections={selections}
             hover={hover}
             tool={tool}
             reveal={reveal}
             onSelect={select}
+            onToggleSelect={toggleSelect}
+            onSelectMany={(list, additive) => {
+              if (!additive) return selectMany(list)
+              const cur = selectionsRef.current
+              selectMany([...cur, ...list.filter((s) => !cur.some((c) => sameSel(c, s)))])
+            }}
             onHover={setHover}
             onCreateFrame={createFrame}
             editingText={editing.editingText?.file ?? null}
@@ -696,8 +789,10 @@ export function App() {
               const { parent, index } = await placeAt(file, node, x, y)
               editing.insertImages(file, parent, index, assets)
             }}
-            onReorder={editing.moveNodeTo}
-            onMoveAbsolute={(left, top) => editing.editStyle({ left: `${left}px`, top: `${top}px` })}
+            onReorder={editing.moveNodesTo}
+            onMoveAbsolute={(moves) =>
+              editing.editStyles(moves.map((m) => ({ file: m.file, selector: m.selector, changes: { left: `${m.left}px`, top: `${m.top}px` } })))
+            }
             agentName={agentName}
             onAsk={ask}
             frameAgents={frameAgents}
@@ -753,6 +848,9 @@ export function App() {
               onAttr={editing.editAttr}
               onFrameSize={(w, h) => editing.resizeFrame(shown.file, w, h)}
               onFrameTitle={(t) => editing.renameFrame(shown.file, t)}
+              onFrameMeta={(name, content) => editing.setFrameMeta(shown.file, name, content)}
+              count={selections.length}
+              onAlign={editing.align}
             />
           )}
         </div>

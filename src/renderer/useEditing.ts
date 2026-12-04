@@ -9,6 +9,10 @@ const retag = (selector: string, tag: string) => selector.replace(/([a-z0-9-]+)(
 /** After ungrouping, the first former child sits where the group was. */
 const firstChildInPlace = (selector: string) => selector.replace(/[a-z0-9-]+(:nth-child\(\d+\))$/i, '*$1')
 import { nodeStyles, onFrameReady, onTextEdit, parentSelector, previewStyles, queryNode, startTextEdit } from './bridge'
+import { compareDoc, duplicatedSelectors, outermost, stepsOf } from './selectors'
+import type { NodeInfo } from '../shared/types'
+
+export type AlignKind = 'left' | 'hcenter' | 'right' | 'top' | 'vcenter' | 'bottom' | 'hdistribute' | 'vdistribute'
 
 type Changes = Record<string, string | null>
 
@@ -18,22 +22,41 @@ const SELF_WRITE_MS = 2500
 
 interface Args {
   project: Project | null
+  /** Primary selection (the last one picked); drives the inspector */
   selection: Selection | null
+  /** Everything selected (includes the primary) */
+  selections: Selection[]
   select: (sel: Selection | null) => void
+  selectMany: (list: Selection[]) => void
+  /** Updates the measured node of a selected layer without changing what is selected */
+  refreshNode: (file: string, selector: string, node: NodeInfo) => void
   setArtboards: React.Dispatch<React.SetStateAction<Artboard[]>>
+}
+
+/** Selected layers grouped by frame file, outermost only, in document order. */
+function layersByFile(list: Selection[]) {
+  const out = new Map<string, Selection[]>()
+  for (const s of list) if (s.node) out.set(s.file, [...(out.get(s.file) ?? []), s])
+  for (const [file, items] of out) {
+    const keep = outermost(items.map((s) => s.node!.selector))
+    out.set(file, items.filter((s) => keep.includes(s.node!.selector)).sort((a, b) => compareDoc(a.node!.selector, b.node!.selector)))
+  }
+  return out
 }
 
 /**
  * In-app editing: live preview in the frame, debounced write-back to the HTML file through
  * the main process, undo/redo, text editing and frame resizing.
  */
-export function useEditing({ project, selection, select, setArtboards }: Args) {
+export function useEditing({ project, selection, selections, select, selectMany, refreshNode, setArtboards }: Args) {
   const [styles, setStyles] = useState<NodeStyles | null>(null)
   const [tokens, setTokens] = useState<Token[]>([])
   const [toast, setToast] = useState('')
   const [editingText, setEditingText] = useState<{ file: string; selector: string } | null>(null)
   const selRef = useRef(selection)
   selRef.current = selection
+  const allRef = useRef(selections)
+  allRef.current = selections
   const selfWrites = useRef(new Map<string, number>())
   const pending = useRef(new Map<string, { ops: Map<string, Changes>; timer: number }>())
   const sizeTimer = useRef<number>(0)
@@ -106,25 +129,43 @@ export function useEditing({ project, selection, select, setArtboards }: Args) {
     [apply]
   )
 
-  /** Style change on the selected element (or `selector`): preview now, write soon. */
+  /** Previews a style change in one frame now and queues its write. */
+  const queueStyle = useCallback(
+    async (file: string, selector: string, changes: Changes) => {
+      markSelf(file)
+      const p = pending.current.get(file) ?? { ops: new Map<string, Changes>(), timer: 0 }
+      p.ops.set(selector, { ...(p.ops.get(selector) ?? {}), ...changes })
+      window.clearTimeout(p.timer)
+      p.timer = window.setTimeout(() => flush(file), COMMIT_MS)
+      pending.current.set(file, p)
+      const info = await previewStyles(file, selector, changes)
+      if (info) refreshNode(file, selector, info)
+    },
+    [flush, refreshNode]
+  )
+
+  /**
+   * Style change on every selected layer (or only on `selector` in the primary's frame, e.g. its
+   * parent): preview now, write soon.
+   */
   const editStyle = useCallback(
     async (changes: Changes, selector?: string) => {
       const sel = selRef.current
       if (!sel?.node) return
-      const target = selector ?? sel.node.selector
-      markSelf(sel.file)
-      const info = await previewStyles(sel.file, target, changes)
-      if (target === sel.node.selector && info && selRef.current?.node?.selector === target) {
-        select({ ...sel, node: info })
-      }
+      if (selector) await queueStyle(sel.file, selector, changes)
+      else await Promise.all(allRef.current.filter((s) => s.node).map((s) => queueStyle(s.file, s.node!.selector, changes)))
       refreshStyles()
-      const p = pending.current.get(sel.file) ?? { ops: new Map<string, Changes>(), timer: 0 }
-      p.ops.set(target, { ...(p.ops.get(target) ?? {}), ...changes })
-      window.clearTimeout(p.timer)
-      p.timer = window.setTimeout(() => flush(sel.file), COMMIT_MS)
-      pending.current.set(sel.file, p)
     },
-    [select, refreshStyles, flush]
+    [queueStyle, refreshStyles]
+  )
+
+  /** Per-layer style changes (alignment, nudging, dragging several absolute layers). */
+  const editStyles = useCallback(
+    async (items: { file: string; selector: string; changes: Changes }[]) => {
+      await Promise.all(items.map((i) => queueStyle(i.file, i.selector, i.changes)))
+      refreshStyles()
+    },
+    [queueStyle, refreshStyles]
   )
 
   const editAttr = useCallback(
@@ -150,33 +191,69 @@ export function useEditing({ project, selection, select, setArtboards }: Args) {
     [select]
   )
 
+  /** Selects several layers once their frames have reloaded (multi duplicate). */
+  const selectManyAfterReload = useCallback(
+    (items: { file: string; selector: string }[]) => {
+      const files = new Set(items.map((i) => i.file))
+      const done = new Set<string>()
+      const off = onFrameReady(async (f) => {
+        if (!files.has(f)) return
+        done.add(f)
+        if (done.size < files.size) return
+        off()
+        const nodes = await Promise.all(items.map((i) => queryNode(i.file, i.selector)))
+        const list = items.flatMap((i, k) => (nodes[k] ? [{ file: i.file, artboard: allRef.current.find((s) => s.file === i.file)?.artboard ?? i.file, node: nodes[k] }] : []))
+        selectMany(list)
+      })
+      window.setTimeout(off, 4000)
+    },
+    [selectMany]
+  )
+
   const removeSelected = useCallback(async () => {
     const sel = selRef.current
     if (!sel?.node) return
-    flush(sel.file)
-    const parent = parentSelector(sel.node.selector)
-    if (await apply(sel.file, [{ kind: 'remove', selector: sel.node.selector }])) {
-      select({ ...sel, node: null })
-      // re-select the parent once the frame reloads
-      if (parent) {
-        const off = onFrameReady(async (file) => {
-          if (file !== sel.file) return
-          off()
-          const node = await queryNode(file, parent)
-          if (node) select({ ...sel, node })
-        })
+    const groups = layersByFile(allRef.current)
+    if (groups.size === 1 && groups.get(sel.file)?.length === 1) {
+      flush(sel.file)
+      const parent = parentSelector(sel.node.selector)
+      if (await apply(sel.file, [{ kind: 'remove', selector: sel.node.selector }])) {
+        select({ ...sel, node: null })
+        // re-select the parent once the frame reloads
+        if (parent) {
+          const off = onFrameReady(async (file) => {
+            if (file !== sel.file) return
+            off()
+            const node = await queryNode(file, parent)
+            if (node) select({ ...sel, node })
+          })
+        }
       }
+      return
+    }
+    // Several layers: remove from the end of each file so earlier selectors stay valid.
+    select(null)
+    for (const [file, items] of groups) {
+      flush(file)
+      await apply(file, items.map((s) => s.node!.selector).reverse().map((selector) => ({ kind: 'remove' as const, selector })))
     }
   }, [apply, flush, select])
 
   const duplicateSelected = useCallback(async () => {
     const sel = selRef.current
     if (!sel?.node) return
-    flush(sel.file)
-    if (await apply(sel.file, [{ kind: 'duplicate', selector: sel.node.selector }])) {
-      selectAfterReload(sel.file, siblingSelector(sel.node.selector, 1))
+    const groups = layersByFile(allRef.current)
+    const next: { file: string; selector: string }[] = []
+    for (const [file, items] of groups) {
+      flush(file)
+      const selectors = items.map((s) => s.node!.selector)
+      if (await apply(file, [...selectors].reverse().map((selector) => ({ kind: 'duplicate' as const, selector })))) {
+        duplicatedSelectors(selectors).forEach((selector) => next.push({ file, selector }))
+      }
     }
-  }, [apply, flush, selectAfterReload])
+    if (next.length === 1) return selectAfterReload(next[0].file, next[0].selector)
+    selectManyAfterReload(next)
+  }, [apply, flush, selectAfterReload, selectManyAfterReload])
 
   // ---------- clipboard & structure (context menu / shortcuts) ----------
   const copyStylesRef = useRef<string | null>(null)
@@ -193,7 +270,9 @@ export function useEditing({ project, selection, select, setArtboards }: Args) {
   const copy = useCallback(async () => {
     const sel = selRef.current
     if (!sel?.node) return
-    const html = await sourceOf(sel)
+    const list = [...layersByFile(allRef.current).values()].flat()
+    const parts = await Promise.all((list.length ? list : [sel]).map(sourceOf))
+    const html = parts.filter(Boolean).join('\n')
     if (html) await window.api.clipboardWrite(html)
   }, [])
 
@@ -276,22 +355,124 @@ export function useEditing({ project, selection, select, setArtboards }: Args) {
     if (!sel?.node) return
     const html = await sourceOf(sel)
     if (!html) return
-    const style = /^<[^>]*\sstyle="([^"]*)"/.exec(html)?.[1] ?? ''
-    const display = /(?:^|;)\s*display\s*:\s*([^;]+)/.exec(style)?.[1]?.trim()
-    const saved = /^<[^>]*\sdata-display="([^"]*)"/.exec(html)?.[1]
-    const selector = sel.node.selector
-    const ops: EditOp[] =
-      display === 'none'
-        ? [
-            { kind: 'style', selector, changes: { display: saved && saved !== 'unset' ? saved : null } },
-            { kind: 'attr', selector, name: 'data-display', value: null }
-          ]
-        : [
-            { kind: 'attr', selector, name: 'data-display', value: display ?? 'unset' },
-            { kind: 'style', selector, changes: { display: 'none' } }
-          ]
-    if (await apply(sel.file, ops)) selectAfterReload(sel.file, selector)
+    const styleOf = (h: string) => /^<[^>]*\sstyle="([^"]*)"/.exec(h)?.[1] ?? ''
+    const displayOf = (h: string) => /(?:^|;)\s*display\s*:\s*([^;]+)/.exec(styleOf(h))?.[1]?.trim()
+    const hide = displayOf(html) !== 'none'
+    for (const [file, items] of layersByFile(allRef.current)) {
+      const ops: EditOp[] = []
+      for (const s of items) {
+        const src = await sourceOf(s)
+        if (!src) continue
+        const display = displayOf(src)
+        const saved = /^<[^>]*\sdata-display="([^"]*)"/.exec(src)?.[1]
+        const selector = s.node!.selector
+        if (!hide && display === 'none') {
+          ops.push({ kind: 'style', selector, changes: { display: saved && saved !== 'unset' ? saved : null } }, { kind: 'attr', selector, name: 'data-display', value: null })
+        } else if (hide && display !== 'none') {
+          ops.push({ kind: 'attr', selector, name: 'data-display', value: display ?? 'unset' }, { kind: 'style', selector, changes: { display: 'none' } })
+        }
+      }
+      if (ops.length && (await apply(file, ops)) && file === sel.file) selectAfterReload(sel.file, sel.node.selector)
+    }
   }, [apply, selectAfterReload])
+
+  /** Lock = data-locked on the layer: it can't be picked or moved on the canvas (still in Layers). */
+  const toggleLocked = useCallback(
+    async (target?: { file: string; selector: string; locked: boolean }) => {
+      const sel = selRef.current
+      const groups = target
+        ? new Map([[target.file, [target.selector]]])
+        : new Map([...layersByFile(allRef.current)].map(([f, items]) => [f, items.map((s) => s.node!.selector)]))
+      if (!groups.size) return
+      let lock: boolean
+      if (target) lock = !target.locked
+      else {
+        const html = sel?.node ? await sourceOf(sel) : null
+        lock = !(html && /^<[^>]*\sdata-locked\b/.test(html))
+      }
+      for (const [file, selectors] of groups) {
+        flush(file)
+        await apply(file, selectors.map((selector) => ({ kind: 'attr' as const, selector, name: 'data-locked', value: lock ? 'true' : null })))
+      }
+    },
+    [apply, flush]
+  )
+
+  /**
+   * Align / distribute absolutely positioned layers: several layers line up with their common
+   * bounds; a single layer lines up inside its parent.
+   */
+  const align = useCallback(
+    (kind: AlignKind) => {
+      const list = allRef.current.filter((s) => s.node?.absolute && !s.node.locked)
+      if (!list.length) return
+      const rects = list.map((s) => s.node!.rect)
+      const single = list.length === 1
+      const pr = list[0].node!.parentRect
+      const box = single
+        ? pr ?? { x: 0, y: 0, width: 0, height: 0 }
+        : {
+            x: Math.min(...rects.map((r) => r.x)),
+            y: Math.min(...rects.map((r) => r.y)),
+            width: Math.max(...rects.map((r) => r.x + r.width)) - Math.min(...rects.map((r) => r.x)),
+            height: Math.max(...rects.map((r) => r.y + r.height)) - Math.min(...rects.map((r) => r.y))
+          }
+      const targets = new Map<Selection, { x?: number; y?: number }>()
+      if (kind === 'hdistribute' || kind === 'vdistribute') {
+        if (list.length < 3) return
+        const h = kind === 'hdistribute'
+        const sorted = [...list].sort((a, b) => (h ? a.node!.rect.x - b.node!.rect.x : a.node!.rect.y - b.node!.rect.y))
+        const total = sorted.reduce((t, s) => t + (h ? s.node!.rect.width : s.node!.rect.height), 0)
+        const space = ((h ? box.width : box.height) - total) / (sorted.length - 1)
+        let at = h ? box.x : box.y
+        for (const s of sorted) {
+          targets.set(s, h ? { x: at } : { y: at })
+          at += (h ? s.node!.rect.width : s.node!.rect.height) + space
+        }
+      } else {
+        for (const s of list) {
+          const r = s.node!.rect
+          if (kind === 'left') targets.set(s, { x: box.x })
+          if (kind === 'hcenter') targets.set(s, { x: box.x + (box.width - r.width) / 2 })
+          if (kind === 'right') targets.set(s, { x: box.x + box.width - r.width })
+          if (kind === 'top') targets.set(s, { y: box.y })
+          if (kind === 'vcenter') targets.set(s, { y: box.y + (box.height - r.height) / 2 })
+          if (kind === 'bottom') targets.set(s, { y: box.y + box.height - r.height })
+        }
+      }
+      editStyles(
+        [...targets].map(([s, t]) => {
+          const n = s.node!
+          const changes: Changes = {}
+          if (t.x !== undefined) changes.left = `${Math.round(t.x - (n.parentRect?.x ?? 0))}px`
+          if (t.y !== undefined) changes.top = `${Math.round(t.y - (n.parentRect?.y ?? 0))}px`
+          return { file: s.file, selector: n.selector, changes }
+        })
+      )
+    },
+    [editStyles]
+  )
+
+  /** Arrow keys: move the selected absolute layers by (dx, dy). */
+  const nudge = useCallback(
+    (dx: number, dy: number) => {
+      const list = allRef.current.filter((s) => s.node?.absolute && !s.node.locked)
+      editStyles(
+        list.map((s) => {
+          const n = s.node!
+          return {
+            file: s.file,
+            selector: n.selector,
+            changes: {
+              left: `${Math.round(n.rect.x - (n.parentRect?.x ?? 0) + dx)}px`,
+              top: `${Math.round(n.rect.y - (n.parentRect?.y ?? 0) + dy)}px`
+            }
+          }
+        })
+      )
+    },
+    [editStyles]
+  )
 
   // ---------- drag & drop, insert tools ----------
 
@@ -304,6 +485,34 @@ export function useEditing({ project, selection, select, setArtboards }: Args) {
       if (res.selector) selectAfterReload(file, res.selector)
     },
     [flush, fail, selectAfterReload]
+  )
+
+  /**
+   * Moves several siblings (same parent, document order) as a block so they sit before child
+   * `index` of the other `siblingCount - items.length` children; keeps them selected.
+   */
+  const moveNodesTo = useCallback(
+    async (file: string, items: { selector: string; tag: string }[], parent: string, index: number, siblingCount: number) => {
+      if (items.length === 1) return moveNodeTo(file, items[0].selector, parent, index)
+      flush(file)
+      // Simulate the children's order; move the block's layers last-first in front of the anchor.
+      const own = items.map((it) => stepsOf(it.selector).at(-1)!.n)
+      const ids = Array.from({ length: Math.max(siblingCount, ...own) }, (_, k) => k + 1)
+      let anchor: number | null = ids.filter((id) => !own.includes(id))[index] ?? null
+      const ops: EditOp[] = []
+      for (let k = items.length - 1; k >= 0; k--) {
+        const cur = ids.indexOf(own[k])
+        ids.splice(cur, 1)
+        const to = anchor === null ? ids.length : ids.indexOf(anchor)
+        ids.splice(to, 0, own[k])
+        ops.push({ kind: 'moveTo', selector: `${parent} > ${items[k].tag}:nth-child(${cur + 1})`, parent, index: to })
+        anchor = own[k]
+      }
+      if (await apply(file, ops)) {
+        selectManyAfterReload(items.map((it, k) => ({ file, selector: `${parent} > ${it.tag}:nth-child(${ids.indexOf(own[k]) + 1})` })))
+      }
+    },
+    [apply, flush, moveNodeTo, selectManyAfterReload]
   )
 
   /** Inserts html as child `index` of `parent`, selects it, optionally starts text editing. */
@@ -370,6 +579,12 @@ export function useEditing({ project, selection, select, setArtboards }: Args) {
 
   const renameFrame = useCallback((file: string, title: string) => apply(file, [{ kind: 'title', title }]), [apply])
 
+  /** <meta name content> of a frame (e.g. its layout grid). */
+  const setFrameMeta = useCallback(
+    (file: string, name: string, content: string | null) => apply(file, [{ kind: 'meta', name, content }]),
+    [apply]
+  )
+
   /** Resize the selected element by dragging a handle: switches it to fixed size. */
   const resizeNode = useCallback(
     (width: number, height: number) => editStyle({ width: `${Math.max(0, Math.round(width))}px`, height: `${Math.max(0, Math.round(height))}px`, 'flex-grow': null, flex: null }),
@@ -391,10 +606,9 @@ export function useEditing({ project, selection, select, setArtboards }: Args) {
         if (html === null) return
         await apply(file, [{ kind: 'text', selector, html }], true)
         const node = await queryNode(file, selector)
-        const sel = selRef.current
-        if (sel && sel.file === file && node) select({ ...sel, node })
+        if (node) refreshNode(file, selector, node)
       }),
-    [apply, select]
+    [apply, refreshNode]
   )
 
   // ---------- undo / redo (from the Edit menu, so ⌘Z works everywhere) ----------
@@ -422,7 +636,12 @@ export function useEditing({ project, selection, select, setArtboards }: Args) {
     editingText,
     isSelfWrite,
     editStyle,
+    editStyles,
     editAttr,
+    toggleLocked,
+    align,
+    nudge,
+    moveNodesTo,
     removeSelected,
     duplicateSelected,
     copy,
@@ -442,6 +661,7 @@ export function useEditing({ project, selection, select, setArtboards }: Args) {
     insertImages,
     resizeFrame,
     renameFrame,
+    setFrameMeta,
     resizeNode,
     beginTextEdit
   }

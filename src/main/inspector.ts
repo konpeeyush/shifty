@@ -5,7 +5,7 @@
  *
  * Messages in:  { dc: 'hit', id, x, y } | { dc: 'query', id, selector } | { dc: 'tree', id }
  *               | { dc: 'styles', id, selector } | { dc: 'preview', id, selector, changes }
- *               | { dc: 'editText', id, selector }
+ *               | { dc: 'editText', id, selector } | { dc: 'marquee', id, rect }
  * Messages out: { dc: 'reply', id, data } | { dc: 'ready' }
  *               | { dc: 'textCommit', selector, html } | { dc: 'textCancel', selector }
  */
@@ -63,6 +63,18 @@ export const INSPECTOR_JS = String.raw`
     return el;
   };
 
+  // Locked layers (data-locked on the layer or an ancestor) can't be picked on the canvas.
+  const isLocked = (el) => !!(el && el.closest && el.closest('[data-locked]'));
+
+  // Topmost selectable, unlocked element at a point; locked ones let clicks through.
+  const pickAt = (x, y) => {
+    for (const raw of document.elementsFromPoint(x, y)) {
+      const el = selectable(raw);
+      if (el && !isLocked(el)) return el;
+    }
+    return null;
+  };
+
   const rectOf = (el) => {
     const r = el.getBoundingClientRect();
     return { x: r.left + scrollX, y: r.top + scrollY, width: r.width, height: r.height };
@@ -97,6 +109,7 @@ export const INSPECTOR_JS = String.raw`
       parentRect: parent ? rectOf(parent) : null,
       isText: isText(el),
       absolute: /^(absolute|fixed)$/.test(getComputedStyle(el).position),
+      locked: isLocked(el),
       sizing: { width: sizing(el, 'width'), height: sizing(el, 'height') },
       selector: selectorOf(el),
       path: pathOf(el),
@@ -116,7 +129,29 @@ export const INSPECTOR_JS = String.raw`
         if (selectable(c) === c) kids.push(tree(c, depth + 1));
       }
     }
-    return { selector: selectorOf(el), name: nameOf(el), tag: el.tagName.toLowerCase(), text, hidden: getComputedStyle(el).display === 'none', children: kids };
+    return { selector: selectorOf(el), name: nameOf(el), tag: el.tagName.toLowerCase(), text, hidden: getComputedStyle(el).display === 'none', locked: el.hasAttribute('data-locked'), children: kids };
+  };
+
+  // Drag-to-select inside a frame: the layers the box touches, at the shallowest level with
+  // more than one hit (a single container that holds the whole box is entered instead).
+  const marquee = (r) => {
+    const hits = (box) => Array.prototype.filter.call(box.children, (c) => {
+      if (selectable(c) !== c || isLocked(c) || getComputedStyle(c).display === 'none') return false;
+      const b = rectOf(c);
+      return b.width > 0 && b.height > 0 && b.x < r.x + r.width && b.x + b.width > r.x && b.y < r.y + r.height && b.y + b.height > r.y;
+    });
+    let box = document.body;
+    for (let depth = 0; depth < MAX_DEPTH; depth++) {
+      const found = hits(box);
+      if (found.length !== 1) return found.map(info);
+      const only = found[0];
+      const b = rectOf(only);
+      const holds = b.x <= r.x && b.y <= r.y && b.x + b.width >= r.x + r.width && b.y + b.height >= r.y + r.height;
+      const container = !isText(only) && only.tagName.toLowerCase() !== 'svg' && only.children.length > 0;
+      if (!holds || !container) return [info(only)];
+      box = only;
+    }
+    return [];
   };
 
   const PROPS = ['display', 'flex-direction', 'flex-wrap', 'justify-content', 'align-items', 'row-gap', 'column-gap',
@@ -219,7 +254,8 @@ export const INSPECTOR_JS = String.raw`
     const m = e.data;
     if (!m || typeof m !== 'object' || !m.dc || !e.source) return;
     let data = null;
-    if (m.dc === 'hit') data = info(selectable(document.elementFromPoint(m.x - scrollX, m.y - scrollY)));
+    if (m.dc === 'hit') data = info(pickAt(m.x - scrollX, m.y - scrollY));
+    else if (m.dc === 'marquee') data = marquee(m.rect || { x: 0, y: 0, width: 0, height: 0 });
     else if (m.dc === 'query') data = info(find(m.selector));
     else if (m.dc === 'styles') data = styles(find(m.selector));
     else if (m.dc === 'preview') data = preview(find(m.selector), m.changes || {});

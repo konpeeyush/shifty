@@ -5,8 +5,9 @@ import { homedir } from 'node:os'
 import { execFile } from 'node:child_process'
 import * as pty from 'node-pty'
 import { watch, type FSWatcher } from 'chokidar'
-import type { Artboard, EditOp, FramePreset, Page, Project, RecentProject, Selection, Token } from '../shared/types'
+import type { Artboard, EditOp, FramePreset, Guides, Page, Project, RecentProject, Selection, Token } from '../shared/types'
 import { FRAME_PRESETS } from '../shared/types'
+import { parseLayoutGrid } from '../shared/grid'
 import { applyEdits, readSource, redo, resetHistory, undo } from './edits'
 import * as design from './design'
 import { INSPECTOR_JS } from './inspector'
@@ -265,6 +266,13 @@ function parseSize(head: string) {
   return m ? { width: Number(m[1]), height: Number(m[2]) } : DEFAULT_SIZE
 }
 
+/** Reads the frame's layout grid from <meta name="layout-grid" content="…">. */
+function parseGrid(head: string) {
+  const tag = /<meta\b[^>]*\bname=["']layout-grid["'][^>]*>/i.exec(head)?.[0]
+  const grid = parseLayoutGrid(tag && /\bcontent=["']([^"']*)["']/i.exec(tag)?.[1])
+  return grid ? { grid } : {}
+}
+
 const numeric = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true })
 
 /** Resolves a page id to its folder, refusing anything outside design/. */
@@ -380,6 +388,30 @@ async function writeLayout(positions: Positions) {
   }
   await fs.mkdir(dirname(layoutPath()), { recursive: true })
   await fs.writeFile(layoutPath(), JSON.stringify(all, null, 2) + '\n')
+}
+
+// ---------- ruler guides (.canvas/guides.json, per page; app state, not design source) ----------
+
+const guidesPath = () => join(project!.root, '.canvas', 'guides.json')
+
+async function readGuides(): Promise<Record<string, Guides>> {
+  if (!project) return {}
+  try {
+    return JSON.parse(await fs.readFile(guidesPath(), 'utf8'))
+  } catch {
+    return {}
+  }
+}
+
+async function writeGuides(page: string, guides: Guides) {
+  if (!project) return
+  const clean = (v: unknown) => (Array.isArray(v) ? v.map(Number).filter(Number.isFinite).map(Math.round) : [])
+  const all = await readGuides()
+  const g = { x: clean(guides?.x), y: clean(guides?.y) }
+  if (g.x.length || g.y.length) all[page] = g
+  else delete all[page]
+  await fs.mkdir(dirname(guidesPath()), { recursive: true })
+  await fs.writeFile(guidesPath(), JSON.stringify(all, null, 2) + '\n')
 }
 
 const pageName = (name: string) => name.trim().replace(/[\\/:*?"<>|]+/g, '-').replace(/^\.+/, '')
@@ -514,27 +546,35 @@ async function trashFrame(file: string): Promise<boolean> {
   return true
 }
 
-/** Writes .canvas/selection.json for the agent; removes it when nothing is selected. */
-async function writeSelection(sel: Selection | null) {
+/**
+ * Writes .canvas/selection.json for the agent; removes it when nothing is selected.
+ * One layer: its fields at the top level. Several: `{ count, items: [...] }`.
+ */
+async function writeSelection(sel: Selection | Selection[] | null) {
   if (!project) return
   const p = join(project.root, '.canvas', 'selection.json')
-  if (!sel) {
+  const list = (Array.isArray(sel) ? sel : sel ? [sel] : []).filter(Boolean)
+  if (!list.length) {
     await fs.rm(p, { force: true })
     return
   }
-  const n = sel.node
-  const out = n
-    ? {
-        file: sel.file,
-        artboard: sel.artboard,
-        selector: n.selector,
-        layerPath: n.path,
-        tag: n.tag,
-        size: `${Math.round(n.rect.width)}x${Math.round(n.rect.height)}`,
-        children: n.childCount,
-        html: n.html
-      }
-    : { file: sel.file, artboard: sel.artboard, selector: null, note: 'Whole artboard selected' }
+  const describe = (s: Selection) => {
+    const n = s.node
+    return n
+      ? {
+          file: s.file,
+          artboard: s.artboard,
+          selector: n.selector,
+          layerPath: n.path,
+          tag: n.tag,
+          size: `${Math.round(n.rect.width)}x${Math.round(n.rect.height)}`,
+          children: n.childCount,
+          ...(n.locked ? { locked: true } : {}),
+          html: n.html
+        }
+      : { file: s.file, artboard: s.artboard, selector: null, note: 'Whole artboard selected' }
+  }
+  const out = list.length === 1 ? describe(list[0]) : { count: list.length, items: list.map(describe) }
   await fs.mkdir(dirname(p), { recursive: true })
   await fs.writeFile(p, JSON.stringify(out, null, 2) + '\n')
 }
@@ -576,6 +616,7 @@ async function listArtboards(page = ''): Promise<Artboard[]> {
           file: `design/${page ? page + '/' : ''}${f}`,
           name: title || basename(f, '.html'),
           ...parseSize(head),
+          ...parseGrid(head),
           version: `${Math.round(st.mtimeMs)}-${Math.round(tokensV)}`
         }
       } catch {
@@ -763,7 +804,9 @@ function registerIpc() {
     }
   })
   handle('artboard:create', (_e, page: string, preset: FramePreset) => createArtboard(page ?? '', preset))
-  handle('selection:set', (_e, sel: Selection | null) => writeSelection(sel))
+  handle('selection:set', (_e, sel: Selection | Selection[] | null) => writeSelection(sel))
+  handle('guides:get', async (_e, page: string) => (await readGuides())[String(page ?? '')] ?? { x: [], y: [] })
+  handle('guides:set', (_e, page: string, guides: Guides) => writeGuides(String(page ?? ''), guides))
   handle('tokens:list', () => listTokens())
   // ---------- design context (Design tab) ----------
   const inProject = <T,>(fn: (root: string) => Promise<T>) => async () => {

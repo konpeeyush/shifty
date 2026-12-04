@@ -217,8 +217,31 @@ Electron `capturePage` for screenshots.
     The app writes both; Update appears when either is out of date.
   - Frame titles truncate to the frame's on-screen width ("…") and hide on tiny frames, so
     they never overlap when zoomed out.
-  - Remaining for step 5: multi-select + marquee, snapping/smart guides, drawing a
-    rectangle by dragging, selection-colors editing, per-corner radius, lock.
+  - Canvas editing round 2 (2026-12-04, issues #11 #12 #17 #18):
+    - Multi-select: Shift-click (canvas + Layers), drag-select box (inside a frame selects the
+      layers it touches, entering a single container that holds the box; on the empty canvas
+      selects frames), ⌘A (siblings / all frames). The last picked item is the primary
+      (inspector); style edits, delete, duplicate, copy, hide, lock apply to all. Dragging moves
+      absolute layers together or reorders flow siblings as a block; several frames move
+      together. Arrow keys nudge absolute layers (⇧ ×10). `.canvas/selection.json` holds
+      `{ count, items }` when several are selected.
+    - Align / distribute (inspector) for absolute layers: to the group bounds, or inside the
+      parent for one layer.
+    - Smart guides (`snapping.ts`): moving/resizing layers and frames snaps to sibling / frame
+      edges and centres, layout-grid columns and ruler guides (6 screen px; hold ⌘ to skip),
+      red guide lines. ⌥-hover shows distances to the hovered layer (or the parent).
+    - Rulers + guides (⇧R or the ruler button, bottom right): drag from a ruler to add a guide,
+      drag it back to delete; saved per page in `.canvas/guides.json`.
+    - Layout grids per frame: `<meta name="layout-grid" content="columns: 12; gutter: 24;
+      margin: 80; rows: 0; row-gutter: 0">` (inspector "Layout grid" section, `meta` EditOp);
+      drawn over the frame, toggled with ⌃G (Ctrl+Shift+4 off macOS) or the grid button.
+    - Lock: `data-locked="true"`; locked layers (and their contents) are skipped by canvas hit
+      tests and the selection box, can't be dragged or resized, still selectable in Layers
+      (lock icon on hover), right-click and ⇧⌘L. Rules tell the agent to leave them alone.
+    - Per-corner radius: corner toggle in Radius writes `border-*-radius` longhands (tokens kept
+      per corner); equal corners collapse back to `border-radius`.
+    - Main serialises edit:apply / undo / redo so overlapping edits can't race on a file.
+  - Remaining for step 5: drawing a rectangle by dragging, selection-colors editing.
 - [x] Packaging + open-source setup (2026-11-29)
   - electron-builder (`electron-builder.yml`): mac DMG + zip for arm64 and x64, Windows NSIS
     x64 + arm64, Linux AppImage + deb x64 + arm64. node-pty is asarUnpacked. Mac builds are

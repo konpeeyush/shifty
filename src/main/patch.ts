@@ -162,6 +162,30 @@ export function setArtboardSize(html: string, width: number, height: number): st
   return html.replace(/<head[^>]*>/i, (m) => `${m}\n    <meta name="artboard" content="${content}" />`)
 }
 
+/** Sets <meta name="…" content="…"> (added to <head> if missing); null removes the tag. */
+export function setMeta(html: string, name: string, content: string | null): string {
+  const esc = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const tag = new RegExp(`[ \\t]*<meta\\b(?=[^>]*\\bname=["']${esc}["'])[^>]*>\\n?`, 'i')
+  const m = tag.exec(html)
+  if (content === null) return m ? html.slice(0, m.index) + html.slice(m.index + m[0].length) : html
+  const value = escapeAttr(content)
+  if (m) {
+    const updated = /\bcontent=["'][^"']*["']/i.test(m[0])
+      ? m[0].replace(/\bcontent=["'][^"']*["']/i, `content="${value}"`)
+      : m[0].replace(/\s*\/?>/, ` content="${value}" />`)
+    return html.slice(0, m.index) + updated + html.slice(m.index + m[0].length)
+  }
+  // After the artboard meta when there is one, else at the top of <head>.
+  const artboard = /<meta\b[^>]*\bname=["']artboard["'][^>]*>/i.exec(html)
+  const indent = artboard ? /([ \t]*)$/.exec(html.slice(0, artboard.index))![1] : '    '
+  const line = `<meta name="${name}" content="${value}" />`
+  if (artboard) {
+    const at = artboard.index + artboard[0].length
+    return html.slice(0, at) + `\n${indent}${line}` + html.slice(at)
+  }
+  return html.replace(/<head[^>]*>/i, (h) => `${h}\n    ${line}`)
+}
+
 /** Updates <title> (the artboard's name on the canvas). */
 export function setTitle(html: string, title: string): string {
   const safe = title.replace(/</g, '&lt;')

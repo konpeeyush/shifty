@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
-import type { Artboard, DesignToken, EditOp, FramePreset, Page, Project, ProjectStatus, RecentProject, Reference, Selection, Token, UpdateState } from '../shared/types'
+import type { Artboard, DesignToken, EditOp, FramePreset, Guides, Page, Project, ProjectStatus, RecentProject, Reference, Selection, Token, UpdateState } from '../shared/types'
 
 type Result<T> = { ok?: T; error?: string }
 
@@ -35,7 +35,9 @@ const api = {
     ipcRenderer.invoke('page:rename', id, name),
   createArtboard: (page: string, preset: FramePreset): Promise<string | null> =>
     ipcRenderer.invoke('artboard:create', page, preset),
-  setSelection: (sel: Selection | null): Promise<void> => ipcRenderer.invoke('selection:set', sel),
+  setSelection: (sel: Selection | Selection[] | null): Promise<void> => ipcRenderer.invoke('selection:set', sel),
+  getGuides: (page: string): Promise<Guides> => ipcRenderer.invoke('guides:get', page),
+  setGuides: (page: string, guides: Guides): Promise<void> => ipcRenderer.invoke('guides:set', page, guides),
   listTokens: (): Promise<Token[]> => ipcRenderer.invoke('tokens:list'),
   designTokens: (): Promise<{ tokens: DesignToken[]; hasDark: boolean; exists: boolean }> => ipcRenderer.invoke('design:tokens'),
   setToken: (name: string, value: string, mode: 'light' | 'dark'): Promise<Result<void>> =>

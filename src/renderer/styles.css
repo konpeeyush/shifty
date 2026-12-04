@@ -2331,3 +2331,135 @@ span.swatch { cursor: inherit; }
 .sponsor-btn:hover { color: #ffd1e8; border-color: #db61a299; background: #db61a226; }
 .star-btn:not(.sponsor-btn) > svg:first-child { color: var(--text); }
 .star-count svg { color: #f5c518; }
+
+/* ---------- multi-select, marquee, smart guides, rulers, layout grids, lock ---------- */
+
+.overlay.selected.member { border-color: #0d99ffcc; }
+.overlay.selected.group { border-style: solid; }
+.overlay.selected.locked { border-style: dashed; }
+.size-badge { display: inline-flex; align-items: center; gap: 3px; }
+
+.marquee {
+  position: absolute;
+  border: solid var(--accent);
+  background: #0d99ff1f;
+  pointer-events: none;
+}
+
+.snap-line,
+.measure-line {
+  position: absolute;
+  background: #f24822;
+  pointer-events: none;
+}
+
+.measure-label {
+  position: absolute;
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: #f24822;
+  color: #fff;
+  font-size: 11px;
+  line-height: 14px;
+  white-space: nowrap;
+  pointer-events: none;
+  transform-origin: center;
+}
+
+.layout-grid {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.grid-col,
+.grid-row {
+  position: absolute;
+  background: #ff00001a;
+}
+.grid-col { top: 0; bottom: 0; }
+.grid-row { left: 0; right: 0; }
+
+.canvas-controls .btn.icon.on { color: var(--accent); }
+
+.ruler {
+  position: absolute;
+  z-index: 2;
+  display: block;
+  background: var(--panel);
+  cursor: default;
+}
+.ruler.x { left: 0; top: 0; width: 100%; height: 20px; border-bottom: 1px solid var(--border); cursor: row-resize; }
+.ruler.y { top: 0; left: 0; height: 100%; width: 20px; border-right: 1px solid var(--border); cursor: col-resize; }
+.ruler-corner {
+  position: absolute;
+  z-index: 3;
+  left: 0;
+  top: 0;
+  width: 20px;
+  height: 20px;
+  background: var(--panel);
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+
+.guide {
+  position: absolute;
+  z-index: 1;
+}
+.guide::after {
+  content: '';
+  position: absolute;
+  background: #f24822;
+}
+.guide.x { top: 0; bottom: 0; width: 7px; margin-left: -3px; cursor: col-resize; }
+.guide.x::after { left: 3px; top: 0; bottom: 0; width: 1px; }
+.guide.y { left: 0; right: 0; height: 7px; margin-top: -3px; cursor: row-resize; }
+.guide.y::after { top: 3px; left: 0; right: 0; height: 1px; }
+.guide.dragging { pointer-events: none; z-index: 4; }
+.guide-label {
+  position: absolute;
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: #f24822;
+  color: #fff;
+  font-size: 10px;
+  line-height: 14px;
+  white-space: nowrap;
+}
+.guide.x .guide-label { top: 24px; left: 6px; }
+.guide.y .guide-label { left: 24px; top: 6px; }
+
+/* Layers: lock toggle shows on hover, stays visible when locked. */
+.layer-row .layer-lock { margin-left: auto; opacity: 0; }
+.layer-row:hover .layer-lock,
+.layer-row .layer-lock.on { opacity: 1; }
+.layer-row.locked-layer .layer-glyph { opacity: 0.6; }
+
+.insp-lock { display: inline-flex; color: var(--dim); }
+.insp-multi {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  color: var(--accent);
+}
+.multi-hint { padding: 0 12px 8px; }
+.align-row { display: flex; flex-wrap: wrap; gap: 2px; }
+
+/* Radius: one field, or a 2×2 grid of corners; the toggle sits at the end of the row. */
+.slider-row.with-toggle { grid-template-columns: 1fr 104px 24px; }
+.slider-row.with-toggle.split { grid-template-columns: 1fr 24px; align-items: start; }
+.canvas-controls.view { left: auto; right: 12px; }
+.corner-toggle.on { color: var(--accent); background: #0d99ff1f; }
+.corner-glyph {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border: 0 solid currentColor;
+}
+.corner-glyph.top-left { border-top-width: 1.5px; border-left-width: 1.5px; border-top-left-radius: 4px; }
+.corner-glyph.top-right { border-top-width: 1.5px; border-right-width: 1.5px; border-top-right-radius: 4px; }
+.corner-glyph.bottom-right { border-bottom-width: 1.5px; border-right-width: 1.5px; border-bottom-right-radius: 4px; }
+.corner-glyph.bottom-left { border-bottom-width: 1.5px; border-left-width: 1.5px; border-bottom-left-radius: 4px; }
+
+/* Canvas control buttons are clickable. */
+.canvas-controls .btn { cursor: pointer; }

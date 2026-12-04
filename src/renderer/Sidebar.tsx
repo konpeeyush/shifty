@@ -37,10 +37,16 @@ interface Session {
 const ptyId = (s: Session) => `${s.id}:${s.run}`
 
 /** Reference to the selection the agent can act on (also in .canvas/selection.json). */
-const describe = (sel: Selection) =>
+const describeOne = (sel: Selection) =>
   sel.node
     ? `[selected: "${sel.node.path}" in ${sel.file} → ${sel.node.selector}]`
     : `[selected: frame "${sel.artboard}" (${sel.file})]`
+const describe = (list: Selection[]) => {
+  if (list.length === 1) return describeOne(list[0])
+  const files = [...new Set(list.map((s) => s.file))]
+  const what = list.every((s) => !s.node) ? 'frames' : 'layers'
+  return `[selected: ${list.length} ${what} in ${files.join(', ')}; details in .canvas/selection.json]`
+}
 
 interface Props {
   project: Project | null
@@ -82,18 +88,20 @@ export function Sidebar({ project, width, collapsed, onCollapsed }: Props) {
   stateRef.current = { sessions, active, agents }
   useEffect(() => {
     const onAsk = (e: Event) => {
-      const { text, selection } = (e as CustomEvent<{ text: string; selection: Selection | null }>).detail
+      const { text, selection, selections } = (e as CustomEvent<{ text: string; selection: Selection | null; selections?: Selection[] }>).detail
       const { sessions: ss, active: act, agents: ag } = stateRef.current
-      const message = selection ? `${describe(selection)} ${text}` : text
+      const list = selections?.length ? selections : selection ? [selection] : []
+      const message = list.length ? `${describe(list)} ${text}` : text
+      const files = [...new Set(list.map((s) => s.file))]
       const current = ss.find((s) => s.id === act && s.id !== 'shell') ?? ss.find((s) => s.id !== 'shell')
       if (current) {
         window.api.ptyInput(ptyId(current), message + '\r')
         setActive(current.id)
-        if (selection) markFrame(selection.file, current.id, true)
+        for (const f of files) markFrame(f, current.id, true)
       } else {
         const agent = ag?.find((a) => a === 'claude') ?? ag?.[0]
         if (!agent) return
-        if (selection) markFrame(selection.file, agent, true)
+        for (const f of files) markFrame(f, agent, true)
         setSessions((s) => [...s.filter((x) => x.id !== agent), { id: agent, run: Date.now(), prompt: message }])
         setActive(agent)
       }

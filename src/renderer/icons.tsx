@@ -69,7 +69,21 @@ import {
   Refresh01Icon,
   SentIcon,
   SquareIcon,
-  TextFontIcon
+  TextFontIcon,
+  LockIcon,
+  SquareUnlock02Icon,
+  RulerIcon,
+  LayoutGridIcon,
+  AlignLeftIcon,
+  AlignHorizontalCenterIcon,
+  AlignRightIcon,
+  AlignTopIcon,
+  AlignVerticalCenterIcon,
+  AlignBottomIcon,
+  DistributeHorizontalCenterIcon,
+  DistributeVerticalCenterIcon,
+  SquareRoundCornerIcon,
+  RadiusIcon
 } from '@hugeicons/core-free-icons'
 
 /** App UI icons — Hugeicons (free set), one place to swap them. */
@@ -159,7 +173,21 @@ export const icons = {
   star: StarIcon,
   heart: FavouriteIcon,
   panelClose: PanelRightCloseIcon,
-  panelOpen: PanelRightOpenIcon
+  panelOpen: PanelRightOpenIcon,
+  lock: LockIcon,
+  unlock: SquareUnlock02Icon,
+  ruler: RulerIcon,
+  layoutGrid: LayoutGridIcon,
+  alignLeft: AlignLeftIcon,
+  alignHCenter: AlignHorizontalCenterIcon,
+  alignRight: AlignRightIcon,
+  alignTop: AlignTopIcon,
+  alignVCenter: AlignVerticalCenterIcon,
+  alignBottom: AlignBottomIcon,
+  distributeH: DistributeHorizontalCenterIcon,
+  distributeV: DistributeVerticalCenterIcon,
+  corners: SquareRoundCornerIcon,
+  radiusCorner: RadiusIcon
 }
 
 export type IconName = keyof typeof icons

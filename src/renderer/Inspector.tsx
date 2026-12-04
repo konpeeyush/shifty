@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { FRAME_PRESETS, type Artboard, type NodeStyles, type Selection, type SizeMode, type Token } from '../shared/types'
+import { FRAME_PRESETS, type Artboard, type LayoutGrid, type NodeStyles, type Selection, type SizeMode, type Token } from '../shared/types'
+import { DEFAULT_GRID, formatLayoutGrid } from '../shared/grid'
+import type { AlignKind } from './useEditing'
 import { Icon } from './icons'
 import { Select } from './Select'
 import { Checkbox, ColorPicker, Slider } from './controls'
@@ -19,7 +21,22 @@ interface Props {
   onAttr: (name: string, value: string | null) => void
   onFrameSize: (width: number, height: number) => void
   onFrameTitle: (title: string) => void
+  /** Sets or removes a <meta> of the frame (layout grid) */
+  onFrameMeta: (name: string, content: string | null) => void
+  /** How many layers / frames are selected (edits apply to all of them) */
+  count: number
+  onAlign: (kind: AlignKind) => void
 }
+
+const CORNERS = ['top-left', 'top-right', 'bottom-right', 'bottom-left'] as const
+const ALIGN: { kind: AlignKind; icon: 'alignLeft' | 'alignHCenter' | 'alignRight' | 'alignTop' | 'alignVCenter' | 'alignBottom'; title: string }[] = [
+  { kind: 'left', icon: 'alignLeft', title: 'Align left' },
+  { kind: 'hcenter', icon: 'alignHCenter', title: 'Align horizontal centers' },
+  { kind: 'right', icon: 'alignRight', title: 'Align right' },
+  { kind: 'top', icon: 'alignTop', title: 'Align top' },
+  { kind: 'vcenter', icon: 'alignVCenter', title: 'Align vertical centers' },
+  { kind: 'bottom', icon: 'alignBottom', title: 'Align bottom' }
+]
 
 // ---------- value helpers ----------
 
@@ -307,8 +324,10 @@ const Check = Checkbox
 // ---------- inspector ----------
 
 export function Inspector(props: Props) {
-  const { selection, artboard, styles, tokens, onStyle, onAttr, onFrameSize, onFrameTitle } = props
+  const { selection, artboard, styles, tokens, onStyle, onAttr, onFrameSize, onFrameTitle, onFrameMeta, count, onAlign } = props
   const node = selection.node
+  /** Radius: one value, or each corner on its own (also shown when the corners differ) */
+  const [perCorner, setPerCorner] = useState(false)
 
   if (!node) {
     if (!artboard) return null
@@ -342,6 +361,15 @@ export function Inspector(props: Props) {
             <Num label="H" value={artboard.height} unit="" min={1} onCommit={(v) => v && onFrameSize(artboard.width, num(v))} />
           </div>
           <div className="hint">{artboard.file}</div>
+        </Section>
+        {count > 1 && <div className="hint multi-hint">{count} frames selected</div>}
+        <Section
+          title="Layout grid"
+          open={!!artboard.grid}
+          onAdd={() => onFrameMeta('layout-grid', formatLayoutGrid(DEFAULT_GRID))}
+          onRemove={() => onFrameMeta('layout-grid', null)}
+        >
+          {artboard.grid && <GridFields grid={artboard.grid} onChange={(g) => onFrameMeta('layout-grid', formatLayoutGrid(g))} />}
         </Section>
       </aside>
     )
@@ -464,6 +492,22 @@ export function Inspector(props: Props) {
   const layerBlur = blurOf(c.filter)
   const bgBlur = blurOf(c['backdrop-filter'])
   const radius = num(c['border-top-left-radius'])
+  // Per-corner radius keeps tokens per corner (from longhands or the shorthand as written).
+  const radiusRaw = inline['border-radius'] && !inline['border-radius'].includes('/') ? expandBox(inline['border-radius']) : null
+  const corners = CORNERS.map((k, i) => ({
+    raw: inline[`border-${k}-radius`] || (radiusRaw ? [radiusRaw[0], radiusRaw[1], radiusRaw[2], radiusRaw[3]][i] : undefined),
+    value: num(c[`border-${k}-radius`])
+  }))
+  const cornersDiffer = corners.some((k) => k.value !== corners[0].value || (k.raw ?? '') !== (corners[0].raw ?? ''))
+  const showCorners = perCorner || cornersDiffer
+  const setCorner = (i: number, v: string | null) => {
+    const vals = corners.map((k) => k.raw || `${r1(k.value)}px`)
+    vals[i] = v ?? '0px'
+    const clear = Object.fromEntries(CORNERS.map((k) => [`border-${k}-radius`, null]))
+    if (vals.every((x) => x === vals[0])) set({ ...clear, 'border-radius': vals[0] === '0px' ? null : vals[0] })
+    else set({ 'border-radius': null, ...Object.fromEntries(CORNERS.map((k, j) => [`border-${k}-radius`, vals[j]])) })
+  }
+  const setRadius = (v: string | null) => set({ 'border-radius': v, ...Object.fromEntries(CORNERS.map((k) => [`border-${k}-radius`, null])) })
   const rotation = num(c.rotate === 'none' ? '0' : c.rotate)
   const hasText = styles.isText
 
@@ -471,6 +515,11 @@ export function Inspector(props: Props) {
     <aside className="inspector">
       <div className="insp-title">
         <Icon name={styles.isText ? 'layerText' : 'layerBox'} size={14} />
+        {node.locked && (
+          <span className="insp-lock" title="Locked: can't be picked or moved on the canvas (⇧⌘L to unlock)">
+            <Icon name="lock" size={12} />
+          </span>
+        )}
         <input
           className="name-input"
           key={node.selector + node.name}
@@ -484,6 +533,32 @@ export function Inspector(props: Props) {
         />
         <span className="dim tag">{node.tag}</span>
       </div>
+      {count > 1 && <div className="insp-multi">{count} layers selected · edits apply to all</div>}
+
+      {(count > 1 || absolute) && (
+        <Section title="Align">
+          <div className="align-row">
+            {ALIGN.map((a) => (
+              <button key={a.kind} className="icon-btn" title={a.title} onClick={() => onAlign(a.kind)}>
+                <Icon name={a.icon} size={14} />
+              </button>
+            ))}
+            {count > 2 && (
+              <>
+                <button className="icon-btn" title="Distribute horizontal spacing" onClick={() => onAlign('hdistribute')}>
+                  <Icon name="distributeH" size={14} />
+                </button>
+                <button className="icon-btn" title="Distribute vertical spacing" onClick={() => onAlign('vdistribute')}>
+                  <Icon name="distributeV" size={14} />
+                </button>
+              </>
+            )}
+          </div>
+          <div className="hint">
+            {count > 1 ? 'Moves absolutely positioned layers; others keep their flex position.' : 'Aligns inside the parent.'}
+          </div>
+        </Section>
+      )}
 
       <Section title="Layout">
         <div className="grid3">
@@ -569,9 +644,41 @@ export function Inspector(props: Props) {
       </section>
 
       <Section title="Radius">
-        <div className="slider-row">
-          <Slider min={0} max={64} value={Math.min(64, radius)} onChange={(v) => set({ 'border-radius': `${v}px` })} />
-          <Num label="" raw={inline['border-radius']} value={radius} min={0} tokens={tokens} onCommit={(v) => set({ 'border-radius': v })} />
+        <div className={`slider-row with-toggle${showCorners ? ' split' : ''}`}>
+          {showCorners ? (
+            <div className="grid2 corners">
+              {CORNERS.map((k, i) => (
+                <Num
+                  key={k}
+                  label={<span className={`corner-glyph ${k}`} />}
+                  title={`${cap(k.replace('-', ' '))} radius`}
+                  raw={corners[i].raw}
+                  value={corners[i].value}
+                  min={0}
+                  tokens={tokens}
+                  onCommit={(v) => setCorner(i, v)}
+                />
+              ))}
+            </div>
+          ) : (
+            <>
+              <Slider min={0} max={64} value={Math.min(64, radius)} onChange={(v) => setRadius(`${v}px`)} />
+              <Num label="" raw={inline['border-radius']} value={radius} min={0} tokens={tokens} onCommit={setRadius} />
+            </>
+          )}
+          <button
+            className={`icon-btn corner-toggle${showCorners ? ' on' : ''}`}
+            title={showCorners ? 'Same radius for all corners' : 'Independent corners'}
+            aria-pressed={showCorners}
+            onClick={() => {
+              if (showCorners) {
+                setPerCorner(false)
+                if (cornersDiffer) setRadius(corners[0].raw || `${r1(corners[0].value)}px`)
+              } else setPerCorner(true)
+            }}
+          >
+            <Icon name="corners" size={14} />
+          </button>
         </div>
       </Section>
 
@@ -703,5 +810,27 @@ export function Inspector(props: Props) {
         </Section>
       )}
     </aside>
+  )
+}
+
+/** Columns / gutter / margin / rows of a frame's layout grid. */
+function GridFields({ grid, onChange }: { grid: LayoutGrid; onChange: (g: LayoutGrid) => void }) {
+  const field = (label: string, key: keyof LayoutGrid, title: string) => (
+    <Num
+      label={label}
+      title={title}
+      value={grid[key]}
+      unit=""
+      min={0}
+      onCommit={(v) => onChange({ ...grid, [key]: Math.max(0, key === 'columns' || key === 'rows' ? Math.round(num(v)) : num(v)) })}
+    />
+  )
+  return (
+    <div className="grid2">
+      {field('Col', 'columns', 'Columns')}
+      {field('Gut', 'gutter', 'Column gutter')}
+      {field('Mar', 'margin', 'Margin (left/right, and top/bottom for rows)')}
+      {field('Row', 'rows', 'Rows (0 = none)')}
+    </div>
   )
 }

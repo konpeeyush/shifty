@@ -110,8 +110,9 @@ The user sees every \`design/**/*.html\` file live as a frame on a canvas next t
 saved changes appear instantly.
 
 - Work cheaply: don't screenshot, run servers or builds, or re-read a file to check your edit.
-- "this" / "selected" / "here" = \`.canvas/selection.json\` (file, CSS selector, HTML snippet).
-  Read it first and edit only that element.
+- "this" / "selected" / "here" = \`.canvas/selection.json\` (file, CSS selector, HTML snippet;
+  an \`items\` list when several are selected). Read it first and edit only those elements.
+- Leave layers marked \`data-locked\` (and their contents) unchanged unless the user asks.
 - Before your first new screen in a session, read \`.canvas/agent-guide.md\` (conventions,
   template, tips) and \`DESIGN.md\`. Don't re-read them for small edits.
 - Change existing files with small targeted edits; write a new screen in one write.
@@ -157,6 +158,10 @@ Managed by Shifty (overwritten on update). Read when creating new screens.
 - Inline styles only, flexbox layout (\`display: flex\`, \`gap\`, \`padding\`). No margins, grid,
   tables, \`<style>\` blocks, JavaScript, frameworks or CDNs.
 - Name meaningful elements with \`layer-name="…"\` (shown in the Layers panel).
+- \`data-locked\` marks a layer the user locked: don't move, restyle or delete it unless asked.
+- A frame may declare a layout grid, e.g.
+  \`<meta name="layout-grid" content="columns: 12; gutter: 24; margin: 80">\`; align content to
+  its columns (side padding = margin, gaps = gutter).
 - Colors, type, spacing and radius come from tokens. Add a token to \`tokens.css\` instead of
   repeating a raw value.
 - Icons as inline \`<svg>\`; images as \`<img>\` from \`assets/\`.

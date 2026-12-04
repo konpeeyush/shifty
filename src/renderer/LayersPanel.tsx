@@ -10,7 +10,12 @@ interface Props {
   onCreatePage: (name: string) => void
   artboards: Artboard[]
   selection: Selection | null
+  /** Everything selected (multi-select) */
+  selections: Selection[]
   onSelect: (sel: Selection | null) => void
+  /** Shift-click: add to / remove from the selection */
+  onToggleSelect: (sel: Selection) => void
+  onToggleLock: (file: string, selector: string, locked: boolean) => void
   onHover: (sel: Selection | null) => void
   onContextMenu: (target: Selection | null, x: number, y: number) => void
   onPageMenu: (page: Page, x: number, y: number) => void
@@ -48,7 +53,7 @@ const glyph = (n: LayerNode): IconName =>
 const contains = (ancestor: string, selector: string) => selector.startsWith(ancestor + ' > ')
 
 export function LayersPanel(props: Props) {
-  const { pages, page, onPage, onCreatePage, artboards, selection, onSelect, onHover, onContextMenu, onPageMenu } = props
+  const { pages, page, onPage, onCreatePage, artboards, selection, selections, onSelect, onToggleSelect, onToggleLock, onHover, onContextMenu, onPageMenu } = props
   const { renamingPage, onRenamingPage, onRenamePage, onMoveNode, projectName, theme, onCollapse, designNav } = props
   const [tab, setTab] = useState<'design' | 'theme'>(() => (localStorage.getItem('leftTab') as 'design' | 'theme') || 'design')
   const [pagesOpen, setPagesOpen] = useState(() => localStorage.getItem('pagesOpen') !== '0')
@@ -109,14 +114,19 @@ export function LayersPanel(props: Props) {
     setNewName('')
   }
 
-  const pickNode = async (a: Artboard, selector: string) =>
-    onSelect({ file: a.file, artboard: a.name, node: await queryNode(a.file, selector) })
+  const pickNode = async (a: Artboard, selector: string, additive = false) => {
+    const sel = { file: a.file, artboard: a.name, node: await queryNode(a.file, selector) }
+    if (additive && sel.node) onToggleSelect(sel)
+    else onSelect(sel)
+  }
+  const isSelected = (file: string, selector: string | null) =>
+    selections.some((s) => s.file === file && (s.node?.selector ?? null) === selector)
   const hoverNode = async (a: Artboard, selector: string | null) =>
     onHover({ file: a.file, artboard: a.name, node: selector ? await queryNode(a.file, selector) : null })
 
   const renderNode = (a: Artboard, n: LayerNode, depth: number) => {
     const key = `${a.file}|${n.selector}`
-    const selected = selection?.file === a.file && selection.node?.selector === n.selector
+    const selected = isSelected(a.file, n.selector)
     const hasKids = n.children.length > 0
     const holdsSelection =
       selection?.file === a.file && !!selection.node && contains(n.selector, selection.node.selector)
@@ -150,9 +160,9 @@ export function LayersPanel(props: Props) {
             setHint(null)
             dropOn(a, n, z)
           }}
-          className={`layer-row${selected ? ' selected' : ''}${holdsSelection ? ' ancestor' : ''}${n.hidden ? ' hidden-layer' : ''}${hint?.key === key ? ` drop-${hint.zone}` : ''}`}
+          className={`layer-row${selected ? ' selected' : ''}${holdsSelection ? ' ancestor' : ''}${n.hidden ? ' hidden-layer' : ''}${n.locked ? ' locked-layer' : ''}${hint?.key === key ? ` drop-${hint.zone}` : ''}`}
           style={{ paddingLeft: 12 + depth * 12 }}
-          onClick={() => pickNode(a, n.selector)}
+          onClick={(e) => pickNode(a, n.selector, e.shiftKey)}
           onContextMenu={async (e) => {
             e.preventDefault()
             const { clientX: x, clientY: y } = e
@@ -174,6 +184,16 @@ export function LayersPanel(props: Props) {
             <Icon name={glyph(n)} size={13} />
           </span>
           <span className="layer-name">{n.name}</span>
+          <button
+            className={`icon-btn tiny layer-lock${n.locked ? ' on' : ''}`}
+            title={n.locked ? 'Unlock (⇧⌘L)' : 'Lock (⇧⌘L)'}
+            onClick={(e) => {
+              e.stopPropagation()
+              onToggleLock(a.file, n.selector, n.locked)
+            }}
+          >
+            <Icon name={n.locked ? 'lock' : 'unlock'} size={12} />
+          </button>
         </div>
         {expanded && n.children.map((c) => renderNode(a, c, depth + 1))}
       </div>
@@ -276,14 +296,18 @@ export function LayersPanel(props: Props) {
         <div className="layer-list">
           {artboards.map((a) => {
             const isOpen = !!open[a.file]
-            const selected = selection?.file === a.file && !selection.node
+            const selected = isSelected(a.file, null)
             return (
               <div key={a.file}>
                 <div
                   className={`layer-row frame${selected ? ' selected' : ''}${
                     selection?.file === a.file && selection.node ? ' ancestor' : ''
                   }`}
-                  onClick={() => onSelect({ file: a.file, artboard: a.name, node: null })}
+                  onClick={(e) => {
+                    const sel = { file: a.file, artboard: a.name, node: null }
+                    if (e.shiftKey) onToggleSelect(sel)
+                    else onSelect(sel)
+                  }}
                   onContextMenu={(e) => {
                     e.preventDefault()
                     onContextMenu({ file: a.file, artboard: a.name, node: null }, e.clientX, e.clientY)

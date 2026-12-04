@@ -11,6 +11,26 @@ export interface Artboard {
   height: number
   /** Changes whenever the file or tokens.css changes; used to reload the iframe. */
   version: string
+  /** Layout grid from <meta name="layout-grid">, if the frame has one */
+  grid?: LayoutGrid
+}
+
+/**
+ * Figma-style layout grid of a frame, stored in the frame file as
+ * <meta name="layout-grid" content="columns: 12; gutter: 24; margin: 80; rows: 0; row-gutter: 0">.
+ */
+export interface LayoutGrid {
+  columns: number
+  gutter: number
+  margin: number
+  rows: number
+  rowGutter: number
+}
+
+/** Ruler guides of one page, in canvas (world) coordinates. */
+export interface Guides {
+  x: number[]
+  y: number[]
 }
 
 export interface ProjectStatus {
@@ -52,6 +72,8 @@ export interface NodeInfo {
   isText: boolean
   /** position: absolute/fixed (moves freely instead of reordering) */
   absolute: boolean
+  /** The layer or one of its ancestors has data-locked (can't be picked or moved on the canvas) */
+  locked: boolean
 }
 
 export type SizeMode = 'fixed' | 'fit' | 'fill'
@@ -64,6 +86,8 @@ export interface LayerNode {
   hidden: boolean
   /** Text layer (text with only inline children) */
   text: boolean
+  /** Has its own data-locked attribute */
+  locked: boolean
   children: LayerNode[]
 }
 
@@ -107,6 +131,8 @@ export type EditOp =
   | { kind: 'moveTo'; selector: string; parent: string; index: number }
   /** Insert `html` as child number `index` (0-based) of `parent` */
   | { kind: 'insertAt'; parent: string; index: number; html: string }
+  /** Sets (or removes, with null) <meta name="…" content="…"> in <head> */
+  | { kind: 'meta'; name: string; content: string | null }
 
 /** A container's children as laid out in the frame (for drop positions). */
 export interface ChildLayout {
