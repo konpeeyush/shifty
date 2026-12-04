@@ -292,6 +292,22 @@ Electron `capturePage` for screenshots.
   coloured agent logos (`assets/agents/`, exported from the app's Hugeicons + Antigravity svg),
   Instrument Serif + Inter bundled in `assets/fonts/` via @font-face in tokens.css.
 
+- [x] Export (2026-12-04, issues #6 #7), `src/main/export.ts` + `src/main/jsx.ts`
+  - Inspector "Export" section (frame or layer: format, 1×/2×/3× for images, Export, "Export all
+    frames on this page"), right-click "Export…" (⇧⌘E). Last format/scale per project in
+    `.canvas/export.json`; files default to `<project>/exports/`.
+  - Renders in a hidden window at the frame's own size (never the canvas zoom): PNG/JPG by
+    capturePage with zoomFactor = scale (offscreen rendering), PDF by printToPDF in a regular
+    hidden window (one page, frame/layer size; a layer is pinned top-left with everything else
+    hidden). Waits for fonts, images and CSS background images first.
+  - HTML: one file; tokens.css (and any stylesheet), fonts and images inlined as data URIs.
+    SVG: that HTML re-serialised as XHTML in a <foreignObject> (well-formed XML).
+  - Copy as React / React + Tailwind (context menu "Copy as" + inspector): parse5 → JSX (style
+    objects or Tailwind classes, arbitrary values / `[prop:value]` for the rest), CSS variables
+    kept, app attributes dropped, component named from the layer. "Ask <agent> to make a
+    component" hands harder cases to the agent. Verified: both demo frames convert to JSX that
+    compiles and server-renders with no React warnings; every format exported from the demo.
+
 ## App spec — Figma-style editor (Refero research, 2026-11-28)
 References: Figma UI3 file view (left Pages + Layers, bottom floating toolbar, right
 Design/Prototype inspector with Position, Layout, Appearance, Fill, Stroke, Effects,

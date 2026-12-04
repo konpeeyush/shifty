@@ -2463,3 +2463,20 @@ span.swatch { cursor: inherit; }
 
 /* Canvas control buttons are clickable. */
 .canvas-controls .btn { cursor: pointer; }
+
+/* ---------- export ---------- */
+
+.export-row { display: flex; gap: 6px; margin-bottom: 6px; }
+.export-row .export-format { flex: 1; min-width: 0; }
+.export-row .export-scale { width: 64px; min-width: 64px; }
+.btn.full { width: 100%; }
+.btn.secondary { background: #ffffff14; border-color: var(--border); }
+.btn.secondary:hover { background: #ffffff1f; }
+.btn.ghost { color: var(--dim); }
+.btn.ghost:hover { color: var(--text); background: var(--hover); }
+.insp-section .btn.full + .btn.full { margin-top: 4px; }
+.btn.secondary.code-btn { height: 28px; gap: 6px; transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease; }
+.btn.secondary.code-btn.busy { opacity: 0.7; cursor: progress; }
+.btn.secondary.code-btn.done { color: #3ecf8e; border-color: #3ecf8e66; background: #3ecf8e1a; }
+.btn.secondary.code-btn.failed { color: #f24822; border-color: #f2482266; background: #f248221a; }
+.insp-section .grid2 + .hint { margin-top: 6px; }

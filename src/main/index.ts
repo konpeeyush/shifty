@@ -13,6 +13,9 @@ import * as design from './design'
 import { INSPECTOR_JS } from './inspector'
 import { projectStatus, scaffoldProject } from './scaffold'
 import { checkForUpdatesFromMenu, setupUpdater } from './updater'
+import { exportName, FORMATS, renderExport, type ExportFormat, type ExportJob } from './export'
+import { toReact } from './jsx'
+import { getOuterHTML } from './patch'
 
 const openSponsors = () => shell.openExternal('https://github.com/sponsors/konpeeyush')
 
@@ -388,6 +391,100 @@ async function writeLayout(positions: Positions) {
   }
   await fs.mkdir(dirname(layoutPath()), { recursive: true })
   await fs.writeFile(layoutPath(), JSON.stringify(all, null, 2) + '\n')
+}
+
+// ---------- export (.canvas/export.json remembers the last format and scale) ----------
+
+interface ExportPrefs {
+  format: ExportFormat
+  scale: number
+}
+
+const exportPrefsPath = () => join(project!.root, '.canvas', 'export.json')
+
+async function readExportPrefs(): Promise<ExportPrefs> {
+  const def: ExportPrefs = { format: 'png', scale: 2 }
+  if (!project) return def
+  try {
+    const p = JSON.parse(await fs.readFile(exportPrefsPath(), 'utf8'))
+    return { format: FORMATS.includes(p.format) ? p.format : def.format, scale: [1, 2, 3].includes(p.scale) ? p.scale : def.scale }
+  } catch {
+    return def
+  }
+}
+
+async function writeExportPrefs(prefs: ExportPrefs) {
+  if (!project) return
+  await fs.mkdir(dirname(exportPrefsPath()), { recursive: true })
+  await fs.writeFile(exportPrefsPath(), JSON.stringify(prefs, null, 2) + '\n')
+}
+
+const FILTERS: Record<ExportFormat, Electron.FileFilter> = {
+  png: { name: 'PNG image', extensions: ['png'] },
+  jpg: { name: 'JPEG image', extensions: ['jpg', 'jpeg'] },
+  svg: { name: 'SVG image', extensions: ['svg'] },
+  pdf: { name: 'PDF document', extensions: ['pdf'] },
+  html: { name: 'HTML page', extensions: ['html'] }
+}
+
+const cleanJob = (job: ExportJob): ExportJob => ({
+  file: String(job?.file ?? ''),
+  selector: job?.selector ? String(job.selector) : null,
+  format: FORMATS.includes(job?.format) ? job.format : 'png',
+  scale: [1, 2, 3].includes(Number(job?.scale)) ? Number(job.scale) : 1
+})
+
+/** Exports one frame or layer to a file the user picks (default: <project>/exports/). */
+async function exportOne(raw: ExportJob, name: string): Promise<{ path?: string; canceled?: boolean }> {
+  if (!project) throw new Error('No project open')
+  const job = cleanJob(raw)
+  if (!designPath(job.file)) throw new Error('Not a design file')
+  const dir = join(project.root, 'exports')
+  await fs.mkdir(dir, { recursive: true })
+  const res = await dialog.showSaveDialog(win!, {
+    title: 'Export',
+    buttonLabel: 'Export',
+    defaultPath: join(dir, exportName(name, job)),
+    filters: [FILTERS[job.format]]
+  })
+  if (res.canceled || !res.filePath) return { canceled: true }
+  await fs.writeFile(res.filePath, await renderExport(project.root, job))
+  await writeExportPrefs({ format: job.format, scale: job.scale })
+  return { path: res.filePath }
+}
+
+/** Exports every frame of a page into a folder the user picks. */
+async function exportPage(page: string, format: ExportFormat, scale: number): Promise<{ count?: number; dir?: string; canceled?: boolean }> {
+  if (!project) throw new Error('No project open')
+  const frames = await listArtboards(page)
+  if (!frames.length) throw new Error('This page has no frames')
+  const def = join(project.root, 'exports')
+  await fs.mkdir(def, { recursive: true })
+  const res = await dialog.showOpenDialog(win!, { title: 'Export all frames to…', buttonLabel: 'Export here', defaultPath: def, properties: ['openDirectory', 'createDirectory'] })
+  if (res.canceled || !res.filePaths[0]) return { canceled: true }
+  const dir = res.filePaths[0]
+  const used = new Set<string>()
+  for (const f of frames) {
+    const job = cleanJob({ file: f.file, selector: null, format, scale })
+    let name = exportName(f.name, job)
+    for (let i = 2; used.has(name); i++) name = exportName(`${f.name} ${i}`, job)
+    used.add(name)
+    await fs.writeFile(join(dir, name), await renderExport(project.root, job))
+  }
+  const used0 = cleanJob({ file: '', selector: null, format, scale })
+  await writeExportPrefs({ format: used0.format, scale: used0.scale })
+  return { count: frames.length, dir }
+}
+
+/** "Copy as React": the layer (or the whole frame) as a component. */
+async function exportCode(file: string, selector: string | null, tailwind: boolean): Promise<string> {
+  const p = designPath(file)
+  if (!p) throw new Error('Not a design file')
+  const html = await fs.readFile(p, 'utf8')
+  if (selector) return toReact(getOuterHTML(html, selector), { tailwind })
+  const body = /<body[^>]*>([\s\S]*)<\/body>/i.exec(html)?.[1] ?? ''
+  const title = /<title>([^<]*)<\/title>/i.exec(html)?.[1]
+  return toReact(body, { tailwind, name: title })
 }
 
 // ---------- ruler guides (.canvas/guides.json, per page; app state, not design source) ----------
@@ -895,6 +992,29 @@ function registerIpc() {
   })
   handle('assets:clipboardImage', () => clipboardImageToAsset('assets'))
   handle('github:stars', () => githubStars())
+  handle('export:prefs', () => readExportPrefs())
+  handle('export:run', async (_e, job: ExportJob, name: string) => {
+    try {
+      return await exportOne(job, String(name ?? 'export'))
+    } catch (e) {
+      return { error: errorText(e) }
+    }
+  })
+  handle('export:page', async (_e, page: string, format: ExportFormat, scale: number) => {
+    try {
+      return await exportPage(String(page ?? ''), format, Number(scale))
+    } catch (e) {
+      return { error: errorText(e) }
+    }
+  })
+  handle('export:code', async (_e, file: string, selector: string | null, tailwind: boolean) => {
+    try {
+      return { code: await exportCode(String(file), selector ? String(selector) : null, !!tailwind) }
+    } catch (e) {
+      return { error: errorText(e) }
+    }
+  })
+  handle('shell:showItem', (_e, p: string) => existsSync(String(p)) && shell.showItemInFolder(String(p)))
   handle('window:isFullScreen', () => win?.isFullScreen() ?? false)
   ipcMain.on('pty:kill', (_e, id: string) => killPty(String(id)))
   ipcMain.on('pty:input', (_e, id: string, data: string) => terms.get(id)?.write(data))

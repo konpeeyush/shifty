@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { FRAME_PRESETS, type Artboard, type LayoutGrid, type NodeStyles, type Selection, type SizeMode, type Token } from '../shared/types'
+import { FRAME_PRESETS, type Artboard, type ExportFormat, type LayoutGrid, type NodeStyles, type Selection, type SizeMode, type Token } from '../shared/types'
 import { DEFAULT_GRID, formatLayoutGrid } from '../shared/grid'
 import type { AlignKind } from './useEditing'
 import { Icon } from './icons'
@@ -26,6 +26,103 @@ interface Props {
   /** How many layers / frames are selected (edits apply to all of them) */
   count: number
   onAlign: (kind: AlignKind) => void
+  /** Last export settings of this project */
+  exportPrefs: { format: ExportFormat; scale: number }
+  onExport: (format: ExportFormat, scale: number) => void
+  /** Every frame on the page (frame inspector only) */
+  onExportAll: (format: ExportFormat, scale: number) => void
+  /** Resolves to true once the code is on the clipboard */
+  onCopyCode: (tailwind: boolean) => Promise<boolean>
+}
+
+const FORMAT_LABELS: Record<ExportFormat, string> = { png: 'PNG', jpg: 'JPG', svg: 'SVG', pdf: 'PDF', html: 'HTML' }
+
+/** Export: scale (images only), format, Export button; frames also get "Export all frames". */
+function ExportSection({ prefs, frame, onExport, onExportAll }: {
+  prefs: { format: ExportFormat; scale: number }
+  frame: boolean
+  onExport: (format: ExportFormat, scale: number) => void
+  onExportAll: (format: ExportFormat, scale: number) => void
+}) {
+  const [format, setFormat] = useState(prefs.format)
+  const [scale, setScale] = useState(prefs.scale)
+  useEffect(() => {
+    setFormat(prefs.format)
+    setScale(prefs.scale)
+  }, [prefs.format, prefs.scale])
+  const raster = format === 'png' || format === 'jpg'
+  return (
+    <section className="insp-section">
+      <div className="insp-head">
+        <span>Export</span>
+      </div>
+      <div className="export-row">
+        {raster && (
+          <Select<string>
+            className="export-scale"
+            value={String(scale)}
+            onChange={(v) => setScale(Number(v))}
+            options={[1, 2, 3].map((n) => ({ value: String(n), label: `${n}x` }))}
+          />
+        )}
+        <Select<ExportFormat>
+          className="export-format"
+          value={format}
+          onChange={setFormat}
+          options={(Object.keys(FORMAT_LABELS) as ExportFormat[]).map((f) => ({
+            value: f,
+            label: FORMAT_LABELS[f],
+            hint: f === 'html' ? 'one file' : f === 'svg' ? 'HTML inside' : undefined
+          }))}
+        />
+      </div>
+      <button className="btn secondary full" onClick={() => onExport(format, scale)} title="⇧⌘E">
+        Export {frame ? 'frame' : 'layer'}
+      </button>
+      {frame && (
+        <button className="btn ghost full" onClick={() => onExportAll(format, scale)}>
+          Export all frames on this page
+        </button>
+      )}
+    </section>
+  )
+}
+
+/** Code: the layer (or frame) as a React component, copied to the clipboard. */
+function CodeSection({ frame, onCopyCode }: { frame: boolean; onCopyCode: (tailwind: boolean) => Promise<boolean> }) {
+  return (
+    <section className="insp-section">
+      <div className="insp-head">
+        <span>Code</span>
+      </div>
+      <div className="grid2">
+        <CopyButton icon="react" label="Copy React" title="React component with inline style objects" onCopy={() => onCopyCode(false)} />
+        <CopyButton icon="code" label="Copy Tailwind" title="React component with Tailwind classes" onCopy={() => onCopyCode(true)} />
+      </div>
+      <div className="hint">{frame ? 'Copies the whole frame' : 'Copies this layer'} as a component.</div>
+    </section>
+  )
+}
+
+/** A copy button that shows its progress: Copying… → Copied (or Failed), then resets. */
+function CopyButton({ icon, label, title, onCopy }: { icon: 'react' | 'code'; label: string; title: string; onCopy: () => Promise<boolean> }) {
+  const [state, setState] = useState<'idle' | 'busy' | 'done' | 'failed'>('idle')
+  const timer = useRef(0)
+  useEffect(() => () => window.clearTimeout(timer.current), [])
+  const run = async () => {
+    if (state === 'busy') return
+    window.clearTimeout(timer.current)
+    setState('busy')
+    const ok = await onCopy().catch(() => false)
+    setState(ok ? 'done' : 'failed')
+    timer.current = window.setTimeout(() => setState('idle'), 1600)
+  }
+  return (
+    <button className={`btn secondary code-btn ${state}`} onClick={run} title={title} aria-live="polite" disabled={state === 'busy'}>
+      <Icon name={state === 'done' ? 'check' : state === 'failed' ? 'close' : icon} size={14} />
+      {state === 'busy' ? 'Copying…' : state === 'done' ? 'Copied' : state === 'failed' ? 'Failed' : label}
+    </button>
+  )
 }
 
 const CORNERS = ['top-left', 'top-right', 'bottom-right', 'bottom-left'] as const
@@ -325,6 +422,12 @@ const Check = Checkbox
 
 export function Inspector(props: Props) {
   const { selection, artboard, styles, tokens, onStyle, onAttr, onFrameSize, onFrameTitle, onFrameMeta, count, onAlign } = props
+  const exportSection = (frame: boolean) => (
+    <>
+      <ExportSection prefs={props.exportPrefs} frame={frame} onExport={props.onExport} onExportAll={props.onExportAll} />
+      <CodeSection frame={frame} onCopyCode={props.onCopyCode} />
+    </>
+  )
   const node = selection.node
   /** Radius: one value, or each corner on its own (also shown when the corners differ) */
   const [perCorner, setPerCorner] = useState(false)
@@ -371,6 +474,7 @@ export function Inspector(props: Props) {
         >
           {artboard.grid && <GridFields grid={artboard.grid} onChange={(g) => onFrameMeta('layout-grid', formatLayoutGrid(g))} />}
         </Section>
+        {exportSection(true)}
       </aside>
     )
   }
@@ -809,6 +913,7 @@ export function Inspector(props: Props) {
           })}
         </Section>
       )}
+      {exportSection(false)}
     </aside>
   )
 }

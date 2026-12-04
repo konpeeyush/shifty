@@ -83,7 +83,10 @@ import {
   DistributeHorizontalCenterIcon,
   DistributeVerticalCenterIcon,
   SquareRoundCornerIcon,
-  RadiusIcon
+  RadiusIcon,
+  FileExportIcon,
+  SourceCodeIcon,
+  ReactIcon
 } from '@hugeicons/core-free-icons'
 
 /** App UI icons — Hugeicons (free set), one place to swap them. */
@@ -187,7 +190,10 @@ export const icons = {
   distributeH: DistributeHorizontalCenterIcon,
   distributeV: DistributeVerticalCenterIcon,
   corners: SquareRoundCornerIcon,
-  radiusCorner: RadiusIcon
+  radiusCorner: RadiusIcon,
+  export: FileExportIcon,
+  code: SourceCodeIcon,
+  react: ReactIcon
 }
 
 export type IconName = keyof typeof icons

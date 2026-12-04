@@ -7,7 +7,8 @@ import {
   type Project,
   type ProjectStatus,
   type Selection,
-  type NodeInfo
+  type NodeInfo,
+  type ExportFormat
 } from '../shared/types'
 import { childLayout, onFrameReady, parentSelector, queryNode } from './bridge'
 import { Canvas } from './Canvas'
@@ -312,6 +313,66 @@ export function App() {
     window.dispatchEvent(new CustomEvent('shifty:ask', { detail: { text, selection: selectionRef.current, selections: selectionsRef.current } }))
   }, [])
 
+  // ---------- export (frames / layers to files, layers to React) ----------
+
+  const [exportPrefs, setExportPrefs] = useState<{ format: ExportFormat; scale: number }>({ format: 'png', scale: 2 })
+  useEffect(() => {
+    if (project) window.api.exportPrefs().then(setExportPrefs)
+  }, [project?.root])
+
+  const rel = (p: string) => (project && p.startsWith(project.root + '/') ? p.slice(project.root.length + 1) : p)
+
+  /** Exports the primary selection (frame or layer) after asking where to save. */
+  const exportSelection = useCallback(
+    async (format = exportPrefs.format, scale = exportPrefs.scale) => {
+      const sel = selectionRef.current
+      if (!sel) return
+      setExportPrefs({ format, scale })
+      notify('Exporting…')
+      const name = sel.node ? sel.node.name : sel.artboard
+      const r = await window.api.exportRun({ file: sel.file, selector: sel.node?.selector ?? null, format, scale }, name)
+      if (r.error) notify(`Export failed: ${r.error}`)
+      else if (r.path) notify(`Exported ${rel(r.path)}`)
+      else setNotice('')
+    },
+    [exportPrefs, project?.root]
+  )
+
+  const exportAllFrames = useCallback(
+    async (format = exportPrefs.format, scale = exportPrefs.scale) => {
+      if (page === null) return
+      setExportPrefs({ format, scale })
+      notify('Exporting frames…')
+      const r = await window.api.exportPage(page, format, scale)
+      if (r.error) notify(`Export failed: ${r.error}`)
+      else if (r.count) notify(`Exported ${r.count} frame${r.count === 1 ? '' : 's'} to ${rel(r.dir!)}`)
+      else setNotice('')
+    },
+    [exportPrefs, page, project?.root]
+  )
+
+  /** "Copy as React" (optionally with Tailwind classes) for the selected layer or frame. */
+  const copyCode = useCallback(async (tailwind: boolean): Promise<boolean> => {
+    const sel = selectionRef.current
+    if (!sel) return false
+    const r = await window.api.exportCode(sel.file, sel.node?.selector ?? null, tailwind)
+    if (r.error || !r.code) {
+      notify(r.error ?? 'Could not convert this layer')
+      return false
+    }
+    await window.api.clipboardWrite(r.code)
+    notify(tailwind ? 'Copied as React + Tailwind' : 'Copied as React')
+    return true
+  }, [])
+
+  /** Hands the harder conversion to the agent in the sidebar. */
+  const askComponent = useCallback(() => {
+    ask(
+      'Turn this into a reusable React component (TypeScript, props for the text and images that change, ' +
+        'styles kept with the CSS variables from tokens.css). Write it to components/react/ and tell me the file name.'
+    )
+  }, [ask])
+
   // ---------- actions shared by shortcuts and the context menu ----------
 
   const isFlex = /flex/.test(editing.styles?.computed.display ?? '')
@@ -385,6 +446,7 @@ export function App() {
       if (cmd && !e.shiftKey && code === 'KeyR') return run(act.rename)
       if (cmd && code === 'KeyD') return run(act.duplicate)
       if (cmd && e.shiftKey && code === 'KeyL') return run(() => editing.toggleLocked())
+      if (cmd && e.shiftKey && code === 'KeyE') return run(() => exportSelection())
       if (cmd && !e.shiftKey && !e.altKey && code === 'KeyA') return run(act.selectAll)
       if (cmd && e.shiftKey && code === 'KeyK') return run(pickImage)
       if (cmd && code === 'BracketRight') return run(() => editing.moveSelected('forward'))
@@ -550,6 +612,17 @@ export function App() {
         { label: 'Rename', icon: 'rename', shortcut: '⌘R', onClick: act.rename },
         { label: 'Duplicate frame', icon: 'copy', shortcut: '⌘D', onClick: act.duplicate },
         'separator',
+        { label: 'Export…', icon: 'export', shortcut: '⇧⌘E', onClick: () => exportSelection() },
+        { label: 'Export all frames…', icon: 'export', onClick: () => exportAllFrames() },
+        {
+          label: 'Copy as code',
+          icon: 'code',
+          submenu: [
+            { label: 'React', onClick: () => copyCode(false) },
+            { label: 'React + Tailwind', onClick: () => copyCode(true) }
+          ]
+        },
+        'separator',
         { label: 'Delete frame', icon: 'trash', shortcut: '⌫', danger: true, onClick: act.del }
       ]
     }
@@ -580,7 +653,10 @@ export function App() {
           { label: 'HTML', onClick: editing.copy },
           { label: 'CSS', onClick: () => editing.copyAs('css') },
           { label: 'Selector', onClick: () => editing.copyAs('selector') },
-          { label: 'Layer path', onClick: () => editing.copyAs('path') }
+          { label: 'Layer path', onClick: () => editing.copyAs('path') },
+          'separator',
+          { label: 'React', onClick: () => copyCode(false) },
+          { label: 'React + Tailwind', onClick: () => copyCode(true) }
         ]
       },
       'separator',
@@ -600,6 +676,9 @@ export function App() {
       { label: 'Send to back', shortcut: '[', onClick: () => editing.moveSelected('back') },
       { label: 'Move forward', shortcut: '⌘]', onClick: () => editing.moveSelected('forward') },
       { label: 'Move backward', shortcut: '⌘[', onClick: () => editing.moveSelected('backward') },
+      'separator',
+      { label: 'Export…', shortcut: '⇧⌘E', onClick: () => exportSelection() },
+      { label: `Ask ${agentName} to make a component`, onClick: askComponent },
       'separator',
       { label: isHidden ? 'Show' : 'Hide', shortcut: '⇧⌘H', onClick: editing.toggleHidden },
       { label: isLocked ? 'Unlock' : 'Lock', shortcut: '⇧⌘L', onClick: () => editing.toggleLocked() },
@@ -850,6 +929,10 @@ export function App() {
               onFrameTitle={(t) => editing.renameFrame(shown.file, t)}
               onFrameMeta={(name, content) => editing.setFrameMeta(shown.file, name, content)}
               count={selections.length}
+              exportPrefs={exportPrefs}
+              onExport={exportSelection}
+              onExportAll={exportAllFrames}
+              onCopyCode={copyCode}
               onAlign={editing.align}
             />
           )}

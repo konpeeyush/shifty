@@ -209,3 +209,13 @@ export type UpdateState =
   /** Downloaded; installs on restart. */
   | { status: 'ready'; version: string }
   | { status: 'error'; message: string }
+
+export type ExportFormat = 'png' | 'jpg' | 'svg' | 'pdf' | 'html'
+
+/** What to export: a frame (selector null) or one layer of it. */
+export interface ExportJob {
+  file: string
+  selector: string | null
+  format: ExportFormat
+  scale: number
+}

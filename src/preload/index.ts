@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
-import type { Artboard, DesignToken, EditOp, FramePreset, Guides, Page, Project, ProjectStatus, RecentProject, Reference, Selection, Token, UpdateState } from '../shared/types'
+import type { Artboard, DesignToken, EditOp, ExportFormat, ExportJob, FramePreset, Guides, Page, Project, ProjectStatus, RecentProject, Reference, Selection, Token, UpdateState } from '../shared/types'
 
 type Result<T> = { ok?: T; error?: string }
 
@@ -88,6 +88,15 @@ const api = {
   onProjectChanged: listener<[{ path: string; app: boolean }[]?]>('project:changed'),
   onMenu: (name: 'undo' | 'redo', cb: () => void) => listener<[]>(`menu:${name}`)(cb),
   githubStars: (): Promise<number | null> => ipcRenderer.invoke('github:stars'),
+  exportPrefs: (): Promise<{ format: ExportFormat; scale: number }> => ipcRenderer.invoke('export:prefs'),
+  /** Asks where to save, renders and writes the file. */
+  exportRun: (job: ExportJob, name: string): Promise<{ path?: string; canceled?: boolean; error?: string }> =>
+    ipcRenderer.invoke('export:run', job, name),
+  exportPage: (page: string, format: ExportFormat, scale: number): Promise<{ count?: number; dir?: string; canceled?: boolean; error?: string }> =>
+    ipcRenderer.invoke('export:page', page, format, scale),
+  exportCode: (file: string, selector: string | null, tailwind: boolean): Promise<{ code?: string; error?: string }> =>
+    ipcRenderer.invoke('export:code', file, selector, tailwind),
+  showItem: (path: string): Promise<void> => ipcRenderer.invoke('shell:showItem', path),
   isFullScreen: (): Promise<boolean> => ipcRenderer.invoke('window:isFullScreen'),
   onFullScreen: listener<[boolean]>('window:fullscreen'),
   getUpdateState: (): Promise<UpdateState> => ipcRenderer.invoke('update:get'),
