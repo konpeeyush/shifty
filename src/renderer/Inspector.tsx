@@ -16,6 +16,7 @@ import {
   type LayoutGrid,
   type NodeStyles,
   type OverlayPosition,
+  type Rect,
   type Selection,
   type SizeMode,
   type Token,
@@ -29,6 +30,7 @@ import { FontPicker } from './FontPicker'
 import { Icon } from './icons'
 import { Select } from './Select'
 import { Checkbox, ColorPicker, Slider } from './controls'
+import { PrototypePreview } from './PrototypePreview'
 
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1)
 const BLEND_MODES = ['normal', 'multiply', 'screen', 'overlay', 'darken', 'lighten', 'color-dodge', 'color-burn', 'hard-light', 'soft-light', 'difference', 'exclusion', 'hue', 'saturation', 'color', 'luminosity']
@@ -65,7 +67,7 @@ interface Props {
   /** Select another layer of this frame (e.g. the shader fill) */
   onSelectLayer: (selector: string) => void
   /** Frames a layer can link to (Prototype) */
-  linkTargets: { file: string; name: string; page: string }[]
+  linkTargets: { file: string; name: string; page: string; width: number; height: number }[]
   /** Sets (or with null removes) the selected layer's prototype link */
   onLink: (changes: Record<string, string | null>) => void
   /** Present mode, starting at this frame */
@@ -83,6 +85,7 @@ const TRANSITION_LABEL: Record<Transition, string> = { instant: 'Instant', disso
 const DIRECTION_LABEL: Record<Direction, string> = { right: 'From right', left: 'From left', bottom: 'From bottom', top: 'From top' }
 const EASING_LABEL: Record<Easing, string> = { 'ease-out': 'Ease out', 'ease-in-out': 'Ease in and out', 'ease-in': 'Ease in', linear: 'Linear', spring: 'Spring' }
 const POSITION_LABEL: Record<OverlayPosition, string> = { center: 'Centre', bottom: 'Bottom sheet', top: 'Top', left: 'Left side', right: 'Right side' }
+const PREVIEW_PREF = 'shifty.protoPreview'
 type Action = 'navigate' | 'overlay' | 'back' | 'close' | 'url'
 const ACTION_LABEL: Record<Action, string> = { navigate: 'Navigate to', overlay: 'Open overlay', back: 'Back', close: 'Close overlay', url: 'Open URL' }
 const actionOf = (l: Interaction): Action =>
@@ -113,8 +116,11 @@ function TextField({ value, placeholder, onCommit }: { value: string; placeholde
  * Prototype interaction of a layer (#24): trigger, action (navigate, overlay, back, close, URL),
  * destination and animation. Stored as data-* attributes; defaults are left out of the file.
  */
-function PrototypeSection({ link, fixed, targets, self, onLink, onFixed }: {
+function PrototypeSection({ link, fixed, targets, self, layer, hotspot, onLink, onFixed }: {
   link: Interaction | null | undefined
+  /** The selected layer (selector and frame coordinates), for the Preview */
+  layer: string
+  hotspot: Rect
   fixed: 'top' | 'bottom' | null | undefined
   targets: Props['linkTargets']
   self: string
@@ -138,6 +144,13 @@ function PrototypeSection({ link, fixed, targets, self, onLink, onFixed }: {
     onLink({ 'data-link': frame, 'data-open': null, 'data-position': null })
   }
   const animated = link && link.transition !== 'instant' && action !== 'url' && action !== 'close'
+  const [preview, setPreview] = useState(() => localStorage.getItem(PREVIEW_PREF) !== 'off')
+  const showPreview = (on: boolean) => {
+    localStorage.setItem(PREVIEW_PREF, on ? 'on' : 'off')
+    setPreview(on)
+  }
+  const fromFrame = targets.find((t) => t.file === self)
+  const toFrame = link && (action === 'navigate' || action === 'overlay') ? targets.find((t) => t.file === link.to) : undefined
   const transitions: Transition[] = action === 'overlay' ? ['instant', 'dissolve', 'move-in'] : TRANSITIONS
   return (
     <Section
@@ -239,6 +252,15 @@ function PrototypeSection({ link, fixed, targets, self, onLink, onFixed }: {
           )}
           {link.transition === 'smart' && action === 'navigate' && (
             <div className="hint wrap">Layers with the same name in both frames move and resize into place; the rest fade in.</div>
+          )}
+          {fromFrame && toFrame && (
+            <div className="proto-preview-wrap">
+              <button className="proto-preview-head" aria-expanded={preview} onClick={() => showPreview(!preview)}>
+                <Icon name="caret" size={12} className={preview ? '' : 'closed'} />
+                Preview
+              </button>
+              {preview && <PrototypePreview from={fromFrame} to={toFrame} link={link} hotspot={hotspot} layer={layer} />}
+            </div>
           )}
         </>
       ) : null}
@@ -1053,6 +1075,8 @@ export function Inspector(props: Props) {
           fixed={node.fixed}
           targets={props.linkTargets}
           self={selection.file}
+          layer={node.selector}
+          hotspot={node.rect}
           onLink={props.onLink}
           onFixed={(v) => props.onAttr('data-fixed', v)}
         />

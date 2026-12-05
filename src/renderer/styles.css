@@ -2592,6 +2592,40 @@ span.swatch { cursor: inherit; }
 .proto-pair { display: grid; grid-template-columns: 1fr 72px; gap: 6px; min-width: 0; }
 .proto-fixed { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; }
 .proto-fixed .seg button { padding: 0 10px; }
+/* Prototype: Preview (plays the selected layer's interaction with Present's animations) */
+.proto-preview-wrap { display: flex; flex-direction: column; gap: 6px; }
+.proto-preview-head {
+  align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 4px 0 0;
+  border: 0; background: none; color: var(--dim); font: inherit; cursor: pointer;
+}
+.proto-preview-head:hover { color: var(--text); }
+.proto-preview-head svg { transition: transform 120ms var(--ease-out); }
+.proto-preview-head svg.closed { transform: rotate(-90deg); }
+.proto-preview {
+  position: relative; display: flex; align-items: center; justify-content: center; border-radius: 6px;
+  background: radial-gradient(120% 90% at 50% 40%, #1d1d1f 0%, #121213 60%, #0b0b0c 100%);
+}
+.proto-preview-stage {
+  position: relative; overflow: hidden; isolation: isolate; border-radius: 4px; background: #fff; cursor: pointer;
+  box-shadow: 0 0 0 1px #ffffff1a, 0 6px 18px #00000066; outline: none;
+}
+.proto-preview-stage:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
+.proto-preview-screen { position: absolute; left: 0; top: 0; transform-origin: 0 0; overflow: hidden; pointer-events: none; }
+.proto-preview-screen iframe { display: block; border: 0; background: white; }
+.proto-preview-stage.loading .proto-preview-screen { visibility: hidden; }
+.proto-preview-loading {
+  position: absolute; left: 50%; top: 50%; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%;
+  border: 2px solid #0000001f; border-top-color: #0000008c; animation: present-spin 800ms linear infinite;
+}
+.proto-preview-tap {
+  position: absolute; z-index: 3; width: 22px; height: 22px; border-radius: 50%; pointer-events: none;
+  background: #0d99ff40; box-shadow: 0 0 0 2px #0d99ffd9; animation: proto-tap 450ms var(--ease-out) both;
+}
+@keyframes proto-tap { 0% { opacity: 0; } 30% { opacity: 1; } 100% { opacity: 1; } }
+.proto-preview-replay {
+  position: absolute; right: 6px; bottom: 6px; z-index: 4; display: grid; place-items: center; width: 24px; height: 24px;
+  border-radius: 50%; background: #000000b3; color: white; pointer-events: none; animation: fade-in 160ms var(--ease-out);
+}
 .text-field { width: 100%; min-width: 0; height: 28px; padding: 0 8px; border: 1px solid transparent; border-radius: 5px; background: var(--hover); color: var(--text); font: inherit; outline: none; }
 .text-field:focus { border-color: var(--accent); }
 .link-hot { position: absolute; border: solid #0d99ffcc; pointer-events: none; background: #0d99ff0f; transition: background 120ms, opacity 120ms; }
