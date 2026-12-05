@@ -1,7 +1,24 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { DEFAULT_DURATION, type Direction, type Easing, type Interaction, type OverlayPosition, type Transition } from '../shared/types'
-import { Icon, type IconName } from './icons'
+import type { Interaction, OverlayPosition } from '../shared/types'
+import { Icon } from './icons'
+import {
+  DEVICES,
+  DISSOLVE,
+  EASE,
+  INSTANT,
+  OPPOSITE,
+  layoutOf,
+  motionSafe,
+  overlayBox,
+  overlayStyle,
+  paneStyle,
+  pushFrom,
+  specOf,
+  type Layout,
+  type Pane,
+  type Spec
+} from './motion'
 
 type Frame = { file: string; name: string; width: number; height: number; flow?: string }
 
@@ -15,27 +32,11 @@ interface Props {
   onClose: () => void
 }
 
-/** How a screen arrives (and, reversed, how Back leaves it). */
-interface Spec {
-  transition: Transition
-  direction: Direction
-  duration: number
-  easing: Easing
-}
-const INSTANT: Spec = { transition: 'instant', direction: 'right', duration: 0, easing: 'ease-out' }
-const DISSOLVE: Spec = { transition: 'dissolve', direction: 'right', duration: DEFAULT_DURATION, easing: 'ease-out' }
-const pushFrom = (direction: Direction): Spec => ({ transition: 'push', direction, duration: DEFAULT_DURATION, easing: 'ease-out' })
-const OPPOSITE: Record<Direction, Direction> = { right: 'left', left: 'right', bottom: 'top', top: 'bottom' }
-
-interface Layer {
+interface Layer extends Pane {
   key: number
   file: string
-  spec: Spec
-  shown: boolean
   /** Shown under the current screen, which then moves away (Back after "move in") */
   under?: number
-  /** Leaving towards this side (push, or uncovering the screen below) */
-  out?: Direction
 }
 
 interface Overlay {
@@ -47,38 +48,6 @@ interface Overlay {
   leaving: boolean
 }
 
-/** CSS easing curves; "spring" overshoots a little and settles. */
-const EASE: Record<Easing, string> = {
-  'ease-out': 'cubic-bezier(0.22, 1, 0.36, 1)',
-  'ease-in-out': 'cubic-bezier(0.65, 0, 0.35, 1)',
-  'ease-in': 'cubic-bezier(0.55, 0, 1, 0.45)',
-  linear: 'linear',
-  spring:
-    'linear(0, 0.009, 0.035 2.1%, 0.141, 0.281 6.7%, 0.723 12.9%, 0.938 16.7%, 1.017, 1.077, 1.121, 1.149 24.3%, 1.159, 1.163, 1.161, 1.154 29.9%, 1.129 32.8%, 1.051 39.6%, 1.017 43.1%, 0.991, 0.977 51%, 0.974 53.8%, 0.975 57.1%, 0.997 69.8%, 1.003 76.9%, 1.004 83.8%, 1)'
-}
-const OFFSET: Record<Direction, string> = { right: 'translateX(100%)', left: 'translateX(-100%)', bottom: 'translateY(100%)', top: 'translateY(-100%)' }
-
-/**
- * Layouts a frame is built for, from its width. Present only offers the layouts the page has
- * frames for, and switching shows that layout's frame (e.g. "Home — Mobile" for Phone).
- */
-type Layout = 'desktop' | 'tablet' | 'phone'
-interface Device {
-  id: Layout
-  label: string
-  icon: IconName
-  /** Device screen proportions (phones and tablets are shown in a device body this shape) */
-  w: number
-  h: number
-  bezel: number
-  radius: number
-}
-const DEVICES: Device[] = [
-  { id: 'desktop', label: 'Desktop', icon: 'desktop', w: 1440, h: 900, bezel: 0, radius: 0 },
-  { id: 'tablet', label: 'Tablet', icon: 'tablet', w: 834, h: 1194, bezel: 18, radius: 40 },
-  { id: 'phone', label: 'Phone', icon: 'phone', w: 393, h: 852, bezel: 13, radius: 66 }
-]
-const layoutOf = (f: Frame): Layout => (f.width < 600 ? 'phone' : f.width < 1100 ? 'tablet' : 'desktop')
 /** "Home — Mobile" → "home": the screen a frame shows, without its layout. */
 const screenOf = (name: string) =>
   name
@@ -95,7 +64,6 @@ const loadPrefs = (): Prefs => {
   }
 }
 
-const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 const PAD = 32
 
 /**
@@ -164,7 +132,7 @@ export function Present({ start, frames, order, onClose }: Props) {
     (file: string, spec: Spec, opts: { push?: boolean; under?: boolean } = {}) => {
       if (!byFile(file)) return say(`Link target not found: ${file}`)
       if (opts.push !== false) stack.current.push({ file, spec })
-      const s = reduceMotion() && spec.transition !== 'instant' ? { ...spec, transition: 'dissolve' as const, duration: 200 } : spec
+      const s = motionSafe(spec)
       const key = ++seq.current
       const cover = baseKey.current
       baseKey.current = key
@@ -237,7 +205,7 @@ export function Present({ start, frames, order, onClose }: Props) {
 
   /** A trigger fired in the frame in charge. */
   const act = (m: Interaction) => {
-    const spec: Spec = { transition: m.transition, direction: m.direction, duration: m.transition === 'instant' ? 0 : m.duration, easing: m.easing }
+    const spec = specOf(m)
     if (m.to === 'back') return back()
     if (m.to === 'close') return void closeOverlay()
     if (/^(https?:|mailto:)/i.test(m.to)) return void window.open(m.to, '_blank')
@@ -260,7 +228,7 @@ export function Present({ start, frames, order, onClose }: Props) {
     const done = (keep: (x: Layer) => boolean, after: number) => window.setTimeout(() => setLayers((cur) => cur.filter(keep)), after + 60)
     if (l.under !== undefined) {
       const cover = l.under
-      setLayers((cur) => cur.map((x) => (x.key === key ? { ...x, shown: true } : x.key === cover ? { ...x, out: l.spec.direction } : x)))
+      setLayers((cur) => cur.map((x) => (x.key === key ? { ...x, shown: true } : x.key === cover ? { ...x, out: { to: l.spec.direction, spec: l.spec } } : x)))
       return done((x) => x.key === key || x.key > cover, l.spec.duration)
     }
     const below = ls.filter((x) => x.key < key)
@@ -270,7 +238,7 @@ export function Present({ start, frames, order, onClose }: Props) {
       if (from) await ask(key, { dc: 'smart', from, duration: l.spec.duration, easing: EASE[l.spec.easing] })
     }
     setLayers((cur) =>
-      cur.map((x) => (x.key === key ? { ...x, shown: true } : l.spec.transition === 'push' && prev && x.key === prev.key ? { ...x, out: OPPOSITE[l.spec.direction] } : x))
+      cur.map((x) => (x.key === key ? { ...x, shown: true } : l.spec.transition === 'push' && prev && x.key === prev.key ? { ...x, out: { to: OPPOSITE[l.spec.direction], spec: l.spec } } : x))
     )
     done((x) => x.key >= key, l.spec.duration)
   }
@@ -403,17 +371,6 @@ export function Present({ start, frames, order, onClose }: Props) {
   }
 
 
-  /** How a screen moves in or out (on the window for desktop, inside the device screen otherwise). */
-  const paneStyle = (l: Layer): React.CSSProperties => {
-    const t = `${l.spec.duration}ms ${EASE[l.spec.easing]}`
-    const tr = l.spec.transition
-    const slides = tr === 'push' || tr === 'move-in'
-    // Screens that are leaving or still loading don't take clicks meant for the one on show.
-    if (l.out) return { transform: OFFSET[l.out], transition: `transform ${t}`, pointerEvents: 'none' }
-    if (!l.shown) return slides ? { transform: OFFSET[l.spec.direction], visibility: 'hidden', transition: 'none', pointerEvents: 'none' } : { opacity: 0, transition: 'none', pointerEvents: 'none' }
-    if (slides) return { transform: 'none', transition: `transform ${t}` }
-    return { opacity: 1, transition: tr === 'dissolve' ? `opacity ${t}` : 'none' }
-  }
   const fitK = (boxW: number, boxH: number, whole: boolean) =>
     prefs.zoom === 'actual' ? 1 : whole ? Math.min(1, (view.w - PAD * 2) / boxW, (view.h - PAD * 2) / boxH) : Math.min(1, (view.w - PAD * 2) / boxW)
 
@@ -425,23 +382,10 @@ export function Present({ start, frames, order, onClose }: Props) {
         {overlays.map((o) => {
           const of = byFile(o.file)
           if (!of) return null
-          const ow = Math.min(of.width, w)
-          const oh = Math.min(of.height, visH)
-          const left = o.position === 'left' ? 0 : o.position === 'right' ? w - ow : (w - ow) / 2
-          const top = o.position === 'center' ? visTop + (visH - oh) / 2 : o.position === 'bottom' ? visTop + visH - oh : visTop
-          const hidden = !o.shown || o.leaving
-          const ot = o.spec.transition
-          const tt = `${o.spec.duration}ms ${EASE[o.spec.easing]}`
-          const from = o.position === 'center' ? 'scale(0.96)' : OFFSET[o.position]
-          const os: React.CSSProperties =
-            ot === 'instant'
-              ? { opacity: hidden ? 0 : 1 }
-              : ot === 'dissolve' || o.position === 'center'
-                ? { opacity: hidden ? 0 : 1, transform: hidden && ot !== 'dissolve' ? from : 'none', transition: `opacity ${tt}, transform ${tt}` }
-                : { transform: hidden ? from : 'none', visibility: !o.shown ? 'hidden' : undefined, transition: `transform ${tt}` }
+          const box = overlayBox(o.position, of, w, visTop, visH)
           return (
-            <div key={o.key} className={`present-overlay ${o.position}`} style={{ left, top, width: ow, height: oh, ...os }}>
-              <iframe ref={ref(o.key)} title={of.name} src={`canvas://project/${of.file}?present=1&k=${o.key}`} width={ow} height={oh} />
+            <div key={o.key} className={`present-overlay ${o.position}`} style={{ ...box, ...overlayStyle(o) }}>
+              <iframe ref={ref(o.key)} title={of.name} src={`canvas://project/${of.file}?present=1&k=${o.key}`} width={box.width} height={box.height} />
             </div>
           )
         })}
