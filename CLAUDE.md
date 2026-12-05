@@ -11,4 +11,4 @@ Decisions already made (don't re-litigate):
 - Minimise AI token usage: deterministic work belongs in app code or the `canvas` CLI.
 - The app is named Shifty (renamed from the placeholder "driftcanvas" on 2026-11-29; the repo folder keeps the old name).
 
-Next task: Step 5 of the build order (in-app editing; spec in PLAN.md).
+Next task: see the Status checklist in PLAN.md (open items are listed there).

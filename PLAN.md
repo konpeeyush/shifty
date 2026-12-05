@@ -399,8 +399,7 @@ Electron `capturePage` for screenshots.
   - Known, not changed: the Canvas/Design switch is centred on the window and covers the right
     panel's first row when the agent sidebar is open; all toasts use the error style.
 
-- [ ] Prototype Preview (2026-12-05, follow-up to #24), branch feat/prototype-preview (stacked on
-  feat/project-tools), not committed yet; follow-up issue drafted, not created yet
+- [x] Prototype Preview (2026-12-05, follow-up to #24), PR #26 (merged)
   - Inspector Preview (`PrototypePreview.tsx`): a small player in the Prototype section (navigate
     and overlay actions) plays the selected layer's interaction from its frame to the destination,
     with a tap on the layer first. Replays (120 ms after the last change) when animation, direction,
@@ -417,6 +416,11 @@ Electron `capturePage` for screenshots.
     room; the token list is a portal kept inside the window (was clipped by the inspector) and
     only offers size-like tokens in number fields; Select menus are moved and sized to stay inside
     the window (`fitPopover`).
+
+- [ ] Release 1.2.0 (2026-12-05): PRs #21 #22 #23 #25 #26 merged into main (fast-forward, so the
+  commits keep their SHAs); CHANGELOG.md added (1.0.0 → 1.2.0). Tag v1.2.0 runs the Release workflow
+  (draft release); then add the release notes and publish. Open: #19 (signing, skipped for now) and
+  the #24 follow-up issue (drafted, not created yet).
 
 ## App spec — Figma-style editor (Refero research, 2026-11-28)
 References: Figma UI3 file view (left Pages + Layers, bottom floating toolbar, right
