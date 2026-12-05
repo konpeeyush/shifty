@@ -756,29 +756,6 @@ kbd {
   padding: 0 4px;
 }
 
-.size-field {
-  display: flex;
-  min-width: 0;
-}
-
-.size-field .field {
-  flex: 1;
-  border-top-right-radius: 0;
-  border-bottom-right-radius: 0;
-}
-
-.mode {
-  width: 52px;
-  height: 28px;
-  border: 0;
-  border-left: 1px solid var(--bg);
-  border-radius: 0 5px 5px 0;
-  background: #ffffff0d;
-  color: var(--dim);
-  font: inherit;
-  font-size: 10px;
-}
-
 .chip {
   flex: 1;
   min-width: 0;
@@ -825,13 +802,16 @@ kbd {
 .token-menu { position: relative; display: inline-flex; }
 
 .token-list {
-  right: 0;
-  top: 100%;
-  z-index: 10;
+  position: fixed;
+  z-index: 1000;
   max-height: 320px;
   overflow: auto;
   min-width: 240px;
+  max-width: 320px;
 }
+.token-list .menu-item { gap: 12px; }
+.token-list .token-name { flex: none; }
+.token-list .menu-item .dim { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .token-name {
   display: inline-flex;
@@ -999,10 +979,12 @@ kbd {
 .sel-color .dim { margin-left: auto; }
 
 .inspector { width: 280px; }
-.field .token-menu { display: none; }
-.field:hover .token-menu,
-.field:focus-within .token-menu { display: inline-flex; }
-.mode { width: 46px; padding: 0 2px; }
+/* The token button sits over the end of the field on hover, so it never takes room from the number being typed. */
+.field { position: relative; }
+.field .token-menu { display: none; position: absolute; right: 1px; top: 1px; bottom: 1px; align-items: center; border-radius: 0 4px 4px 0; --field-bg: color-mix(in srgb, var(--panel), white 5%); background: var(--field-bg); box-shadow: -8px 0 8px -2px var(--field-bg); }
+.field .token-menu .icon-btn { height: 100%; }
+.field:hover:not(:focus-within) .token-menu,
+.field .token-menu.open { display: inline-flex; }
 .sub-label { color: var(--dim); font-size: 10px; margin-top: 2px; }
 
 /* ---------- icons never shrink; icon buttons have no UA padding ---------- */
@@ -1030,18 +1012,9 @@ svg { flex-shrink: 0; }
 .select-trigger:focus-visible { outline: none; border-color: var(--accent); }
 .select-trigger:disabled { opacity: 0.5; }
 .select-trigger.full { width: 100%; }
+.select-trigger.size-mode { color: var(--dim); }
 .select-value { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .select-caret { color: var(--dim); }
-
-.select-trigger.mode {
-  width: 58px;
-  flex-shrink: 0;
-  border-left: 1px solid var(--bg);
-  border-radius: 0 5px 5px 0;
-  color: var(--dim);
-  font-size: 10px;
-  padding: 0 4px 0 6px;
-}
 
 .select-trigger.agent-select {
   min-width: 140px;

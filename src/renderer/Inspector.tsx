@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import {
   DEFAULT_DURATION,
   DIRECTIONS,
@@ -28,7 +29,7 @@ import type { AlignKind } from './useEditing'
 import { SHADER_PRESETS, type ShaderPreset } from '../shared/shaders'
 import { FontPicker } from './FontPicker'
 import { Icon } from './icons'
-import { Select } from './Select'
+import { Select, fitPopover } from './Select'
 import { Checkbox, ColorPicker, Slider } from './controls'
 import { PrototypePreview } from './PrototypePreview'
 
@@ -527,6 +528,8 @@ function withAlpha(hex: string, alpha: number) {
   const n = parseInt(hex.slice(1), 16)
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${r1(alpha / 100)})`
 }
+/** Tokens a number field can use: lengths and numbers (not colours or font stacks). */
+const isSizeToken = (t: Token) => /^(-?[\d.]|calc\(|clamp\(|min\(|max\()/i.test(t.value.trim())
 const isColorToken = (t: Token) => /^(#|rgb|hsl|oklch|lab|color\()/i.test(t.value) || /color/i.test(t.name)
 
 interface Shadow {
@@ -553,38 +556,61 @@ const shadowCss = (s: Shadow) => `${s.inset ? 'inset ' : ''}${s.x}px ${s.y}px ${
 function TokenMenu({ tokens, onPick }: { tokens: Token[]; onPick: (name: string) => void }) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLSpanElement>(null)
+  const list = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!open) return
-    const close = (e: PointerEvent) => !ref.current?.contains(e.target as Node) && setOpen(false)
-    window.addEventListener('pointerdown', close)
-    return () => window.removeEventListener('pointerdown', close)
+    const close = (e: Event) => {
+      const t = e.target as Node
+      if (!ref.current?.contains(t) && !list.current?.contains(t)) setOpen(false)
+    }
+    const onScroll = (e: Event) => !list.current?.contains(e.target as Node) && setOpen(false)
+    window.addEventListener('pointerdown', close, true)
+    window.addEventListener('scroll', onScroll, true)
+    return () => {
+      window.removeEventListener('pointerdown', close, true)
+      window.removeEventListener('scroll', onScroll, true)
+    }
+  }, [open])
+  // In a portal (fixed, kept inside the window) so the inspector's scrolling and borders never clip it.
+  useLayoutEffect(() => {
+    const r = ref.current?.getBoundingClientRect()
+    if (open && list.current && r) fitPopover(list.current, r, 'right')
   }, [open])
   if (!tokens.length) return null
   return (
-    <span className="token-menu" ref={ref}>
-      <button className="icon-btn" title="Use a token from tokens.css" onClick={() => setOpen((o) => !o)}>
+    <span className={`token-menu${open ? ' open' : ''}`} ref={ref}>
+      <button
+        className="icon-btn"
+        title="Use a token from tokens.css"
+        onClick={(e) => {
+          e.preventDefault()
+          setOpen((o) => !o)
+        }}
+      >
         <Icon name="token" size={13} />
       </button>
-      {open && (
-        <div className="menu token-list">
-          {tokens.map((t) => (
-            <button
-              key={t.name}
-              className="menu-item"
-              onClick={() => {
-                onPick(t.name)
-                setOpen(false)
-              }}
-            >
-              <span className="token-name">
-                {isColorToken(t) && <span className="swatch tiny" style={{ background: t.value }} />}
-                {t.name.replace(/^--/, '')}
-              </span>
-              <span className="dim">{t.value}</span>
-            </button>
-          ))}
-        </div>
-      )}
+      {open &&
+        createPortal(
+          <div className="menu token-list" ref={list}>
+            {tokens.map((t) => (
+              <button
+                key={t.name}
+                className="menu-item"
+                onClick={() => {
+                  onPick(t.name)
+                  setOpen(false)
+                }}
+              >
+                <span className="token-name">
+                  {isColorToken(t) && <span className="swatch tiny" style={{ background: t.value }} />}
+                  {t.name.replace(/^--/, '')}
+                </span>
+                <span className="dim">{t.value}</span>
+              </button>
+            ))}
+          </div>,
+          document.body
+        )}
     </span>
   )
 }
@@ -661,7 +687,7 @@ function Num({ label, raw, value, unit = 'px', step = 1, min, max, disabled, tit
           }}
         />
       )}
-      {tokens && !disabled && <TokenMenu tokens={tokens} onPick={(n) => onCommit(`var(${n})`)} />}
+      {tokens && !disabled && <TokenMenu tokens={tokens.filter(isSizeToken)} onPick={(n) => onCommit(`var(${n})`)} />}
     </label>
   )
 }
@@ -887,27 +913,28 @@ export function Inspector(props: Props) {
   }
 
   const sizeField = (axis: 'width' | 'height', label: string) => (
-    <div className="size-field">
-      <Num
-        label={label}
-        raw={inline[axis]}
-        value={axis === 'width' ? rect.width : rect.height}
-        min={0}
-        tokens={tokens}
-        onCommit={(v) => (v && /^-?[\d.]+px$/.test(v) ? setSize(axis, 'fixed', num(v)) : set({ [axis]: v }))}
-      />
-      <Select<SizeMode>
-        className="mode"
-        value={node.sizing[axis]}
-        onChange={(m) => setSize(axis, m)}
-        title="Fixed / Hug contents / Fill container"
-        options={[
-          { value: 'fixed', label: 'Fixed', hint: `${r1(axis === 'width' ? rect.width : rect.height)}` },
-          { value: 'fit', label: 'Fit', hint: 'Hug contents' },
-          { value: 'fill', label: 'Fill', hint: 'Fill container' }
-        ]}
-      />
-    </div>
+    <Num
+      label={label}
+      raw={inline[axis]}
+      value={axis === 'width' ? rect.width : rect.height}
+      min={0}
+      tokens={tokens}
+      onCommit={(v) => (v && /^-?[\d.]+px$/.test(v) ? setSize(axis, 'fixed', num(v)) : set({ [axis]: v }))}
+    />
+  )
+  /** Fixed / Fit / Fill, on its own row under W and H so the numbers keep the full width. */
+  const sizeMode = (axis: 'width' | 'height') => (
+    <Select<SizeMode>
+      className="full size-mode"
+      value={node.sizing[axis]}
+      onChange={(m) => setSize(axis, m)}
+      title={`${axis === 'width' ? 'Width' : 'Height'}: fixed, hug contents or fill container`}
+      options={[
+        { value: 'fixed', label: 'Fixed', hint: `${r1(axis === 'width' ? rect.width : rect.height)}` },
+        { value: 'fit', label: 'Fit', hint: 'Hug contents' },
+        { value: 'fill', label: 'Fill', hint: 'Fill container' }
+      ]}
+    />
   )
 
   // ----- flex alignment (3×3 grid) -----
@@ -1090,6 +1117,10 @@ export function Inspector(props: Props) {
         <div className="grid2">
           {sizeField('width', 'W')}
           {sizeField('height', 'H')}
+        </div>
+        <div className="grid2">
+          {sizeMode('width')}
+          {sizeMode('height')}
         </div>
         <div className="sub-label">Padding</div>
         <div className="grid2">

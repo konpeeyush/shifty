@@ -399,6 +399,25 @@ Electron `capturePage` for screenshots.
   - Known, not changed: the Canvas/Design switch is centred on the window and covers the right
     panel's first row when the agent sidebar is open; all toasts use the error style.
 
+- [ ] Prototype Preview (2026-12-05, follow-up to #24), branch feat/prototype-preview (stacked on
+  feat/project-tools), not committed yet; follow-up issue drafted, not created yet
+  - Inspector Preview (`PrototypePreview.tsx`): a small player in the Prototype section (navigate
+    and overlay actions) plays the selected layer's interaction from its frame to the destination,
+    with a tap on the layer first. Replays (120 ms after the last change) when animation, direction,
+    easing, duration or overlay position change; click to play again; "Preview" toggle remembered
+    (`shifty.protoPreview`). Frames load with `?present=1` (same frame script, waits for fonts/
+    images/shaders), reload when another layer or destination is picked; replies use string ids
+    so they can't be taken for Present's or the canvas's numeric ones.
+  - `motion.ts`: Present's animation code (specs, easing curves, pane and overlay styles, overlay
+    placement, devices) shared by Present and the Preview.
+  - Fixed: a pushed-away screen used its own arrival timing (from the first screen it vanished at
+    once); it now leaves with the incoming screen's timing.
+  - Inspector fixes from testing: W/H get a full row with Fixed / Fit / Fill on their own row; the
+    token button floats over a number field on hover (hidden while typing) instead of taking its
+    room; the token list is a portal kept inside the window (was clipped by the inspector) and
+    only offers size-like tokens in number fields; Select menus are moved and sized to stay inside
+    the window (`fitPopover`).
+
 ## App spec — Figma-style editor (Refero research, 2026-11-28)
 References: Figma UI3 file view (left Pages + Layers, bottom floating toolbar, right
 Design/Prototype inspector with Position, Layout, Appearance, Fill, Stroke, Effects,

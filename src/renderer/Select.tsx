@@ -23,6 +23,33 @@ interface Props<T extends string> {
   menuWidth?: number
 }
 
+const EDGE = 8
+
+/**
+ * Keeps a fixed-position popover inside the window: below its anchor (above when there is more
+ * room there), aligned to the anchor's left or right edge, moved in from the window's sides, and
+ * no taller than the space it has (it scrolls instead).
+ */
+export function fitPopover(menu: HTMLElement, anchor: DOMRect, align: 'left' | 'right' = 'left') {
+  menu.style.maxHeight = ''
+  const natural = Math.min(menu.scrollHeight, 320)
+  const below = window.innerHeight - anchor.bottom - EDGE - 4
+  const above = anchor.top - EDGE - 4
+  const up = natural > below && above > below
+  menu.style.maxHeight = `${Math.max(80, Math.min(320, up ? above : below))}px`
+  if (up) {
+    menu.style.top = ''
+    menu.style.bottom = `${window.innerHeight - anchor.top + 4}px`
+  } else {
+    menu.style.bottom = ''
+    menu.style.top = `${anchor.bottom + 4}px`
+  }
+  menu.classList.toggle('up', up)
+  const w = menu.offsetWidth
+  const want = align === 'right' ? anchor.right - w : anchor.left
+  menu.style.left = `${Math.max(EDGE, Math.min(want, window.innerWidth - w - EDGE))}px`
+}
+
 /**
  * App dropdown (no native <select>): a button + a popover list rendered in a portal so it
  * is never clipped by scrolling panels. Keyboard: ↑/↓, Enter, Esc, type-to-jump.
@@ -51,6 +78,12 @@ export function Select<T extends string>(props: Props<T>) {
     setActive(Math.max(0, options.findIndex((o) => o.value === value)))
     setOpen(true)
   }
+
+  // Once rendered, the menu knows its real size: keep it inside the window.
+  useLayoutEffect(() => {
+    const r = btn.current?.getBoundingClientRect()
+    if (open && menu.current && r) fitPopover(menu.current, r)
+  }, [open, pos, options.length])
 
   useLayoutEffect(() => {
     if (open) menu.current?.querySelector<HTMLElement>('.select-option.active')?.scrollIntoView({ block: 'nearest' })
