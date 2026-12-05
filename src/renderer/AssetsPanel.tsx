@@ -1,14 +1,105 @@
 import { useEffect, useRef, useState } from 'react'
+import type { ComponentInfo } from '../shared/types'
 import { Icon } from './icons'
 import { Select } from './Select'
 
 /** Drag type for icons dragged from the panel onto the canvas (value: SVG markup). */
 export const ICON_DRAG = 'application/x-shifty-svg'
+/** Drag type for components dragged onto the canvas (value: component name). */
+export const COMPONENT_DRAG = 'application/x-shifty-component'
 
 interface Props {
   /** Reloads the project's icon set when the project changes */
   projectRoot: string
   onInsert: (svg: string) => void
+  /** Insert an instance of a component into the selection */
+  onInsertComponent: (name: string) => void
+  /** Open the main component (Components page) */
+  onOpenComponent: (file: string) => void
+}
+
+/** Scaled live preview of a main component. */
+function ComponentThumb({ c }: { c: ComponentInfo }) {
+  const W = 104
+  const H = 64
+  const k = Math.min(W / c.width, H / c.height, 1)
+  return (
+    <div className="comp-thumb">
+      <iframe
+        title={c.title}
+        tabIndex={-1}
+        loading="lazy"
+        src={`canvas://project/${c.file}?v=${c.version}`}
+        width={c.width}
+        height={c.height}
+        style={{ transform: `scale(${k})`, left: (W - c.width * k) / 2, top: (H - c.height * k) / 2 }}
+      />
+    </div>
+  )
+}
+
+/** Components section of the Assets tab: the project's main components. */
+function ComponentList({ projectRoot, onInsertComponent, onOpenComponent }: Pick<Props, 'projectRoot' | 'onInsertComponent' | 'onOpenComponent'>) {
+  const [list, setList] = useState<ComponentInfo[]>([])
+  const [open, setOpen] = useState(() => localStorage.getItem('componentsOpen') !== '0')
+  useEffect(() => {
+    const load = () => window.api.listComponents().then(setList)
+    load()
+    return window.api.onProjectChanged((paths) => {
+      if (!paths || paths.some((p) => p.path.startsWith('components') || p.path.startsWith('design/'))) load()
+    })
+  }, [projectRoot])
+  return (
+    <div className="panel-section">
+      <div className="panel-head">
+        <button
+          className="section-toggle"
+          aria-expanded={open}
+          onClick={() => {
+            localStorage.setItem('componentsOpen', open ? '0' : '1')
+            setOpen(!open)
+          }}
+        >
+          <span className={`chevron${open ? ' open' : ''}`}>
+            <Icon name="chevron" size={10} strokeWidth={2} />
+          </span>
+          Components
+        </button>
+        {!!list.length && <span className="dim">{list.length}</span>}
+      </div>
+      {open && !list.length && (
+        <div className="assets-hint dim">
+          Right-click a layer → <b>Create component</b> (⌥⌘K). Components live in <code>components/</code>; edit one and every
+          instance updates.
+        </div>
+      )}
+      {open && !!list.length && (
+        <div className="comp-grid">
+          {list.map((c) => (
+            <button
+              key={c.name}
+              className="comp-cell"
+              title={`${c.title} — click to insert, drag onto the canvas, double-click to edit the main component`}
+              draggable
+              onDragStart={(e) => {
+                e.dataTransfer.setData(COMPONENT_DRAG, c.name)
+                e.dataTransfer.effectAllowed = 'copy'
+              }}
+              onClick={() => onInsertComponent(c.name)}
+              onDoubleClick={() => onOpenComponent(c.file)}
+            >
+              <ComponentThumb c={c} />
+              <span className="comp-name">
+                <Icon name="component" size={11} />
+                <span>{c.title}</span>
+              </span>
+              <span className="comp-count dim">{c.instances ? `${c.instances} in use` : 'unused'}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
 }
 
 type SetInfo = { id: string; label: string; license: string; count: number }
@@ -30,7 +121,7 @@ function NumberInput({ value, min, max, onCommit }: { value: number; min: number
  * icon to insert it into the selection (or drag it onto the canvas). Icons are inline SVG with
  * currentColor, so they follow the text color.
  */
-export function AssetsPanel({ projectRoot, onInsert }: Props) {
+export function AssetsPanel({ projectRoot, onInsert, onInsertComponent, onOpenComponent }: Props) {
   const [sets, setSets] = useState<SetInfo[]>([])
   const [set, setSet] = useState('hugeicons')
   const [query, setQuery] = useState('')
@@ -58,6 +149,7 @@ export function AssetsPanel({ projectRoot, onInsert }: Props) {
 
   return (
     <div className="assets-panel">
+      <ComponentList projectRoot={projectRoot} onInsertComponent={onInsertComponent} onOpenComponent={onOpenComponent} />
       <div className="panel-section">
         <div className="panel-head">
           <span>Icons</span>

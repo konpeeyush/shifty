@@ -6,8 +6,13 @@
  * Messages in:  { dc: 'hit', id, x, y } | { dc: 'query', id, selector } | { dc: 'tree', id }
  *               | { dc: 'styles', id, selector } | { dc: 'preview', id, selector, changes }
  *               | { dc: 'editText', id, selector } | { dc: 'marquee', id, rect }
+ *               | { dc: 'links', id } | { dc: 'pins', id, items }
+ *               | { dc: 'layout', id } | { dc: 'smart', id, from, duration, easing } (Smart Animate)
+ *               | { dc: 'hotspots', id, on } (Present: outline what's clickable)
  * Messages out: { dc: 'reply', id, data } | { dc: 'ready' }
  *               | { dc: 'textCommit', selector, html } | { dc: 'textCancel', selector }
+ *               | { dc: 'navigate', ...interaction } (Present mode: a linked layer's trigger fired)
+ *               | { dc: 'key', key } (Present mode: Esc / ← / → / Backspace pressed in the frame)
  */
 export const INSPECTOR_JS = String.raw`
 (() => {
@@ -100,12 +105,36 @@ export const INSPECTOR_JS = String.raw`
     return 'fit';
   };
 
+  // Prototype interaction of a layer (same rules as interactionOf in shared/types.ts).
+  const pick = (v, all, d) => (all.indexOf(v) === -1 ? d : v);
+  const linkOf = (el) => {
+    const to = el.getAttribute('data-link');
+    if (!to) return null;
+    const g = (n) => el.getAttribute(n);
+    const tr = g('data-transition');
+    return {
+      to,
+      trigger: pick(g('data-trigger'), ['click', 'hover', 'press', 'delay'], 'click'),
+      delay: Math.max(0, Number(g('data-delay')) || 800),
+      overlay: g('data-open') === 'overlay',
+      position: pick(g('data-position'), ['center', 'bottom', 'top', 'left', 'right'], 'center'),
+      transition: tr === 'slide' ? 'push' : pick(tr, ['instant', 'dissolve', 'push', 'move-in', 'smart'], 'instant'),
+      direction: pick(g('data-direction'), ['right', 'left', 'bottom', 'top'], 'right'),
+      duration: Math.max(0, Number(g('data-duration')) || 300),
+      easing: pick(g('data-easing'), ['ease-out', 'ease-in-out', 'ease-in', 'linear', 'spring'], 'ease-out')
+    };
+  };
+
   const info = (el) => {
     if (!el) return null;
     const r = el.getBoundingClientRect();
     const html = el.outerHTML;
     const parent = el.parentElement && el.parentElement !== document.body ? el.parentElement : null;
+    const inst = el.closest('[data-component]');
     return {
+      instance: inst ? { name: inst.getAttribute('data-component'), selector: selectorOf(inst) } : null,
+      link: linkOf(el),
+      fixed: pick(el.getAttribute('data-fixed'), ['top', 'bottom'], null),
       parentRect: parent ? rectOf(parent) : null,
       isText: isText(el),
       absolute: /^(absolute|fixed)$/.test(getComputedStyle(el).position),
@@ -129,7 +158,7 @@ export const INSPECTOR_JS = String.raw`
         if (selectable(c) === c) kids.push(tree(c, depth + 1));
       }
     }
-    return { selector: selectorOf(el), name: nameOf(el), tag: el.tagName.toLowerCase(), text, hidden: getComputedStyle(el).display === 'none', locked: el.hasAttribute('data-locked'), children: kids };
+    return { selector: selectorOf(el), name: nameOf(el), tag: el.tagName.toLowerCase(), text, hidden: getComputedStyle(el).display === 'none', locked: el.hasAttribute('data-locked'), component: el.getAttribute('data-component') || undefined, children: kids };
   };
 
   // Drag-to-select inside a frame: the layers the box touches, at the shallowest level with
@@ -254,6 +283,167 @@ export const INSPECTOR_JS = String.raw`
     try { return selectable(document.querySelector(selector)); } catch { return null; }
   };
 
+  const snippetOf = (el) => (el.innerText || el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 60);
+
+  // Comment pins: the layer each comment points at. If the selector now hits a different layer
+  // (the design changed), find it again by its layer path, then by its text.
+  const pins = (items) => items.map((it) => {
+    if (!it.selector) return { id: it.id, rect: null, selector: null, found: true };
+    const same = (el) => !!el && (!it.path || pathOf(el) === it.path || (!!it.snippet && snippetOf(el) === it.snippet));
+    let el = find(it.selector);
+    if (!same(el)) {
+      const all = Array.prototype.filter.call(document.body.querySelectorAll('*'), (e) => selectable(e) === e);
+      el = (it.path && all.find((e) => pathOf(e) === it.path)) || (it.snippet && all.find((e) => isText(e) && snippetOf(e) === it.snippet)) || null;
+    }
+    return el
+      ? { id: it.id, rect: rectOf(el), selector: selectorOf(el), path: pathOf(el), snippet: isText(el) ? snippetOf(el) : it.snippet, found: true }
+      : { id: it.id, rect: null, selector: it.selector, found: false };
+  });
+
+  // Present mode (the frame is loaded with ?present): triggers on linked layers ask the app to
+  // navigate; clicks elsewhere flash what's clickable; data-fixed layers stay put while scrolling.
+  const PRESENT = /[?&]present\b/.test(location.search);
+  if (PRESENT) {
+    const st = document.createElement('style');
+    st.textContent = '[data-link]:not([data-trigger="delay"]) { cursor: pointer; }' +
+      'html { scrollbar-width: none; } html::-webkit-scrollbar { display: none; }' +
+      '.__shifty-hint { position: fixed; z-index: 2147483647; pointer-events: none; border-radius: 4px; background: rgba(13,153,255,.18); box-shadow: 0 0 0 2px rgba(13,153,255,.85); animation: __shifty-hint 900ms ease-out forwards; }' +
+      '@keyframes __shifty-hint { 0%, 55% { opacity: 1; } 100% { opacity: 0; } }' +
+      'html.__shifty-hot [data-link]:not([data-trigger="delay"]) { outline: 2px solid rgba(13,153,255,.55) !important; outline-offset: -2px !important; transition: outline-color 120ms; }' +
+      'html.__shifty-hot [data-link]:not([data-trigger="delay"]):hover { outline-color: rgba(13,153,255,1) !important; }';
+    document.head.appendChild(st);
+    const target = (e) => e.target && e.target.closest && e.target.closest('[data-link]');
+    const fire = (el) => parent.postMessage(Object.assign({ dc: 'navigate' }, linkOf(el)), '*');
+    const hint = () => {
+      document.querySelectorAll('[data-link]').forEach((el) => {
+        if (linkOf(el).trigger === 'delay') return;
+        const r = el.getBoundingClientRect();
+        if (!r.width || !r.height) return;
+        const d = document.createElement('div');
+        d.className = '__shifty-hint';
+        d.style.cssText = 'left:' + r.left + 'px;top:' + r.top + 'px;width:' + r.width + 'px;height:' + r.height + 'px';
+        document.body.appendChild(d);
+        setTimeout(() => d.remove(), 950);
+      });
+    };
+    addEventListener('click', (e) => {
+      const el = target(e);
+      e.preventDefault();
+      if (!el) return hint();
+      if (linkOf(el).trigger === 'click') fire(el);
+    }, true);
+    addEventListener('pointerdown', (e) => {
+      const el = target(e);
+      if (el && linkOf(el).trigger === 'press') fire(el);
+    }, true);
+    // Focus is in the frame after a click: hand Present's keys to the app.
+    addEventListener('keydown', (e) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || !/^(Escape|ArrowLeft|ArrowRight|Backspace)$/.test(e.key)) return;
+      const t = e.target;
+      if (t && (t.isContentEditable || /^(input|textarea|select)$/i.test(t.tagName))) return;
+      e.preventDefault();
+      parent.postMessage({ dc: 'key', key: e.key }, '*');
+    }, true);
+    addEventListener('mouseover', (e) => {
+      const el = target(e);
+      if (el && linkOf(el).trigger === 'hover' && !(e.relatedTarget && el.contains(e.relatedTarget))) fire(el);
+    }, true);
+    const start = () => {
+      // Fixed layers only matter when the frame scrolls in its viewport.
+      const H = document.documentElement.scrollHeight;
+      if (H <= innerHeight + 1) return;
+      document.querySelectorAll('[data-fixed]').forEach((el) => {
+        const r = el.getBoundingClientRect();
+        const cs = getComputedStyle(el);
+        if (cs.position === 'static' || cs.position === 'relative') {
+          const ph = document.createElement('div');
+          ph.style.cssText = 'flex: none; width:' + r.width + 'px; height:' + r.height + 'px; margin:' + cs.margin;
+          el.parentNode.insertBefore(ph, el);
+        }
+        const top = el.getAttribute('data-fixed') === 'top';
+        Object.assign(el.style, { position: 'fixed', left: r.left + 'px', width: r.width + 'px', right: 'auto', margin: '0', zIndex: '1000' });
+        if (top) Object.assign(el.style, { top: r.top + scrollY + 'px', bottom: 'auto' });
+        else Object.assign(el.style, { top: 'auto', bottom: Math.max(0, H - (r.bottom + scrollY)) + 'px' });
+      });
+    };
+    if (document.readyState === 'complete') start();
+    else addEventListener('load', start);
+    // Delay triggers count from when the screen is shown (after "ready"), not from loading.
+    window.__shiftyDelays = () => document.querySelectorAll('[data-link][data-trigger="delay"]').forEach((el) => setTimeout(() => fire(el), linkOf(el).delay));
+  }
+
+  // Smart Animate: layers are matched by layer-name (or their path when a name repeats).
+  const smartLayers = () => {
+    const els = Array.prototype.slice.call(document.body.querySelectorAll('[layer-name]'));
+    const count = {};
+    els.forEach((el) => { const n = el.getAttribute('layer-name'); count[n] = (count[n] || 0) + 1; });
+    // The frame's root always matches the other frame's root, so unmatched layers fade in on it
+    // (instead of the whole screen fading).
+    const root = document.body.firstElementChild;
+    return els.map((el) => ({ el, key: el === root ? '__root' : count[el.getAttribute('layer-name')] === 1 ? el.getAttribute('layer-name') : pathOf(el) }));
+  };
+  const smartLayout = () => {
+    const out = {};
+    smartLayers().forEach(({ el, key }) => {
+      const r = el.getBoundingClientRect();
+      const cs = getComputedStyle(el);
+      out[key] = { x: r.left, y: r.top, w: r.width, h: r.height, o: cs.opacity, bg: cs.backgroundColor, c: cs.color, br: cs.borderRadius };
+    });
+    return out;
+  };
+  // Starts the new frame where the old one's matching layers were, then animates them home.
+  const smartPlay = (from, duration, easing) => {
+    const now = smartLayers().map((l) => {
+      const r = l.el.getBoundingClientRect();
+      const cs = getComputedStyle(l.el);
+      return Object.assign(l, { r, cs: { o: cs.opacity, bg: cs.backgroundColor, c: cs.color, br: cs.borderRadius } });
+    });
+    const moved = new Set();
+    const fresh = new Set();
+    now.forEach((l) => {
+      const a = from[l.key];
+      if (!a) return fresh.add(l.el);
+      const same = Math.abs(a.x - l.r.left) < 0.5 && Math.abs(a.y - l.r.top) < 0.5 && Math.abs(a.w - l.r.width) < 0.5 && Math.abs(a.h - l.r.height) < 0.5;
+      if (!same || a.o !== l.cs.o || a.bg !== l.cs.bg || a.c !== l.cs.c || a.br !== l.cs.br) moved.add(l.el);
+    });
+    const outer = (el, set) => { for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) if (set.has(p) || moved.has(p)) return false; return true; };
+    const anim = [];
+    now.forEach((l) => {
+      const el = l.el;
+      const keep = { transform: el.style.transform, transformOrigin: el.style.transformOrigin, transition: el.style.transition, opacity: el.style.opacity, backgroundColor: el.style.backgroundColor, color: el.style.color, borderRadius: el.style.borderRadius };
+      if (moved.has(el) && outer(el, moved)) {
+        const a = from[l.key];
+        const sx = l.r.width ? a.w / l.r.width : 1;
+        const sy = l.r.height ? a.h / l.r.height : 1;
+        el.style.transition = 'none';
+        el.style.transformOrigin = '0 0';
+        el.style.transform = 'translate(' + (a.x - l.r.left) + 'px,' + (a.y - l.r.top) + 'px) scale(' + sx + ',' + sy + ') ' + (keep.transform || '');
+        el.style.opacity = a.o;
+        if (a.bg !== l.cs.bg) el.style.backgroundColor = a.bg;
+        if (a.c !== l.cs.c) el.style.color = a.c;
+        if (a.br !== l.cs.br) el.style.borderRadius = a.br;
+        anim.push([el, keep]);
+      } else if (fresh.has(el) && outer(el, fresh)) {
+        el.style.transition = 'none';
+        el.style.opacity = '0';
+        anim.push([el, keep]);
+      }
+    });
+    void document.body.offsetWidth;
+    requestAnimationFrame(() => {
+      const t = duration + 'ms ' + easing;
+      anim.forEach(([el, keep]) => {
+        el.style.transition = ['transform', 'opacity', 'background-color', 'color', 'border-radius'].map((p) => p + ' ' + t).join(', ');
+        el.style.transform = keep.transform;
+        el.style.opacity = keep.opacity;
+        el.style.backgroundColor = keep.backgroundColor;
+        el.style.color = keep.color;
+        el.style.borderRadius = keep.borderRadius;
+      });
+      setTimeout(() => anim.forEach(([el, keep]) => { el.style.transition = keep.transition; el.style.transformOrigin = keep.transformOrigin; }), duration + 60);
+    });
+  };
+
   addEventListener('message', (e) => {
     const m = e.data;
     if (!m || typeof m !== 'object' || !m.dc || !e.source) return;
@@ -284,12 +474,40 @@ export const INSPECTOR_JS = String.raw`
       }
     }
     else if (m.dc === 'editText') data = editText(find(m.selector), m.selector);
+    else if (m.dc === 'links') data = Array.prototype.map.call(document.querySelectorAll('[data-link]'), (el) => {
+      const l = linkOf(el);
+      return { selector: selectorOf(el), rect: rectOf(el), to: l.to, transition: l.transition, trigger: l.trigger, delay: l.delay, overlay: l.overlay };
+    }).filter((l) => l.rect.width > 0 || l.rect.height > 0);
+    else if (m.dc === 'pins') data = pins(Array.isArray(m.items) ? m.items : []);
+    else if (m.dc === 'layout') data = smartLayout();
+    else if (m.dc === 'smart') { smartPlay(m.from || {}, Number(m.duration) || 300, String(m.easing || 'ease-out')); data = true; }
+    else if (m.dc === 'hotspots') { document.documentElement.classList.toggle('__shifty-hot', !!m.on); data = true; }
     else if (m.dc === 'tree') data = Array.prototype.filter.call(document.body.children, (c) => selectable(c) === c).map((c) => tree(c, 0));
     else return;
     e.source.postMessage({ dc: 'reply', id: m.id, data }, '*');
   });
 
-  const ready = () => parent.postMessage({ dc: 'ready' }, '*');
+  // In Present mode the screen is only shown once its fonts, images and shaders are in
+  // (at most 2.5 s), so nothing pops in after it appears.
+  const loaded = () => {
+    const urls = new Set();
+    document.querySelectorAll('[style*="url("]').forEach((el) => {
+      const re = /url\(\s*['"]?([^'")]+)['"]?\s*\)/g;
+      let mm;
+      while ((mm = re.exec(el.getAttribute('style') || ''))) urls.add(mm[1]);
+    });
+    const img = (src) => { const i = new Image(); i.src = src; return i.decode().catch(() => 0); };
+    const imgs = Array.prototype.map.call(document.images, (i) => { i.loading = 'eager'; return i.decode().catch(() => 0); });
+    const shaders = window.__shiftyShadersReady ? window.__shiftyShadersReady().catch(() => 0) : 0;
+    return Promise.race([
+      Promise.all([document.fonts ? document.fonts.ready : 0, shaders].concat(imgs, Array.from(urls).map(img))),
+      new Promise((r) => setTimeout(r, 2500))
+    ]);
+  };
+  const ready = () => (PRESENT ? loaded() : Promise.resolve()).then(() => {
+    parent.postMessage({ dc: 'ready' }, '*');
+    if (window.__shiftyDelays) window.__shiftyDelays();
+  });
   if (document.readyState === 'complete') ready();
   else addEventListener('load', ready);
 })();

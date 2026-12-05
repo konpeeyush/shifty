@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { FRAME_PRESETS, type FramePreset } from '../shared/types'
 import { Icon } from './icons'
 
-export type Tool = 'move' | 'hand' | 'frame' | 'rect' | 'text'
+export type Tool = 'move' | 'hand' | 'frame' | 'rect' | 'text' | 'comment'
 
 interface Props {
   tool: Tool
@@ -10,9 +10,11 @@ interface Props {
   preset: FramePreset
   onPreset: (p: FramePreset) => void
   onImage: () => void
+  /** Open comments (badge on the Comment tool) */
+  openComments: number
 }
 
-export function Toolbar({ tool, onTool, preset, onPreset, onImage }: Props) {
+export function Toolbar({ tool, onTool, preset, onPreset, onImage, openComments }: Props) {
   const [menu, setMenu] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
 
@@ -33,6 +35,7 @@ export function Toolbar({ tool, onTool, preset, onPreset, onImage }: Props) {
       aria-pressed={tool === t}
     >
       <Icon name={t === 'rect' ? 'rectTool' : t === 'text' ? 'textTool' : t} size={18} />
+      {t === 'comment' && openComments > 0 && <span className="tool-badge">{openComments > 99 ? '99+' : openComments}</span>}
     </button>
   )
 
@@ -74,6 +77,8 @@ export function Toolbar({ tool, onTool, preset, onPreset, onImage }: Props) {
       <button className="tool" onClick={onImage} title="Image (⇧⌘K) — also drop or paste images">
         <Icon name="imageTool" size={18} />
       </button>
+      <span className="tool-sep" />
+      {btn('comment', 'Comment', 'C')}
     </div>
   )
 }

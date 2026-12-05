@@ -120,6 +120,9 @@ saved changes appear instantly.
   template, tips) and \`DESIGN.md\`. Don't re-read them for small edits.
 - Change existing files with small targeted edits; write a new screen in one write.
 - Use \`var(--…)\` from \`tokens.css\`; to restyle everything, change a token, not every file.
+- Use existing components before building new ones: \`ls components/\`, then place one with
+  \`<div data-component="<name>"></div>\` (placement styles only); the app fills it in. Edit
+  \`components/<name>.html\` to change every instance.
 - Icons: insert real ones with \`canvas icon <name>\` (find names with \`canvas icons <word>\`);
   never draw icon paths by hand.
 - Fonts: use only the project's (the --font tokens in \`tokens.css\`); don't add new families or
@@ -143,7 +146,9 @@ Managed by Shifty (overwritten on update). Read when creating new screens.
 - \`references/\`: inspiration images; \`references/references.json\` lists links and notes
   saying what to take from each. Look only at the ones relevant to the task.
 - \`assets/\`: images used in designs; reference them relatively (\`../assets/x.png\`).
-- \`.canvas/\`: app state (selection, frame positions). Read \`selection.json\`; never edit.
+- \`components/<name>.html\`: reusable parts (see Components).
+- \`.canvas/\`: app state (selection, frame positions, comments, history). Read \`selection.json\`;
+  never edit.
 
 ## Frame template
 \`\`\`html
@@ -173,6 +178,34 @@ Managed by Shifty (overwritten on update). Read when creating new screens.
   repeating a raw value.
 - Icons as inline \`<svg>\` from \`canvas icon <name>\` (the project's icon set); images as \`<img>\`
   from \`assets/\`.
+
+## Components
+- A component file is a frame-like document (same template, \`../tokens.css\`) whose first element
+  in \`<body>\` is the component; its artboard meta is its size.
+- Place one with \`<div data-component="card" style="…placement only…"></div>\`: the app fills in
+  the markup and rebuilds every instance when \`components/card.html\` changes. Never copy a
+  component's markup by hand, and give the instance only placement styles (position, left/top,
+  flex, align-self, margin); anything else on it, like a different width, also needs
+  \`data-override="style:width"\`.
+- Inside an instance change only text or images, and list what you changed on that element:
+  \`data-override="text"\` (also \`attr:src\`, \`style:color\`) so updates keep it.
+- A part used on two or more screens (button, card, nav, tab bar) becomes a component first.
+
+## Prototype links
+- Make a layer clickable in Present mode with \`data-link="design/02-signup.html"\` (project path;
+  \`back\` = previous screen, \`close\` = close the overlay, or an https:// URL).
+- Optional, leave out the defaults: \`data-trigger\` click | hover | press | delay (with
+  \`data-delay="1500"\` ms); \`data-transition\` instant | dissolve | push | move-in | smart (Smart
+  Animate: layers with the same unique \`layer-name\` in both frames move into place);
+  \`data-direction\` right | left | bottom | top; \`data-duration\` (ms, 300); \`data-easing\`
+  ease-out | ease-in-out | ease-in | linear | spring.
+- Overlay (sheet, modal, menu): \`data-open="overlay"\` with \`data-position\` center | bottom | top |
+  left | right; the overlay is its own small frame. \`data-fixed="top"\` or \`"bottom"\` keeps a layer
+  in place while a tall frame scrolls. \`<meta name="flow-start" content="Sign up">\` names a flow.
+
+## Review comments
+- The user may send numbered comments ("file → selector: text"; all in \`.canvas/comments.json\`).
+  Fix each with a small edit and reply with one line per number. Don't edit the comments file.
 
 ## Shader fills
 - For animated or textured backgrounds (aurora, lava, clouds, grain, dither, halftone…), use a

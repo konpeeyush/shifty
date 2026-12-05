@@ -22,7 +22,7 @@ function findBody(root: Node): Element | null {
 }
 
 /** Resolves our nth-child selector against the parsed source. */
-function locate(html: string, selector: string): Element {
+export function locate(html: string, selector: string): Element {
   const doc = parse(html, { sourceCodeLocationInfo: true })
   let el = findBody(doc as unknown as Node)
   if (!el) throw new Error('No <body> in file')
@@ -213,9 +213,9 @@ function blockStart(html: string, start: number): number {
   return i > 0 && html[i - 1] !== '\n' ? start : i
 }
 
-const indentAt = (html: string, start: number) => html.slice(blockStart(html, start), start)
+export const indentAt = (html: string, start: number) => html.slice(blockStart(html, start), start)
 
-function reindent(src: string, from: string, to: string): string {
+export function reindent(src: string, from: string, to: string): string {
   return src
     .split('\n')
     .map((line, i) => (i === 0 ? line : line.startsWith(from) ? to + line.slice(from.length) : to + line.trimStart()))

@@ -338,6 +338,67 @@ Electron `capturePage` for screenshots.
   - Rules: icons via `canvas icon`, only the project's fonts; guide documents shader presets.
   - Export: a layer that sticks out of its frame now exports (window grows to fit).
 
+- [x] Project tools (2026-12-05, issues #8 #9 #10 #14 #15 #24), branch feat/project-tools
+  - Components (`src/main/components.ts`): a main is `components/<name>.html` (own artboard
+    meta); an instance is `<div data-component="<name>">` with placement styles only. The app
+    expands instances from the main when either changes (empty placeholders get filled), keeping
+    placement props, root attributes and `data-override` tokens (`text`, `style:<prop>`,
+    `attr:<name>`) plus the old attribute order, so a no-op sync writes nothing. Editing a main
+    in the app updates every instance as one undo entry across files. "Components" page in
+    Pages; inspector "Component" (Go to main, Reset, Detach) / "Main component" (used N times)
+    sections; Assets lists components (click inserts, drag places, double-click edits the main).
+  - Prototype (#9, #24): `data-link` (project path, `back`, `close`, URL) plus optional
+    `data-trigger` (click, hover, press, delay + `data-delay`), `data-open="overlay"` +
+    `data-position` (center, bottom, top, left, right), `data-transition` (instant, dissolve, push,
+    move-in, smart; old `slide` = push), `data-direction`, `data-duration`, `data-easing` (incl.
+    spring), `data-fixed` (top/bottom, stays put while a tall frame scrolls) and
+    `<meta name="flow-start" content="…">` (named flows). Parsed by `interactionOf` (shared/types)
+    and its copy in the inspector script. Inspector "Prototype" section edits all of it; the frame
+    inspector sets the flow start. Canvas arrows (⇧P): dashed for overlays, a chip for non-click
+    triggers, stubs for Back / Close / URL; with arrows on, a handle beside the selected layer drags
+    onto a frame to link it. Component instances keep these attributes.
+  - Present (`Present.tsx`, ⌥⌘↵; starts on the selection, else the first flow start): fixed bar
+    (Back to canvas, back, name, pager on the right, flows, layouts, hotspots, Fit/100%, restart,
+    full screen). Only the layouts the page has frames for (by width), switching shows the same
+    screen's frame. Phones/tablets in a device body that stays still while screens animate inside
+    it; desktop uses the window as the screen. A screen is revealed once its fonts, images and
+    shaders are in (max 2.5 s); delay triggers start then. Smart Animate (inspector script
+    `layout` / `smart`): FLIP of layers matched by unique layer-name (roots always match),
+    unmatched ones fade in. Overlays with backdrop in the visible region; Esc closes an overlay,
+    then full screen, then Present; Backspace back (also when focus is inside a frame, forwarded
+    as `{ dc: 'key' }`). Hotspots toggle outlines everything clickable; clicks elsewhere flash them.
+    Reduced motion turns animations into short dissolves.
+  - Comments (`src/main/comments.ts`, `Comments.tsx`): pins in `.canvas/comments.json` (file,
+    selector, layer path, offset), re-found when the layer moves; comment tool in the toolbar,
+    Comments panel grouped by frame. "Send to <agent>" (one or all open) types a numbered task
+    with file, selector and path into the agent's terminal and sets `sentAt`.
+  - Version history (`src/main/history.ts`, `HistoryPanel.tsx`): content-addressed snapshots in
+    `.canvas/history/` (never in git) when a project opens, ~4 s after an agent stops writing,
+    before an Ask, every few minutes of app edits, manual (named), and before a restore. List by
+    day with "what changed", "differs from now", preview (`canvas://history-<id>/…`, this
+    version vs now), restore one frame or the whole project.
+  - Templates (`templates/`, `src/main/templates.ts`, `NewProjectDialog.tsx`): redesigned after
+    Refero research, with Codex-generated photos, bundled OFL fonts and shader fills: Landing page
+    ("Aube" sunrise clock, light-rays), Mobile app ("Kaamos" Arctic cabins, aurora; the prototyping
+    showcase: timed splash with Smart Animate, card → detail Smart Animate, dates bottom sheet,
+    scrolling Explore with a fixed tab bar, flow "Book a cabin"), Dashboard ("Turndown" hotel ops,
+    waves), Portfolio ("Terral" architecture studio, light-rays). Binary assets are bundled with
+    `?inline`; shader templates get `assets/shifty-shaders.js` installed. Each has tokens,
+    DESIGN.md, components and linked frames.
+    New project shows live previews (`canvas://template-<id>/…`), then a save dialog; the files
+    are copied without template.json.
+  - Rules/guide: components first (`ls components/`), all prototype attributes, review comments.
+  - Fixed while testing: agent snapshots labelled "Your edits", page switch kept the old zoom,
+    wrapped hints, bottom controls overlapping the toolbar on a narrow canvas, comment popover
+    clipped, link arrows lost after a reload (stale request), template frame heights, Present felt
+    like a trap (no way back), misaligned traffic lights, pager shifting with the title, screens
+    popping in before their fonts/images, keys not working after clicking inside a screen.
+  - Follow-ups for #24: several interactions per layer, drag/swipe and key triggers, swap overlay,
+    scroll-to, interactive component states, custom easing curve, comments while presenting,
+    recording a walkthrough.
+  - Known, not changed: the Canvas/Design switch is centred on the window and covers the right
+    panel's first row when the agent sidebar is open; all toasts use the error style.
+
 ## App spec — Figma-style editor (Refero research, 2026-11-28)
 References: Figma UI3 file view (left Pages + Layers, bottom floating toolbar, right
 Design/Prototype inspector with Position, Layout, Appearance, Fill, Stroke, Effects,

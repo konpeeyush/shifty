@@ -30,6 +30,7 @@ import {
   Copy01Icon,
   PencilEdit02Icon,
   Folder01Icon,
+  FolderOffIcon,
   Search01Icon,
   Clock01Icon,
   GridViewIcon,
@@ -88,7 +89,23 @@ import {
   SourceCodeIcon,
   ReactIcon,
   Undo02Icon,
-  Redo02Icon
+  Redo02Icon,
+  ComponentIcon,
+  PlayIcon,
+  Comment01Icon,
+  WorkHistoryIcon,
+  Unlink03Icon,
+  ArrowTurnBackwardIcon,
+  ArrowLeft01Icon,
+  ComputerIcon,
+  LaptopIcon,
+  Tablet01Icon,
+  SmartPhone01Icon,
+  ReplayIcon,
+  FullScreenIcon,
+  RouteIcon,
+  CheckmarkCircle02Icon,
+  ViewIcon
 } from '@hugeicons/core-free-icons'
 
 /** App UI icons — Hugeicons (free set), one place to swap them. */
@@ -161,6 +178,7 @@ export const icons = {
   copy: Copy01Icon,
   rename: PencilEdit02Icon,
   finder: Folder01Icon,
+  folderMissing: FolderOffIcon,
   search: Search01Icon,
   clock: Clock01Icon,
   grid: GridViewIcon,
@@ -197,7 +215,23 @@ export const icons = {
   code: SourceCodeIcon,
   react: ReactIcon,
   undo: Undo02Icon,
-  redo: Redo02Icon
+  redo: Redo02Icon,
+  component: ComponentIcon,
+  play: PlayIcon,
+  comment: Comment01Icon,
+  history: WorkHistoryIcon,
+  detach: Unlink03Icon,
+  back: ArrowTurnBackwardIcon,
+  arrowLeft: ArrowLeft01Icon,
+  desktop: ComputerIcon,
+  laptop: LaptopIcon,
+  tablet: Tablet01Icon,
+  phone: SmartPhone01Icon,
+  replay: ReplayIcon,
+  fullScreen: FullScreenIcon,
+  prototype: RouteIcon,
+  resolved: CheckmarkCircle02Icon,
+  view: ViewIcon
 }
 
 export type IconName = keyof typeof icons

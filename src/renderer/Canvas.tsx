@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { FRAME_PRESETS, type Artboard, type FramePreset, type Guides, type Project, type Rect, type Selection, type SizeMode } from '../shared/types'
+import { FRAME_PRESETS, type Artboard, type Comment, type FramePreset, type Guides, type LinkInfo, type Project, type Rect, type Selection, type SizeMode } from '../shared/types'
 import { gridLines } from '../shared/grid'
-import { childLayout, hitTest, marqueeNodes, parentSelector, registerFrame } from './bridge'
+import { childLayout, frameLinks, framePins, hitTest, marqueeNodes, onFrameReady, parentSelector, registerFrame, type PinResult } from './bridge'
 import { indexFromPoint } from './placement'
 import { measure, snapBox, union, type GuideLine, type Measure } from './snapping'
 import { AskBar } from './AskBar'
@@ -9,7 +9,8 @@ import { DotLogo } from './DotLogo'
 import type { ChildLayout, NodeInfo } from '../shared/types'
 import type { Tool } from './Toolbar'
 import { Icon } from './icons'
-import { ICON_DRAG } from './AssetsPanel'
+import { COMPONENT_DRAG, ICON_DRAG } from './AssetsPanel'
+import { CommentPin } from './Comments'
 
 const GAP = 120
 const MIN_ZOOM = 0.02
@@ -101,6 +102,29 @@ interface Props {
   onRedo: () => void
   /** Frame file → agent working on it (shows an animated logo before the title) */
   frameAgents: Record<string, string>
+  /** Component dragged from the Assets panel */
+  onDropComponent: (name: string, file: string, node: NodeInfo | null, x: number, y: number) => void
+  /** Prototype view: link arrows between frames */
+  showLinks: boolean
+  onToggleLinks: () => void
+  /** Links the selected layer to this frame (dragged from the connector handle) */
+  onLinkTo: (file: string) => void
+  onPresent: () => void
+  /** Version history panel */
+  historyOpen: boolean
+  onToggleHistory: () => void
+  /** Comments: pins show in comment mode (tool 'comment') */
+  comments: Comment[]
+  commentNumbers: Map<string, number>
+  showResolved: boolean
+  activeComment: string | null
+  onOpenComment: (id: string | null) => void
+  /** Comment tool click: where the new comment goes (world point for the composer) */
+  onCommentAt: (draft: { file: string; artboard: string; node: NodeInfo | null; fx: number; fy: number; wx: number; wy: number }) => void
+  /** Pins whose layer moved: save the selector found now */
+  onCommentsRefound: (patches: { id: string; patch: Partial<Comment> }[]) => void
+  /** Popovers drawn over the canvas (comment composer / thread), in screen coordinates */
+  renderOverlay?: (api: { toScreen: (wx: number, wy: number) => { x: number; y: number }; pins: Record<string, { x: number; y: number }> }) => React.ReactNode
 }
 
 type Handle = 'nw' | 'ne' | 'sw' | 'se'
@@ -134,6 +158,10 @@ export function Canvas(props: Props) {
   const [guides, setGuides] = useState<Guides>({ x: [], y: [] })
   /** Guide being dragged (from a ruler or an existing guide); screen position while dragging */
   const [guideDrag, setGuideDrag] = useState<{ axis: 'x' | 'y'; index: number | null; screen: number } | null>(null)
+  /** Comment pins (world coordinates), by comment id */
+  const [pins, setPins] = useState<Record<string, { x: number; y: number; lost: boolean }>>({})
+  /** Prototype links per frame (frame-local rects) */
+  const [links, setLinks] = useState<Record<string, LinkInfo[]>>({})
   const layoutRef = useRef<{ layout: ChildLayout | null; index: number } | null>(null)
   /** Sibling boxes (frame-local) that a moving / resizing layer snaps to */
   const snapTargets = useRef<Rect[] | null>(null)
@@ -142,6 +170,15 @@ export function Canvas(props: Props) {
   const [panning, setPanning] = useState(false)
   const [spaceHeld, setSpaceHeld] = useState(false)
   const fitted = useRef(false)
+  // Below this width the corner controls and the toolbar don't fit in one row.
+  const [narrow, setNarrow] = useState(false)
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const ro = new ResizeObserver(() => setNarrow(el.clientWidth < 720))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
   const viewRef = useRef(view)
   viewRef.current = view
   const pointer = useRef<{
@@ -162,9 +199,10 @@ export function Canvas(props: Props) {
   const hoverReq = useRef(0)
   const resizing = useRef<{ handle: Handle; px: number; py: number; w: number; h: number } | null>(null)
 
+  // Fit the frames when a project or page opens (a page's frames load after it's picked).
   useEffect(() => {
     fitted.current = false
-  }, [project?.root])
+  }, [project?.root, page])
 
   // ---------- guides (per page, .canvas/guides.json) ----------
 
@@ -205,6 +243,72 @@ export function Canvas(props: Props) {
   }, [artboards, positions, drag])
 
   const byFile = useMemo(() => new Map(layout.map((a) => [a.file, a])), [layout])
+
+  // ---------- comment pins + prototype links (measured inside the frames) ----------
+
+  const commentMode = tool === 'comment'
+  const { comments, onCommentsRefound, showLinks } = props
+  const pinRaw = useRef<Record<string, PinResult>>({})
+  const commentsRef = useRef(comments)
+  commentsRef.current = comments
+  const refoundRef = useRef(onCommentsRefound)
+  refoundRef.current = onCommentsRefound
+  const measurePins = useCallback(async (files: string[]) => {
+    const patches: { id: string; patch: Partial<Comment> }[] = []
+    await Promise.all(
+      files.map(async (file) => {
+        const items = commentsRef.current.filter((c) => c.file === file)
+        if (!items.length) return
+        const res = await framePins(file, items.map((c) => ({ id: c.id, selector: c.selector, path: c.path, snippet: c.snippet })))
+        for (const r of res ?? []) {
+          pinRaw.current[r.id] = r
+          const c = items.find((x) => x.id === r.id)
+          if (c && r.found && r.selector && (r.selector !== c.selector || (r.path && r.path !== c.path))) {
+            patches.push({ id: c.id, patch: { selector: r.selector, path: r.path, snippet: r.snippet } })
+          }
+        }
+      })
+    )
+    if (patches.length) refoundRef.current(patches)
+    setPins({}) // recompute from pinRaw below
+  }, [])
+  const commentKey = comments.map((c) => `${c.id}:${c.file}:${c.selector}:${c.fx}:${c.fy}`).join('|')
+  useEffect(() => {
+    if (!commentMode && !props.activeComment) return
+    measurePins(artboards.map((a) => a.file))
+    return onFrameReady((file) => commentsRef.current.some((c) => c.file === file) && measurePins([file]))
+  }, [commentMode, props.activeComment, artboards, commentKey, measurePins])
+
+  const pinWorld = useMemo(() => {
+    const out: Record<string, { x: number; y: number; lost: boolean }> = {}
+    for (const c of comments) {
+      const a = byFile.get(c.file)
+      if (!a) continue
+      const r = pinRaw.current[c.id]
+      const rect = r?.rect ?? { x: 0, y: 0, width: a.width, height: a.height }
+      out[c.id] = { x: a.left + rect.x + c.fx * rect.width, y: a.top + rect.y + c.fy * rect.height, lost: !!c.selector && (!r || !r.found) }
+    }
+    return out
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [comments, byFile, pins])
+
+  useEffect(() => {
+    if (!showLinks) return setLinks({})
+    let alive = true
+    // A frame that's reloading doesn't answer (null after a timeout); its "ready" asks again.
+    // Only the newest answer per frame counts, so a late timeout can't wipe a fresh list.
+    const seq: Record<string, number> = {}
+    const load = (file: string) => {
+      const n = (seq[file] = (seq[file] ?? 0) + 1)
+      frameLinks(file).then((l) => alive && l && seq[file] === n && setLinks((m) => ({ ...m, [file]: l })))
+    }
+    for (const a of artboards) load(a.file)
+    const off = onFrameReady(load)
+    return () => {
+      alive = false
+      off()
+    }
+  }, [showLinks, artboards])
 
   const bounds = useMemo(() => {
     if (!layout.length) return null
@@ -251,6 +355,7 @@ export function Canvas(props: Props) {
       MIN_ZOOM,
       1
     )
+    if (!Number.isFinite(zoom)) return
     const to = {
       zoom,
       x: (el.clientWidth - bounds.width * zoom) / 2 - bounds.x * zoom,
@@ -387,6 +492,40 @@ export function Canvas(props: Props) {
     const r = ref.current!.getBoundingClientRect()
     const v = viewRef.current
     return { x: (clientX - r.left - v.x) / v.zoom, y: (clientY - r.top - v.y) / v.zoom }
+  }
+
+  // Prototype connector (#24): drag from the handle beside the selected layer onto a frame.
+  const [linkDrag, setLinkDrag] = useState<{ x: number; y: number; target: string | null } | null>(null)
+  const startLinkDrag = (e: React.PointerEvent) => {
+    e.stopPropagation()
+    e.preventDefault()
+    const from = selection?.file
+    const at = (ev: PointerEvent) => {
+      const p = toWorld(ev.clientX, ev.clientY)
+      const t = layout.find((a) => a.file !== from && !a.file.startsWith('components/') && p.x >= a.left && p.x <= a.left + a.width && p.y >= a.top && p.y <= a.top + a.height)
+      return { ...p, target: t?.file ?? null }
+    }
+    const done = () => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('keydown', onKey, true)
+      setLinkDrag(null)
+    }
+    const onMove = (ev: PointerEvent) => setLinkDrag(at(ev))
+    const onUp = (ev: PointerEvent) => {
+      const t = at(ev).target
+      done()
+      if (t) props.onLinkTo(t)
+    }
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key !== 'Escape') return
+      ev.stopPropagation()
+      done()
+    }
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('keydown', onKey, true)
+    setLinkDrag(at(e.nativeEvent))
   }
 
   /** Artboard under a screen point, with artboard-local coordinates. */
@@ -631,7 +770,7 @@ export function Canvas(props: Props) {
       setMarquee(r)
       return
     }
-    if (p || panMode || tool !== 'move') return
+    if (p || panMode || (tool !== 'move' && tool !== 'comment')) return
     const id = ++hoverReq.current
     resolveAt(e.clientX, e.clientY).then((sel) => {
       if (id === hoverReq.current) onHover(sel)
@@ -687,6 +826,16 @@ export function Canvas(props: Props) {
     if (!p || p.pan) return
     if (Math.hypot(e.clientX - p.px, e.clientY - p.py) > CLICK_SLOP) return
     if (tool === 'frame') return onCreateFrame()
+    if (tool === 'comment') {
+      const hit = pick(e.clientX, e.clientY)
+      if (!hit) return props.onOpenComment(null)
+      const node = await hitTest(hit.a.file, hit.x, hit.y)
+      const r = node?.rect ?? { x: 0, y: 0, width: hit.a.width, height: hit.a.height }
+      const fx = r.width ? clamp((hit.x - r.x) / r.width, 0, 1) : 0
+      const fy = r.height ? clamp((hit.y - r.y) / r.height, 0, 1) : 0
+      const w = toWorld(e.clientX, e.clientY)
+      return props.onCommentAt({ file: hit.a.file, artboard: hit.a.name, node, fx, fy, wx: w.x, wy: w.y })
+    }
     if (tool === 'rect' || tool === 'text') {
       const hit = pick(e.clientX, e.clientY)
       if (!hit) return
@@ -771,6 +920,11 @@ export function Canvas(props: Props) {
       ? box({ ...selection, node: { ...selection.node, rect: selection.node.parentRect } })
       : null
   const hoverBox = selections.some((s) => same(s, hover)) ? null : box(hover)
+  /** The hovered layer is a link hotspot (the arrows draw its hover state). */
+  const onHotspot = (b: Rect) => {
+    const a = hover ? byFile.get(hover.file) : undefined
+    return !!a && (links[hover!.file] ?? []).some((l) => sameRect({ x: a.left + l.rect.x, y: a.top + l.rect.y, width: l.rect.width, height: l.rect.height }, b))
+  }
   const z = view.zoom
 
   // ⌥ (Alt): distances from the selection to the hovered layer (or to its parent when hovering itself).
@@ -804,7 +958,7 @@ export function Canvas(props: Props) {
     return { x: above.x, y: Math.max(8, above.y) }
   }
 
-  const cursor = panning || drag ? 'grabbing' : nodeDragging ? 'move' : panMode ? 'grab' : tool === 'frame' || tool === 'rect' ? 'crosshair' : tool === 'text' ? 'text' : 'default'
+  const cursor = panning || drag ? 'grabbing' : nodeDragging ? 'move' : panMode ? 'grab' : tool === 'frame' || tool === 'rect' ? 'crosshair' : tool === 'text' ? 'text' : tool === 'comment' ? 'copy' : 'default'
   const gridTip = `Layout grids (${window.api.platform === 'darwin' ? '⌃G' : 'Ctrl+Shift+4'})`
   const askBox = selBox ?? groupBox
   const askFile = selection?.file
@@ -813,7 +967,7 @@ export function Canvas(props: Props) {
     <div
       ref={ref}
       tabIndex={-1}
-      className={`canvas${showRulers ? ' with-rulers' : ''}`}
+      className={`canvas${showRulers ? ' with-rulers' : ''}${narrow ? ' narrow' : ''}`}
       style={{ cursor }}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
@@ -828,11 +982,18 @@ export function Canvas(props: Props) {
         onContextMenu(a ? { file: a.file, artboard: a.name, node: null } : await resolveAt(x, y), x, y)
       }}
       onDragOver={(e) => {
-        if (!e.dataTransfer.types.includes('Files') && !e.dataTransfer.types.includes(ICON_DRAG)) return
+        if (!e.dataTransfer.types.includes('Files') && !e.dataTransfer.types.includes(ICON_DRAG) && !e.dataTransfer.types.includes(COMPONENT_DRAG)) return
         e.preventDefault()
         e.dataTransfer.dropEffect = 'copy'
       }}
       onDrop={async (e) => {
+        const comp = e.dataTransfer.getData(COMPONENT_DRAG)
+        if (comp) {
+          e.preventDefault()
+          const hit = pick(e.clientX, e.clientY)
+          if (hit) props.onDropComponent(comp, hit.a.file, await hitTest(hit.a.file, hit.x, hit.y), hit.x, hit.y)
+          return
+        }
         const html = e.dataTransfer.getData(ICON_DRAG)
         if (html) {
           e.preventDefault()
@@ -859,12 +1020,13 @@ export function Canvas(props: Props) {
             style={{ left: a.left, top: a.top, width: a.width, height: a.height }}
           >
             <div
-              className={`artboard-label${selections.some((s) => s.file === a.file) ? ' active' : ''}`}
+              className={`artboard-label${selections.some((s) => s.file === a.file) ? ' active' : ''}${a.file.startsWith('components/') ? ' component' : ''}`}
               data-file={a.file}
               // Never wider than the frame on screen (no overlap when zoomed out); hidden when tiny.
               style={{ transform: `scale(${1 / z})`, maxWidth: a.width * z, display: a.width * z < 24 ? 'none' : undefined }}
               title={a.name}
             >
+              {a.file.startsWith('components/') && <Icon name="component" size={11} />}
               {a.name}
             </div>
             <iframe
@@ -887,7 +1049,7 @@ export function Canvas(props: Props) {
           </div>
         ))}
 
-        {hoverBox && <div className="overlay hover" style={{ ...pos(hoverBox), borderWidth: 1.5 / z }} />}
+        {hoverBox && !(showLinks && onHotspot(hoverBox)) && <div className="overlay hover" style={{ ...pos(hoverBox), borderWidth: 1.5 / z }} />}
         {dropLine && (
           <div
             className="drop-line"
@@ -951,7 +1113,56 @@ export function Canvas(props: Props) {
           </div>
         ))}
         {marquee && <div className="marquee" style={{ ...pos(marquee), borderWidth: 1 / z }} />}
+        {showLinks && (
+          <LinkArrows
+            // With a frame or layer selected, only that frame's links (all of them get noisy).
+            links={selections.length ? Object.fromEntries(Object.entries(links).filter(([f]) => selections.some((x) => x.file === f))) : links}
+            byFile={byFile}
+            zoom={z}
+            hover={hoverBox}
+          />
+        )}
+        {showLinks && selBox && selection?.node && !locked && !editingText && !multi && !selection.file.startsWith('components/') && (() => {
+          const hx = selBox.x + selBox.width + 16 / z
+          const hy = selBox.y + selBox.height / 2
+          const t = linkDrag?.target ? byFile.get(linkDrag.target) : undefined
+          return (
+            <>
+              {t && <div className="link-target" style={{ ...pos({ x: t.left, y: t.top, width: t.width, height: t.height }), borderWidth: 2 / z }} />}
+              {linkDrag && (
+                <svg className="link-arrows" style={{ overflow: 'visible', position: 'absolute', left: 0, top: 0, width: 1, height: 1 }}>
+                  <path d={`M ${hx} ${hy} L ${linkDrag.x} ${linkDrag.y}`} stroke="#0d99ff" strokeWidth={2 / z} strokeDasharray={`${6 / z} ${4 / z}`} fill="none" />
+                  <circle cx={linkDrag.x} cy={linkDrag.y} r={4 / z} fill="#0d99ff" />
+                </svg>
+              )}
+              <div
+                className="link-handle"
+                title="Drag onto a frame to link this layer"
+                style={{ left: hx, top: hy, width: 14 / z, height: 14 / z, borderWidth: 2 / z }}
+                onPointerDown={startLinkDrag}
+              />
+            </>
+          )
+        })()}
+        {(commentMode || props.activeComment) &&
+          comments
+            .filter((c) => (props.showResolved || !c.resolved || c.id === props.activeComment) && pinWorld[c.id])
+            .filter((c) => commentMode || c.id === props.activeComment)
+            .map((c) => (
+              <CommentPin
+                key={c.id}
+                n={props.commentNumbers.get(c.id) ?? 0}
+                x={pinWorld[c.id].x}
+                y={pinWorld[c.id].y}
+                zoom={z}
+                active={c.id === props.activeComment}
+                resolved={c.resolved}
+                lost={pinWorld[c.id].lost}
+                onOpen={() => props.onOpenComment(c.id === props.activeComment ? null : c.id)}
+              />
+            ))}
       </div>
+      {props.renderOverlay?.({ toScreen: (wx, wy) => ({ x: view.x + wx * z, y: view.y + wy * z }), pins: pinWorld })}
 
       {showRulers && (
         <>
@@ -1034,6 +1245,16 @@ export function Canvas(props: Props) {
 
       {!!artboards.length && (
         <div className="canvas-controls view">
+          <button className="btn icon" onClick={props.onPresent} title="Present (⌥⌘↵)">
+            <Icon name="play" size={14} />
+          </button>
+          <button className={`btn icon${showLinks ? ' on' : ''}`} onClick={props.onToggleLinks} title="Prototype links (⇧P)" aria-pressed={showLinks}>
+            <Icon name="prototype" size={14} />
+          </button>
+          <button className={`btn icon${props.historyOpen ? ' on' : ''}`} onClick={props.onToggleHistory} title="Version history" aria-pressed={props.historyOpen}>
+            <Icon name="history" size={14} />
+          </button>
+          <span className="controls-sep" />
           <button className={`btn icon${showRulers ? ' on' : ''}`} onClick={toggleRulers} title="Rulers and guides (⇧R)" aria-pressed={showRulers}>
             <Icon name="ruler" size={14} />
           </button>
@@ -1165,4 +1386,105 @@ function Ruler({
     return () => ro.disconnect()
   }, [axis, view, highlight?.x, highlight?.y, highlight?.width, highlight?.height])
   return <canvas ref={ref} className={`ruler ${axis}`} {...handlers} />
+}
+
+/**
+ * Prototype view: an arrow from every linked layer to its target frame (when that frame is on this
+ * page), drawn as a curve from the layer's side to the nearest side of the target.
+ */
+const sameRect = (a: Rect, b: Rect) => Math.abs(a.x - b.x) < 0.5 && Math.abs(a.y - b.y) < 0.5 && Math.abs(a.width - b.width) < 0.5 && Math.abs(a.height - b.height) < 0.5
+
+function LinkArrows({ links, byFile, zoom, hover }: { links: Record<string, LinkInfo[]>; byFile: Map<string, Placed>; zoom: number; hover: Rect | null }) {
+  // The hotspot box sits a little outside the layer, and the start dot just outside the box, so
+  // neither covers the layer's content.
+  const pad = 3 / zoom
+  const gap = pad + 6 / zoom
+  const items: { key: string; d: string; x: number; y: number; ex: number; ey: number; dir: number; label?: string; hot: Rect; dashed?: boolean; chip?: string }[] = []
+  for (const [file, list] of Object.entries(links)) {
+    const a = byFile.get(file)
+    if (!a) continue
+    for (const l of list) {
+      const hot = { x: a.left + l.rect.x, y: a.top + l.rect.y, width: l.rect.width, height: l.rect.height }
+      const t = byFile.get(l.to)
+      const cy = hot.y + hot.height / 2
+      const dashed = l.overlay
+      const chip = l.trigger === 'delay' ? `After ${+(l.delay / 1000).toFixed(1)} s` : l.trigger === 'hover' ? 'Hover' : l.trigger === 'press' ? 'Press' : undefined
+      if (!t) {
+        // Target on another page, Back, Close or a URL: a short stub with a label.
+        const x = hot.x + hot.width + gap
+        const label =
+          l.to === 'back' ? 'Back' : l.to === 'close' ? 'Close overlay' : /^(https?:|mailto:)/i.test(l.to) ? l.to.replace(/^(https?:\/\/|mailto:)/i, '').split('/')[0] : l.to.split('/').pop()!.replace(/\.html?$/, '')
+        items.push({ key: file + l.selector, d: `M ${x} ${cy} h ${56 / zoom}`, x, y: cy, ex: x + 56 / zoom, ey: cy, dir: 1, label, hot, dashed, chip })
+        continue
+      }
+      // A link to the frame it's in (e.g. the active tab) needs no arrow.
+      if (t === a) continue
+      const right = t.left >= hot.x + hot.width / 2
+      const sx = right ? hot.x + hot.width + gap : hot.x - gap
+      const ex = right ? t.left : t.left + t.width
+      const ey = clamp(cy, t.top + 24, t.top + t.height - 24)
+      const bend = Math.max(60 / zoom, Math.abs(ex - sx) * 0.4) * (right ? 1 : -1)
+      // Frames in between: arc over (or under, for links low in their frame) instead of crossing them.
+      const lo = Math.min(sx, ex)
+      const hi = Math.max(sx, ex)
+      const between = [...byFile.values()].filter(
+        (f) => f !== a && f !== t && f.left < hi && f.left + f.width > lo && f.top < Math.max(cy, ey) && f.top + f.height > Math.min(cy, ey)
+      )
+      let arc = 0
+      if (between.length) {
+        const up = cy - a.top < a.height / 2
+        const edge = up ? Math.min(...between.map((f) => f.top)) - 48 / zoom : Math.max(...between.map((f) => f.top + f.height)) + 48 / zoom
+        // A cubic's midpoint reaches 3/4 of its control points' offset.
+        arc = ((edge - (cy + ey) / 2) * 4) / 3
+      }
+      items.push({ key: file + l.selector, d: `M ${sx} ${cy} C ${sx + bend} ${cy + arc}, ${ex - bend} ${ey + arc}, ${ex} ${ey}`, x: sx, y: cy, ex, ey, dir: right ? 1 : -1, hot, dashed, chip })
+    }
+  }
+  if (!items.length) return null
+  // Hovering a hotspot highlights its link and fades the others.
+  const active = hover ? items.find((i) => sameRect(i.hot, hover))?.key : undefined
+  // Constant screen size at any zoom; a white halo keeps them readable over busy frames.
+  const sw = 2.5 / zoom
+  const halo = 6 / zoom
+  const head = 11 / zoom
+  return (
+    <>
+      {items.map((i) => (
+        <div
+          key={`h${i.key}`}
+          className={`link-hot${i.key === active ? ' on' : active ? ' dim' : ''}`}
+          style={{ ...pos({ x: i.hot.x - pad, y: i.hot.y - pad, width: i.hot.width + pad * 2, height: i.hot.height + pad * 2 }), borderWidth: (i.key === active ? 1.5 : 1) / zoom, borderRadius: 4 / zoom }}
+        />
+      ))}
+      <svg className="link-arrows" style={{ overflow: 'visible', position: 'absolute', left: 0, top: 0, width: 1, height: 1 }}>
+        {items.map((i) => {
+          const tip = `M ${i.ex} ${i.ey} l ${-head * i.dir} ${-head * 0.6} v ${head * 1.2} z`
+          return (
+            <g key={i.key} opacity={active && i.key !== active ? 0.3 : 1}>
+              <path d={i.d} fill="none" stroke="#fff" strokeOpacity={0.9} strokeWidth={halo} strokeLinecap="round" />
+              <path d={tip} fill="#fff" stroke="#fff" strokeWidth={halo - sw} strokeLinejoin="round" />
+              <circle cx={i.x} cy={i.y} r={7 / zoom} fill="#fff" />
+              <path d={i.d} fill="none" stroke="#0d99ff" strokeWidth={i.key === active ? sw * 1.4 : sw} strokeLinecap="round" strokeDasharray={i.dashed ? `${7 / zoom} ${5 / zoom}` : undefined} />
+              <circle cx={i.x} cy={i.y} r={5 / zoom} fill="#0d99ff" />
+              <path d={tip} fill="#0d99ff" />
+            </g>
+          )
+        })}
+      </svg>
+      {items
+        .filter((i) => i.chip)
+        .map((i) => (
+          <div key={`c${i.key}`} className="link-chip" style={{ left: i.x, top: i.y - 10 / zoom, transform: `translate(-50%, -100%) scale(${1 / zoom})` }}>
+            {i.chip}
+          </div>
+        ))}
+      {items
+        .filter((i) => i.label)
+        .map((i) => (
+          <div key={`l${i.key}`} className="link-label" style={{ left: i.ex + 4 / zoom, top: i.ey, transform: `translateY(-50%) scale(${1 / zoom})` }}>
+            {i.label}
+          </div>
+        ))}
+    </>
+  )
 }

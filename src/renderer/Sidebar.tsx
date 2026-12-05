@@ -88,14 +88,22 @@ export function Sidebar({ project, width, collapsed, onCollapsed }: Props) {
   stateRef.current = { sessions, active, agents }
   useEffect(() => {
     const onAsk = (e: Event) => {
-      const { text, selection, selections } = (e as CustomEvent<{ text: string; selection: Selection | null; selections?: Selection[] }>).detail
+      const detail = (e as CustomEvent<{ text: string; selection: Selection | null; selections?: Selection[]; files?: string[] }>).detail
+      const { text, selection, selections } = detail
       const { sessions: ss, active: act, agents: ag } = stateRef.current
       const list = selections?.length ? selections : selection ? [selection] : []
       const message = list.length ? `${describe(list)} ${text}` : text
-      const files = [...new Set(list.map((s) => s.file))]
+      const files = [...new Set([...list.map((s) => s.file), ...(detail.files ?? [])])]
+      // Version history: keep how things looked before the agent starts changing them.
+      window.api.snapshot('before-agent').catch(() => undefined)
       const current = ss.find((s) => s.id === act && s.id !== 'shell') ?? ss.find((s) => s.id !== 'shell')
       if (current) {
-        window.api.ptyInput(ptyId(current), message + '\r')
+        const id = ptyId(current)
+        if (message.includes('\n')) {
+          // Several lines (e.g. review comments): a bracketed paste keeps them in one prompt.
+          window.api.ptyInput(id, `\x1b[200~${message}\x1b[201~`)
+          window.setTimeout(() => window.api.ptyInput(id, '\r'), 150)
+        } else window.api.ptyInput(id, message + '\r')
         setActive(current.id)
         for (const f of files) markFrame(f, current.id, true)
       } else {

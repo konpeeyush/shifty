@@ -153,7 +153,13 @@ export function Home({ visible, onNewProject, onOpenFolder, onOpen }: Props) {
           {p.exists ? `${ago(p.editedAt)} · ${p.frameCount} frame${p.frameCount === 1 ? '' : 's'}` : 'Folder not found'}
         </span>
       </div>
-      {mode === 'grid' && (p.exists ? <Preview p={p} /> : <div className="preview empty">Missing</div>)}
+      {mode === 'grid' && (p.exists ? <Preview p={p} /> : (
+          <div className="preview empty missing-preview">
+            <Icon name="folderMissing" size={28} />
+            <span>Moved or deleted</span>
+            <span className="missing-hint">Right-click to remove it from Recents</span>
+          </div>
+        ))}
       {mode === 'list' && <span className="project-path dim">{p.root.replace(/^\/Users\/[^/]+/, '~')}</span>}
     </button>
   )

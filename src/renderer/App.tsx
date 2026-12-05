@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  COMPONENTS_PAGE,
   FRAME_PRESETS,
+  type Comment,
+  type ComponentInfo,
   type Artboard,
   type FramePreset,
   type Page,
@@ -31,6 +34,13 @@ import { placeAt, isContainer } from './placement'
 import { looksLikeSvg, svgToLayers } from './svgImport'
 import { AssetsPanel } from './AssetsPanel'
 import { parentSelector as parentOf } from './bridge'
+import { Present } from './Present'
+import { CommentComposer, CommentThread, CommentsPanel, layerLabel } from './Comments'
+import { HistoryPanel } from './HistoryPanel'
+import { NewProjectDialog } from './NewProjectDialog'
+
+/** Page that holds a frame or main component file. */
+const pageOfFile = (file: string) => (file.startsWith('components/') ? COMPONENTS_PAGE : /^design\/([^/]+)\//.exec(file)?.[1] ?? '')
 
 const MIN_SIDEBAR = 300
 const MAX_SIDEBAR = 900
@@ -71,6 +81,22 @@ export function App() {
   const [preset, setPreset] = useState<FramePreset>(FRAME_PRESETS[0])
   const [reveal, setReveal] = useState<{ file: string; n: number } | null>(null)
   const [positions, setPositions] = useState<Record<string, { x: number; y: number }>>({})
+  /** Components (Assets tab, inspector) and every frame of the project (link targets, Present) */
+  const [components, setComponents] = useState<ComponentInfo[]>([])
+  const [allFrames, setAllFrames] = useState<{ file: string; name: string; page: string; width: number; height: number; flow?: string }[]>([])
+  const [showLinks, setShowLinksState] = useState(() => localStorage.getItem('protoLinks') === '1')
+  const setShowLinks = (v: boolean) => {
+    setShowLinksState(v)
+    localStorage.setItem('protoLinks', v ? '1' : '0')
+  }
+  const [presenting, setPresenting] = useState<string | null>(null)
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const [newProject, setNewProject] = useState(false)
+  // Comments (#10)
+  const [comments, setComments] = useState<Comment[]>([])
+  const [activeComment, setActiveComment] = useState<string | null>(null)
+  const [showResolved, setShowResolved] = useState(false)
+  const [draft, setDraft] = useState<{ file: string; artboard: string; node: NodeInfo | null; fx: number; fy: number; wx: number; wy: number } | null>(null)
   /** Canvas (frames) or Design (brief, theme, references) */
   const [stageMode, setStageMode] = useState<'canvas' | 'design'>('canvas')
   const [designSection, setDesignSection] = useState<DesignSection>('brief')
@@ -158,11 +184,26 @@ export function App() {
     setStageMode('canvas')
     setThemeMode('light')
     window.api.getLayout().then(setPositions)
+    setComments([])
+    setActiveComment(null)
+    setDraft(null)
+    setHistoryOpen(false)
+    setPresenting(null)
+    window.api.listComments().then(setComments)
+    const loadMeta = () => {
+      window.api.listComponents().then(setComponents)
+      window.api.allFrames().then(setAllFrames)
+    }
+    loadMeta()
+    const offMeta = window.api.onProjectChanged((paths) => {
+      if (!paths || paths.some((p) => p.path.startsWith('components') || /^design(\/|$)/.test(p.path))) loadMeta()
+    })
     window.api.listPages().then((ps) => {
       setPages(ps)
       const saved = localStorage.getItem(`page:${project.root}`)
       setPage(ps.find((p) => p.id === saved)?.id ?? ps[0]?.id ?? '')
     })
+    return offMeta
   }, [project?.root, select, refreshStatus])
 
   useEffect(() => {
@@ -402,6 +443,136 @@ export function App() {
     )
   }, [ask])
 
+  // ---------- components (#8) ----------
+
+  /** Shows a frame or main component: switches to its page, selects it and pans to it. */
+  const goToFile = useCallback(
+    (file: string) => {
+      const target = pageOfFile(file)
+      setStageMode('canvas')
+      pendingSelect.current = file
+      if (target !== page) {
+        select(null)
+        setPage(target)
+      } else {
+        const a = artboards.find((x) => x.file === file)
+        if (a) {
+          pendingSelect.current = null
+          select({ file, artboard: a.name, node: null })
+        }
+      }
+      setReveal({ file, n: Date.now() })
+    },
+    [page, artboards, select]
+  )
+
+  const insertComponent = async (name: string) => {
+    const t = await imageTarget()
+    if (!t) return notify('Add a frame first, then insert components into it.')
+    if (t.file.startsWith('components/') && t.file === `components/${name}.html`) return notify('A component can’t contain itself.')
+    const html = await window.api.componentInstance(name, t.file)
+    if (html) editing.insertNode(t.file, t.parent, t.index, html)
+  }
+
+  const createComponent = useCallback(async () => {
+    const sel = selectionRef.current
+    if (!sel?.node) return
+    if (sel.file.startsWith('components/')) return notify('Select a layer in a frame to make it a component.')
+    const r = await window.api.createComponent(sel.file, sel.node.selector, sel.node.name, sel.node.rect.width, sel.node.rect.height)
+    if (r.error) return notify(r.error)
+    setPages(await window.api.listPages())
+    window.api.listComponents().then(setComponents)
+    notify(`Created component “${sel.node.name}” (components/${r.name}.html). Edit it on the Components page.`)
+  }, [])
+
+  const detachInstance = useCallback(async (selector?: string) => {
+    const sel = selectionRef.current
+    const target = selector ?? sel?.node?.instance?.selector
+    if (!sel || !target) return
+    const r = await window.api.detachInstance(sel.file, target)
+    if (r.error) notify(r.error)
+  }, [])
+
+  const resetInstance = useCallback(async (selector?: string) => {
+    const sel = selectionRef.current
+    const target = selector ?? sel?.node?.instance?.selector
+    if (!sel || !target) return
+    const r = await window.api.resetInstance(sel.file, target)
+    if (r.error) notify(r.error)
+  }, [])
+
+  // ---------- prototype + present (#9) ----------
+
+  const setLink = useCallback(
+    (changes: Record<string, string | null>) => editing.editAttrs(changes),
+    [editing]
+  )
+
+  const present = useCallback(
+    (file?: string) => {
+      // The selected frame, else the page's first flow start, else its first frame.
+      const flow = artboards.find((a) => a.flow)?.file
+      const start = file ?? selectionRef.current?.file ?? flow ?? artboards[0]?.file
+      if (!start || start.startsWith('components/')) return notify('Pick a frame to present.')
+      select(null)
+      setPresenting(start)
+    },
+    [artboards, select]
+  )
+
+  // ---------- comments (#10) ----------
+
+  const commentNumbers = useMemo(() => new Map([...comments].sort((a, b) => a.createdAt - b.createdAt).map((c, i) => [c.id, i + 1])), [comments])
+  const openComments = comments.filter((c) => !c.resolved)
+
+  const addComment = async (body: string) => {
+    const d = draft
+    setDraft(null)
+    if (!d) return
+    const n = d.node
+    const c = await window.api.addComment({
+      file: d.file,
+      selector: n?.selector ?? null,
+      path: n?.path,
+      snippet: n?.isText ? n.name : undefined,
+      fx: d.fx,
+      fy: d.fy,
+      body
+    })
+    if (c) setComments((list) => [...list, c])
+  }
+
+  const patchComments = async (patches: { id: string; patch: Partial<Comment> }[]) => setComments(await window.api.updateComments(patches))
+
+  /** Types the comments into the agent's terminal as one task. */
+  const sendComments = (list: Comment[]) => {
+    if (!list.length) return
+    const frameName = (f: string) => allFrames.find((x) => x.file === f)?.name ?? f
+    const lines = list.map((c) => {
+      const where = c.selector ? `${c.file} → ${c.selector} ("${c.path ?? layerLabel(c)}")` : `${c.file} (whole frame "${frameName(c.file)}")`
+      return `${commentNumbers.get(c.id)}. ${where}: ${c.body.replace(/\s*\n+\s*/g, ' ')}`
+    })
+    const text =
+      (list.length === 1 ? 'Please address this review comment:\n' : `Please address these ${list.length} review comments:\n`) +
+      lines.join('\n') +
+      '\nKeep each change small and only touch what the comment is about. Reply with one line per number.'
+    window.dispatchEvent(new CustomEvent('shifty:ask', { detail: { text, selection: null, selections: [], files: [...new Set(list.map((c) => c.file))] } }))
+    patchComments(list.map((c) => ({ id: c.id, patch: { sentAt: Date.now() } })))
+    notify(`Sent ${list.length} comment${list.length === 1 ? '' : 's'} to ${agentName}`)
+  }
+
+  const openComment = (c: Comment) => {
+    setDraft(null)
+    setActiveComment(c.id)
+    if (c.file !== selectionRef.current?.file || pageOfFile(c.file) !== page) {
+      if (pageOfFile(c.file) !== page) {
+        select(null)
+        setPage(pageOfFile(c.file))
+      }
+      setReveal({ file: c.file, n: Date.now() })
+    }
+  }
+
   // ---------- actions shared by shortcuts and the context menu ----------
 
   const isFlex = /flex/.test(editing.styles?.computed.display ?? '')
@@ -478,6 +649,9 @@ export function App() {
       if (cmd && e.shiftKey && code === 'KeyE') return run(() => exportSelection())
       if (cmd && !e.shiftKey && !e.altKey && code === 'KeyA') return run(act.selectAll)
       if (cmd && e.shiftKey && code === 'KeyK') return run(pickImage)
+      if (cmd && e.altKey && code === 'KeyK') return run(createComponent)
+      if (cmd && e.altKey && code === 'KeyB') return run(() => detachInstance())
+      if (cmd && e.altKey && e.key === 'Enter') return run(() => present())
       if (cmd && code === 'BracketRight') return run(() => editing.moveSelected('forward'))
       if (cmd && code === 'BracketLeft') return run(() => editing.moveSelected('backward'))
       if (cmd || e.altKey) return
@@ -489,6 +663,7 @@ export function App() {
       if (code === 'BracketRight') return run(() => editing.moveSelected('front'))
       if (code === 'BracketLeft') return run(() => editing.moveSelected('back'))
       if (e.shiftKey && code === 'KeyA') return run(act.toggleFlex)
+      if (e.shiftKey && code === 'KeyP') return run(() => setShowLinks(!showLinksRef.current))
       if (e.shiftKey && e.key === 'Escape') return run(act.deselect)
       if (e.key === 'Delete' || e.key === 'Backspace') return run(act.del)
       if (e.shiftKey) return
@@ -498,7 +673,16 @@ export function App() {
         window.dispatchEvent(new Event('shifty:open-ask'))
         return
       }
-      if (k === 'r') setTool('rect')
+      if (e.key === 'Escape' && toolRef.current === 'comment') {
+        if (draftRef.current || activeCommentRef.current) {
+          setDraft(null)
+          setActiveComment(null)
+        } else setTool('move')
+        e.preventDefault()
+        return
+      }
+      if (k === 'c') setTool('comment')
+      else if (k === 'r') setTool('rect')
       else if (k === 't') setTool('text')
       else if (k === 'v') setTool('move')
       else if (k === 'h') setTool('hand')
@@ -552,6 +736,22 @@ export function App() {
       document.removeEventListener('paste', onPaste)
     }
   }, [tool, selectParent, selectChild, editing, act])
+
+  const showLinksRef = useRef(showLinks)
+  showLinksRef.current = showLinks
+  const toolRef = useRef(tool)
+  toolRef.current = tool
+  const draftRef = useRef(draft)
+  draftRef.current = draft
+  const activeCommentRef = useRef(activeComment)
+  activeCommentRef.current = activeComment
+  // Leaving comment mode closes its popovers.
+  useEffect(() => {
+    if (tool !== 'comment') {
+      setDraft(null)
+      setActiveComment(null)
+    }
+  }, [tool])
 
   // ---------- context menu ----------
 
@@ -653,6 +853,7 @@ export function App() {
         { label: 'Rename', icon: 'rename', shortcut: '⌘R', onClick: act.rename },
         { label: 'Duplicate frame', icon: 'copy', shortcut: '⌘D', onClick: act.duplicate },
         'separator',
+        ...(!sel.file.startsWith('components/') ? [{ label: 'Present from here', icon: 'play' as const, shortcut: '⌥⌘↵', onClick: () => present(sel.file) }, 'separator' as const] : []),
         { label: 'Export…', icon: 'export', shortcut: '⇧⌘E', onClick: () => exportSelection() },
         { label: 'Export all frames…', icon: 'export', onClick: () => exportAllFrames() },
         {
@@ -718,14 +919,27 @@ export function App() {
       { label: 'Move forward', shortcut: '⌘]', onClick: () => editing.moveSelected('forward') },
       { label: 'Move backward', shortcut: '⌘[', onClick: () => editing.moveSelected('backward') },
       'separator',
+      ...(node.instance
+        ? [
+            { label: 'Go to main component', onClick: () => goToFile(`components/${node.instance!.name}.html`) },
+            { label: 'Reset instance', onClick: () => resetInstance() },
+            { label: 'Detach instance', shortcut: '⌥⌘B', onClick: () => detachInstance() }
+          ]
+        : sel.file.startsWith('components/')
+          ? []
+          : [{ label: 'Create component', shortcut: '⌥⌘K', onClick: createComponent }]),
+      'separator',
       { label: 'Export…', shortcut: '⇧⌘E', onClick: () => exportSelection() },
-      { label: `Ask ${agentName} to make a component`, onClick: askComponent },
+      { label: `Ask ${agentName} to make a React component`, onClick: askComponent },
       'separator',
       { label: isHidden ? 'Show' : 'Hide', shortcut: '⇧⌘H', onClick: editing.toggleHidden },
       { label: isLocked ? 'Unlock' : 'Lock', shortcut: '⇧⌘L', onClick: () => editing.toggleLocked() },
       { label: 'Delete', shortcut: '⌫', danger: true, onClick: act.del }
     ]
   }
+
+  /** Right panel: comments in comment mode, else version history when open, else the inspector. */
+  const sidePanel: 'comments' | 'history' | null = tool === 'comment' ? 'comments' : historyOpen ? 'history' : null
 
   // ---------- sidebar splitter ----------
 
@@ -775,10 +989,7 @@ export function App() {
       </header>
       <Home
         visible={home}
-        onNewProject={async () => {
-          const r = await window.api.createProject()
-          if (r.error) notify(r.error)
-        }}
+        onNewProject={() => setNewProject(true)}
         onOpenFolder={() => window.api.openProject()}
         onOpen={async (root) => {
           if (project?.root === root) return setOnHome(false)
@@ -787,6 +998,24 @@ export function App() {
         }}
       />
       {notice && <div className="toast app-toast">{notice}</div>}
+      {newProject && (
+        <NewProjectDialog
+          onCancel={() => setNewProject(false)}
+          onCreate={async (template) => {
+            setNewProject(false)
+            const r = await window.api.createProject(template)
+            if (r.error) notify(r.error)
+          }}
+        />
+      )}
+      {presenting && project && (
+        <Present
+          start={presenting}
+          frames={allFrames}
+          order={artboards.map((a) => a.file)}
+          onClose={() => setPresenting(null)}
+        />
+      )}
       <UpdateNotice />
       <main className="workspace" style={{ display: home ? 'none' : undefined }}>
         {project && leftCollapsed && (
@@ -802,7 +1031,7 @@ export function App() {
             projectName={project.name}
             onCollapse={() => setLeftCollapsed(true)}
             theme={<ThemeList mode={themeMode} onMode={setThemeMode} />}
-            assets={<AssetsPanel projectRoot={project.root} onInsert={insertHtmlHere} />}
+            assets={<AssetsPanel projectRoot={project.root} onInsert={insertHtmlHere} onInsertComponent={insertComponent} onOpenComponent={goToFile} />}
             designNav={stageMode === 'design' ? <DesignNav section={designSection} onSection={setDesignSection} /> : undefined}
             pages={pages}
             page={page}
@@ -920,6 +1149,69 @@ export function App() {
             }
             agentName={agentName}
             onAsk={ask}
+            onDropComponent={async (name, file, node, x, y) => {
+              if (file === `components/${name}.html`) return notify('A component can’t contain itself.')
+              const html = await window.api.componentInstance(name, file)
+              if (!html) return
+              const { parent, index } = await placeAt(file, node, x, y)
+              editing.insertNode(file, parent, index, html)
+            }}
+            showLinks={showLinks}
+            onToggleLinks={() => setShowLinks(!showLinks)}
+            onPresent={() => present()}
+            onLinkTo={(file) => setLink(selectionRef.current?.node?.link ? { 'data-link': file } : { 'data-link': file, 'data-transition': 'dissolve' })}
+            historyOpen={historyOpen}
+            onToggleHistory={() => setHistoryOpen(!historyOpen)}
+            comments={comments}
+            commentNumbers={commentNumbers}
+            showResolved={showResolved}
+            activeComment={activeComment}
+            onOpenComment={(id) => {
+              setDraft(null)
+              setActiveComment(id)
+            }}
+            onCommentAt={(d) => {
+              setActiveComment(null)
+              setDraft(d)
+            }}
+            onCommentsRefound={patchComments}
+            renderOverlay={({ toScreen, pins }) => {
+              if (draft) {
+                const p = toScreen(draft.wx, draft.wy)
+                return (
+                  <CommentComposer
+                    x={p.x + 14}
+                    y={p.y - 8}
+                    label={`${draft.artboard}${draft.node ? ` · ${draft.node.path.split(' / ').slice(-2).join(' / ')}` : ''}`}
+                    onSave={addComment}
+                    onCancel={() => setDraft(null)}
+                  />
+                )
+              }
+              const c = activeComment ? comments.find((x) => x.id === activeComment) : null
+              const at = c && pins[c.id]
+              if (!c || !at) return null
+              const p = toScreen(at.x, at.y)
+              return (
+                <CommentThread
+                  key={c.id}
+                  c={c}
+                  n={commentNumbers.get(c.id) ?? 0}
+                  x={p.x + 18}
+                  y={p.y - 28}
+                  frameName={allFrames.find((f) => f.file === c.file)?.name ?? artboards.find((a) => a.file === c.file)?.name ?? c.file}
+                  agentName={agentName}
+                  onResolve={(v) => patchComments([{ id: c.id, patch: { resolved: v } }])}
+                  onDelete={async () => {
+                    setActiveComment(null)
+                    setComments(await window.api.removeComment(c.id))
+                  }}
+                  onEdit={(body) => patchComments([{ id: c.id, patch: { body } }])}
+                  onSend={() => sendComments([c])}
+                  onClose={() => setActiveComment(null)}
+                />
+              )
+            }}
             history={editing.history}
             onUndo={editing.undo}
             onRedo={editing.redo}
@@ -933,7 +1225,7 @@ export function App() {
           {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems()} onClose={() => setMenu(null)} />}
           {editing.toast && <div className="toast">{editing.toast}</div>}
           {project && stageMode === 'canvas' && (
-            <Toolbar tool={tool} onTool={setTool} preset={preset} onPreset={setPreset} onImage={pickImage} />
+            <Toolbar tool={tool} onTool={setTool} preset={preset} onPreset={setPreset} onImage={pickImage} openComments={openComments.length} />
           )}
           {status && !status.rulesCurrent && (
             <div className="setup-banner">
@@ -963,10 +1255,36 @@ export function App() {
         </section>
         {/* Slides in only when something is selected (and the canvas is showing). */}
         <div
-          className={`inspector-wrap right-panel${project && stageMode === 'canvas' && selection ? ' open' : ''}`}
-          aria-hidden={!selection || stageMode !== 'canvas'}
+          className={`inspector-wrap right-panel${project && stageMode === 'canvas' && (selection || sidePanel) ? ' open' : ''}`}
+          aria-hidden={!(selection || sidePanel) || stageMode !== 'canvas'}
         >
-          {shown && (
+          {sidePanel === 'comments' && (
+            <CommentsPanel
+              comments={comments}
+              numbers={commentNumbers}
+              frames={artboards}
+              active={activeComment}
+              showResolved={showResolved}
+              agentName={agentName}
+              onShowResolved={setShowResolved}
+              onOpen={openComment}
+              onResolve={(c, v) => patchComments([{ id: c.id, patch: { resolved: v } }])}
+              onSendAll={() => sendComments(openComments)}
+              onClose={() => setTool('move')}
+            />
+          )}
+          {sidePanel === 'history' && project && (
+            <HistoryPanel
+              projectRoot={project.root}
+              names={(f) =>
+                f === 'tokens.css' ? 'tokens.css' : f === 'DESIGN.md' ? 'DESIGN.md' : (allFrames.find((x) => x.file === f)?.name ?? components.find((c) => c.file === f)?.title ?? f.split('/').pop()!.replace(/\.html?$/i, ''))
+              }
+              frameSize={(f) => allFrames.find((x) => x.file === f) ?? components.find((c) => c.file === f) ?? { width: 1440, height: 1024 }}
+              notify={notify}
+              onClose={() => setHistoryOpen(false)}
+            />
+          )}
+          {!sidePanel && shown && (
             <Inspector
               selection={shown}
               artboard={artboards.find((a) => a.file === shown.file) ?? null}
@@ -990,6 +1308,14 @@ export function App() {
                 if (node) select({ ...shown, node })
               }}
               onAlign={editing.align}
+              linkTargets={allFrames}
+              onLink={setLink}
+              onPresent={present}
+              components={components}
+              onCreateComponent={createComponent}
+              onGoToMain={(name) => goToFile(`components/${name}.html`)}
+              onDetachInstance={detachInstance}
+              onResetInstance={resetInstance}
             />
           )}
         </div>

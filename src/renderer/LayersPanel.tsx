@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { Artboard, LayerNode, Page, Selection } from '../shared/types'
+import { COMPONENTS_PAGE, type Artboard, type LayerNode, type Page, type Selection } from '../shared/types'
 import { layerTree, onFrameReady, queryNode } from './bridge'
 import { Icon, type IconName } from './icons'
 
@@ -49,7 +49,7 @@ const Chevron = ({ open }: { open: boolean }) => (
 )
 
 const glyph = (n: LayerNode): IconName =>
-  n.text ? 'layerText' : n.tag === 'svg' ? 'layerVector' : n.tag === 'img' ? 'layerImage' : 'layerBox'
+  n.component ? 'component' : n.text ? 'layerText' : n.tag === 'svg' ? 'layerVector' : n.tag === 'img' ? 'layerImage' : 'layerBox'
 
 /** Is `ancestor` a strict ancestor selector of `selector`? */
 const contains = (ancestor: string, selector: string) => selector.startsWith(ancestor + ' > ')
@@ -163,7 +163,7 @@ export function LayersPanel(props: Props) {
             setHint(null)
             dropOn(a, n, z)
           }}
-          className={`layer-row${selected ? ' selected' : ''}${holdsSelection ? ' ancestor' : ''}${n.hidden ? ' hidden-layer' : ''}${n.locked ? ' locked-layer' : ''}${hint?.key === key ? ` drop-${hint.zone}` : ''}`}
+          className={`layer-row${n.component ? ' instance' : ''}${selected ? ' selected' : ''}${holdsSelection ? ' ancestor' : ''}${n.hidden ? ' hidden-layer' : ''}${n.locked ? ' locked-layer' : ''}${hint?.key === key ? ` drop-${hint.zone}` : ''}`}
           style={{ paddingLeft: 12 + depth * 12 }}
           onClick={(e) => pickNode(a, n.selector, e.shiftKey)}
           onContextMenu={async (e) => {
@@ -265,15 +265,16 @@ export function LayersPanel(props: Props) {
           ) : (
           <div
             key={p.id || '(root)'}
-            className={`page-row${p.id === page ? ' selected' : ''}`}
+            className={`page-row${p.id === page ? ' selected' : ''}${p.id === COMPONENTS_PAGE ? ' components-page' : ''}`}
             onClick={() => onPage(p.id)}
-            onDoubleClick={() => onRenamingPage(p.id)}
+            onDoubleClick={() => p.id !== COMPONENTS_PAGE && onRenamingPage(p.id)}
             onContextMenu={(e) => {
               e.preventDefault()
-              onPageMenu(p, e.clientX, e.clientY)
+              if (p.id !== COMPONENTS_PAGE) onPageMenu(p, e.clientX, e.clientY)
             }}
-            title={p.id ? `design/${p.id}/` : 'design/'}
+            title={p.id === COMPONENTS_PAGE ? 'components/ — main components; edits update every instance' : p.id ? `design/${p.id}/` : 'design/'}
           >
+            {p.id === COMPONENTS_PAGE && <Icon name="component" size={12} />}
             {p.name}
           </div>
           )
@@ -334,7 +335,7 @@ export function LayersPanel(props: Props) {
                     <Chevron open={isOpen} />
                   </span>
                   <span className="layer-glyph">
-                    <Icon name="frame" size={13} />
+                    <Icon name={a.file.startsWith('components/') ? 'component' : 'frame'} size={13} />
                   </span>
                   <span className="layer-name">{a.name}</span>
                 </div>

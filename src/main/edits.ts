@@ -21,6 +21,7 @@ import {
   setStyles,
   setTitle
 } from './patch'
+import { isComponentFile, markOverride, planSync, tokensFor } from './components'
 
 /**
  * Applies in-app edits to design files and keeps an undo/redo history of whole-file
@@ -28,9 +29,9 @@ import {
  */
 
 interface Entry {
+  /** The edited file (merging key); `files` also holds instances updated by a main component edit */
   file: string
-  before: string
-  after: string
+  files: { file: string; before: string; after: string }[]
   key: string
   at: number
 }
@@ -53,16 +54,27 @@ export function resetHistory() {
   notifyHistory()
 }
 
-function abs(root: string, file: string) {
+/** Frames (design/**) and main components (components/*.html) can be edited. */
+export function abs(root: string, file: string) {
   const p = resolve(root, file)
-  if (!p.startsWith(join(root, 'design') + sep) || !/\.html?$/i.test(p)) throw new Error('Not a design file')
+  const ok = (p.startsWith(join(root, 'design') + sep) || p.startsWith(join(root, 'components') + sep)) && /\.html?$/i.test(p)
+  if (!ok) throw new Error('Not a design file')
   return p
 }
 
 let lastIndex: number | undefined
 let lastSelector: string | undefined
 
+/** Applies one op; edits inside a component instance also record the override. */
 function apply(html: string, op: EditOp): string {
+  const out = applyOp(html, op)
+  if ((op.kind === 'style' || op.kind === 'text' || op.kind === 'attr') && out.includes('data-component')) {
+    return markOverride(out, op.selector, tokensFor(op))
+  }
+  return out
+}
+
+function applyOp(html: string, op: EditOp): string {
   switch (op.kind) {
     case 'insertAfter':
       return insertAfter(html, op.selector, op.html)
@@ -135,21 +147,32 @@ async function applyEditsNow(root: string, file: string, ops: EditOp[]): Promise
   const after = ops.reduce(apply, before)
   const result = { index: lastIndex, selector: lastSelector }
   if (after === before) return result
-  await fs.writeFile(p, after)
+  // A main component changed: its instances update in the same step (one undo restores all).
+  const files = [{ file, before, after }]
+  if (isComponentFile(file)) {
+    const name = file.replace(/^components\//, '').replace(/\.html?$/i, '')
+    const sync = await planSync(root, { only: new Set([name]), override: new Map([[file, after]]) })
+    for (const [f, c] of sync) if (f !== file) files.push({ file: f, ...c })
+  }
+  for (const f of files) await fs.writeFile(abs(root, f.file), f.after)
   const key = keyOf(file, ops)
   const last = undoStack[undoStack.length - 1]
   const now = Date.now()
-  if (last && last.key === key && last.after === before && now - last.at < MERGE_MS) {
-    last.after = after
+  const single = files.length === 1 && last?.files.length === 1
+  if (last && single && last.key === key && last.files[0].after === before && now - last.at < MERGE_MS) {
+    last.files[0].after = after
     last.at = now
   } else {
-    undoStack.push({ file, before, after, key, at: now })
+    undoStack.push({ file, files, key, at: now })
     if (undoStack.length > LIMIT) undoStack.shift()
   }
   redoStack = []
   notifyHistory()
   return result
 }
+
+/** Runs `fn` in the same queue as edits (for other writers of design files, e.g. instance sync). */
+export const serialized = <T,>(fn: () => Promise<T>) => serial(fn)
 
 export async function readSource(root: string, file: string, selector: string): Promise<string> {
   return getOuterHTML(await fs.readFile(abs(root, file), 'utf8'), selector)
@@ -159,15 +182,15 @@ export async function readSource(root: string, file: string, selector: string): 
 async function step(root: string, from: Entry[], to: Entry[], dir: 'undo' | 'redo') {
   const e = from.pop()
   if (!e) return { file: null }
-  const p = abs(root, e.file)
-  const current = await fs.readFile(p, 'utf8').catch(() => null)
-  const expected = dir === 'undo' ? e.after : e.before
-  if (current !== expected) {
-    // Someone (usually the agent) changed the file since; don't clobber their work.
-    resetHistory()
-    return { file: null, error: `${e.file} was changed outside the app, so the history was cleared.` }
+  for (const f of e.files) {
+    const current = await fs.readFile(abs(root, f.file), 'utf8').catch(() => null)
+    if (current !== (dir === 'undo' ? f.after : f.before)) {
+      // Someone (usually the agent) changed the file since; don't clobber their work.
+      resetHistory()
+      return { file: null, error: `${f.file} was changed outside the app, so the history was cleared.` }
+    }
   }
-  await fs.writeFile(p, dir === 'undo' ? e.before : e.after)
+  for (const f of e.files) await fs.writeFile(abs(root, f.file), dir === 'undo' ? f.before : f.after)
   e.at = 0 // never merge into a restored entry
   to.push(e)
   notifyHistory()

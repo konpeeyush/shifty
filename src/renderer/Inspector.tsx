@@ -1,5 +1,27 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { FRAME_PRESETS, type Artboard, type ExportFormat, type LayoutGrid, type NodeStyles, type Selection, type SizeMode, type Token } from '../shared/types'
+import {
+  DEFAULT_DURATION,
+  DIRECTIONS,
+  EASINGS,
+  FRAME_PRESETS,
+  OVERLAY_POSITIONS,
+  TRANSITIONS,
+  TRIGGERS,
+  type Artboard,
+  type ComponentInfo,
+  type Direction,
+  type Easing,
+  type ExportFormat,
+  type Interaction,
+  type LayoutGrid,
+  type NodeStyles,
+  type OverlayPosition,
+  type Selection,
+  type SizeMode,
+  type Token,
+  type Transition,
+  type Trigger
+} from '../shared/types'
 import { DEFAULT_GRID, formatLayoutGrid } from '../shared/grid'
 import type { AlignKind } from './useEditing'
 import { SHADER_PRESETS, type ShaderPreset } from '../shared/shaders'
@@ -42,6 +64,199 @@ interface Props {
   onRemoveShader: (selector: string) => void
   /** Select another layer of this frame (e.g. the shader fill) */
   onSelectLayer: (selector: string) => void
+  /** Frames a layer can link to (Prototype) */
+  linkTargets: { file: string; name: string; page: string }[]
+  /** Sets (or with null removes) the selected layer's prototype link */
+  onLink: (changes: Record<string, string | null>) => void
+  /** Present mode, starting at this frame */
+  onPresent: (file: string) => void
+  /** The project's components (titles, instance counts) */
+  components: ComponentInfo[]
+  onCreateComponent: () => void
+  onGoToMain: (name: string) => void
+  onDetachInstance: (selector: string) => void
+  onResetInstance: (selector: string) => void
+}
+
+const TRIGGER_LABEL: Record<Trigger, string> = { click: 'On click', hover: 'On hover', press: 'On press', delay: 'After delay' }
+const TRANSITION_LABEL: Record<Transition, string> = { instant: 'Instant', dissolve: 'Dissolve', push: 'Push', 'move-in': 'Move in', smart: 'Smart animate' }
+const DIRECTION_LABEL: Record<Direction, string> = { right: 'From right', left: 'From left', bottom: 'From bottom', top: 'From top' }
+const EASING_LABEL: Record<Easing, string> = { 'ease-out': 'Ease out', 'ease-in-out': 'Ease in and out', 'ease-in': 'Ease in', linear: 'Linear', spring: 'Spring' }
+const POSITION_LABEL: Record<OverlayPosition, string> = { center: 'Centre', bottom: 'Bottom sheet', top: 'Top', left: 'Left side', right: 'Right side' }
+type Action = 'navigate' | 'overlay' | 'back' | 'close' | 'url'
+const ACTION_LABEL: Record<Action, string> = { navigate: 'Navigate to', overlay: 'Open overlay', back: 'Back', close: 'Close overlay', url: 'Open URL' }
+const actionOf = (l: Interaction): Action =>
+  l.to === 'back' ? 'back' : l.to === 'close' ? 'close' : /^(https?:|mailto:)/i.test(l.to) ? 'url' : l.overlay ? 'overlay' : 'navigate'
+
+/** Text field that commits on Enter or blur. */
+function TextField({ value, placeholder, onCommit }: { value: string; placeholder?: string; onCommit: (v: string) => void }) {
+  const [draft, setDraft] = useState<string | null>(null)
+  return (
+    <input
+      className="text-field"
+      value={draft ?? value}
+      placeholder={placeholder}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={() => {
+        if (draft !== null && draft.trim() !== value) onCommit(draft.trim())
+        setDraft(null)
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
+        if (e.key === 'Escape') setDraft(null)
+      }}
+    />
+  )
+}
+
+/**
+ * Prototype interaction of a layer (#24): trigger, action (navigate, overlay, back, close, URL),
+ * destination and animation. Stored as data-* attributes; defaults are left out of the file.
+ */
+function PrototypeSection({ link, fixed, targets, self, onLink, onFixed }: {
+  link: Interaction | null | undefined
+  fixed: 'top' | 'bottom' | null | undefined
+  targets: Props['linkTargets']
+  self: string
+  onLink: Props['onLink']
+  onFixed: (v: 'top' | 'bottom' | null) => void
+}) {
+  const first = targets.find((t) => t.file !== self)
+  const known = !link || ['back', 'close'].includes(link.to) || /^(https?:|mailto:)/i.test(link.to) || targets.some((t) => t.file === link.to)
+  const all = { 'data-link': null, 'data-open': null, 'data-trigger': null, 'data-delay': null, 'data-position': null, 'data-transition': null, 'data-direction': null, 'data-duration': null, 'data-easing': null }
+  const action = link ? actionOf(link) : 'navigate'
+  const frameTargets = [
+    ...(!known && link ? [{ value: link.to, label: link.to.split('/').pop() ?? link.to, hint: 'missing' }] : []),
+    ...targets.map((t) => ({ value: t.file, label: t.name, hint: t.file === self ? 'this frame' : t.page }))
+  ]
+  const setAction = (a: Action) => {
+    if (!link) return
+    const frame = action === 'navigate' || action === 'overlay' ? link.to : (first?.file ?? link.to)
+    if (a === 'back' || a === 'close') return onLink({ 'data-link': a, 'data-open': null, 'data-position': null })
+    if (a === 'url') return onLink({ 'data-link': 'https://', 'data-open': null, 'data-position': null, 'data-transition': null, 'data-direction': null, 'data-duration': null, 'data-easing': null })
+    if (a === 'overlay') return onLink({ 'data-link': frame, 'data-open': 'overlay', 'data-transition': link.transition === 'push' || link.transition === 'smart' ? 'move-in' : null })
+    onLink({ 'data-link': frame, 'data-open': null, 'data-position': null })
+  }
+  const animated = link && link.transition !== 'instant' && action !== 'url' && action !== 'close'
+  const transitions: Transition[] = action === 'overlay' ? ['instant', 'dissolve', 'move-in'] : TRANSITIONS
+  return (
+    <Section
+      title="Prototype"
+      open={!!link || !!fixed}
+      onAdd={() => onLink({ ...all, 'data-link': first?.file ?? 'back', 'data-transition': 'dissolve' })}
+      onRemove={() => {
+        onLink(all)
+        if (fixed) onFixed(null)
+      }}
+    >
+      {link ? (
+        <>
+          <div className="proto-row">
+            <span className="field-label">Trigger</span>
+            <Select<Trigger>
+              className="full"
+              value={link.trigger}
+              onChange={(t) => onLink({ 'data-trigger': t === 'click' ? null : t, 'data-delay': t === 'delay' ? String(link.delay) : null })}
+              options={TRIGGERS.map((t) => ({ value: t, label: TRIGGER_LABEL[t] }))}
+            />
+          </div>
+          {link.trigger === 'delay' && (
+            <div className="proto-row">
+              <span className="field-label">Delay</span>
+              <Num label="ms" value={link.delay} unit="" step={100} min={0} onCommit={(v) => onLink({ 'data-delay': v ? String(Math.round(num(v))) : null })} />
+            </div>
+          )}
+          <div className="proto-row">
+            <span className="field-label">Action</span>
+            <Select<Action> className="full" value={action} onChange={setAction} options={(Object.keys(ACTION_LABEL) as Action[]).map((a) => ({ value: a, label: ACTION_LABEL[a] }))} />
+          </div>
+          {(action === 'navigate' || action === 'overlay') && (
+            <div className="proto-row">
+              <span className="field-label">To</span>
+              <Select className="full" value={link.to} onChange={(to) => onLink({ 'data-link': to })} options={frameTargets} />
+            </div>
+          )}
+          {action === 'url' && (
+            <div className="proto-row">
+              <span className="field-label">URL</span>
+              <TextField value={link.to} placeholder="https://" onCommit={(v) => v && onLink({ 'data-link': v })} />
+            </div>
+          )}
+          {action === 'overlay' && (
+            <div className="proto-row">
+              <span className="field-label">Position</span>
+              <Select<OverlayPosition>
+                className="full"
+                value={link.position}
+                onChange={(p) => onLink({ 'data-position': p === 'center' ? null : p })}
+                options={OVERLAY_POSITIONS.map((p) => ({ value: p, label: POSITION_LABEL[p] }))}
+              />
+            </div>
+          )}
+          {action !== 'url' && action !== 'close' && (
+            <div className="proto-row">
+              <span className="field-label">Animation</span>
+              <Select<Transition>
+                className="full"
+                value={transitions.includes(link.transition) ? link.transition : 'dissolve'}
+                onChange={(tr) => onLink({ 'data-transition': tr === 'instant' ? null : tr })}
+                options={transitions.map((t) => ({ value: t, label: TRANSITION_LABEL[t] }))}
+              />
+            </div>
+          )}
+          {animated && action !== 'overlay' && (link.transition === 'push' || link.transition === 'move-in') && (
+            <div className="proto-row">
+              <span className="field-label">Direction</span>
+              <Select<Direction>
+                className="full"
+                value={link.direction}
+                onChange={(d) => onLink({ 'data-direction': d === 'right' ? null : d })}
+                options={DIRECTIONS.map((d) => ({ value: d, label: DIRECTION_LABEL[d] }))}
+              />
+            </div>
+          )}
+          {animated && (
+            <div className="proto-row">
+              <span className="field-label">Timing</span>
+              <div className="proto-pair">
+                <Select<Easing>
+                  className="full"
+                  value={link.easing}
+                  onChange={(e) => onLink({ 'data-easing': e === 'ease-out' ? null : e })}
+                  options={EASINGS.map((e) => ({ value: e, label: EASING_LABEL[e] }))}
+                />
+                <Num
+                  label="ms"
+                  value={link.duration}
+                  unit=""
+                  step={50}
+                  min={0}
+                  max={5000}
+                  onCommit={(v) => onLink({ 'data-duration': !v || Math.round(num(v)) === DEFAULT_DURATION ? null : String(Math.round(num(v))) })}
+                />
+              </div>
+            </div>
+          )}
+          {link.transition === 'smart' && action === 'navigate' && (
+            <div className="hint wrap">Layers with the same name in both frames move and resize into place; the rest fade in.</div>
+          )}
+        </>
+      ) : null}
+      <div className="proto-fixed">
+        <Check checked={!!fixed} label="Fixed when scrolling" onChange={(on) => onFixed(on ? 'top' : null)} />
+        {fixed && (
+          <div className="seg">
+            {(['top', 'bottom'] as const).map((v) => (
+              <button key={v} className={fixed === v ? 'on' : ''} onClick={() => onFixed(v)}>
+                {cap(v)}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+      {link && <div className="hint wrap">Press ⌥⌘↵ to present.</div>}
+    </Section>
+  )
 }
 
 /** Settings of a <canvas data-shader> (all stored as data-* attributes). */
@@ -578,6 +793,38 @@ export function Inspector(props: Props) {
         >
           {artboard.grid && <GridFields grid={artboard.grid} onChange={(g) => onFrameMeta('layout-grid', formatLayoutGrid(g))} />}
         </Section>
+        {artboard.file.startsWith('components/') ? (
+          <Section title="Main component">
+            <div className="comp-info">
+              <Icon name="component" size={14} />
+              <span>
+                {(() => {
+                  const n = props.components.find((c) => c.file === artboard.file)?.instances ?? 0
+                  return n ? `Used ${n} time${n === 1 ? '' : 's'}` : 'Not used yet'
+                })()}
+              </span>
+            </div>
+            <div className="hint wrap">Edit it here: every instance updates. Text and styles changed in an instance are kept.</div>
+          </Section>
+        ) : (
+          <Section title="Prototype">
+            <Check
+              checked={!!artboard.flow}
+              label="Flow starting point"
+              onChange={(on) => onFrameMeta('flow-start', on ? artboard.name || 'Flow' : null)}
+            />
+            {artboard.flow && (
+              <div className="proto-row">
+                <span className="field-label">Flow</span>
+                <TextField value={artboard.flow} onCommit={(v) => onFrameMeta('flow-start', v || null)} />
+              </div>
+            )}
+            <button className="btn full" onClick={() => props.onPresent(artboard.file)}>
+              <Icon name="play" size={12} />
+              Present from here
+            </button>
+          </Section>
+        )}
         {exportSection(true)}
       </aside>
     )
@@ -769,6 +1016,47 @@ export function Inspector(props: Props) {
         </Section>
       )}
 
+      {(() => {
+        const inst = node.instance
+        if (!inst) {
+          return selection.file.startsWith('components/') || count > 1 ? null : (
+            <Section title="Component" open={false} onAdd={props.onCreateComponent} />
+          )
+        }
+        const title = props.components.find((c) => c.name === inst.name)?.title ?? inst.name
+        const root = inst.selector === node.selector
+        return (
+          <Section title="Component">
+            <div className="comp-info">
+              <Icon name="component" size={14} />
+              <span>
+                {root ? 'Instance of' : 'Inside'} <b>{title}</b>
+              </span>
+            </div>
+            <div className="comp-actions">
+              <button className="btn" onClick={() => props.onGoToMain(inst.name)} title="Open the main component on the Components page">
+                Go to main
+              </button>
+              <button className="btn" onClick={() => props.onResetInstance(inst.selector)} title="Drop this instance’s text and style changes">
+                Reset
+              </button>
+              <button className="btn" onClick={() => props.onDetachInstance(inst.selector)} title="Turn the instance into plain layers (⌥⌘B)">
+                Detach
+              </button>
+            </div>
+          </Section>
+        )
+      })()}
+      {count === 1 && !selection.file.startsWith('components/') && (
+        <PrototypeSection
+          link={node.link}
+          fixed={node.fixed}
+          targets={props.linkTargets}
+          self={selection.file}
+          onLink={props.onLink}
+          onFixed={(v) => props.onAttr('data-fixed', v)}
+        />
+      )}
       <Section title="Layout">
         <div className="grid3">
           <Num label="X" value={x} disabled={!absolute} title={absolute ? 'left' : 'Turn on Absolute position to move freely'} onCommit={(v) => set({ left: v })} />

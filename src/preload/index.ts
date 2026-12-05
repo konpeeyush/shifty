@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
-import type { Artboard, DesignToken, EditOp, ExportFormat, ExportJob, FramePreset, Guides, Page, Project, ProjectStatus, RecentProject, Reference, Selection, Token, UpdateState } from '../shared/types'
+import type { Artboard, Comment, ComponentInfo, DesignToken, EditOp, ExportFormat, ExportJob, FramePreset, Guides, Page, Project, ProjectStatus, RecentProject, Reference, Selection, Snapshot, TemplateInfo, Token, UpdateState } from '../shared/types'
 
 type Result<T> = { ok?: T; error?: string }
 
@@ -23,7 +23,9 @@ const api = {
   openProject: (): Promise<Project | null> => ipcRenderer.invoke('project:open'),
   openProjectPath: (root: string): Promise<{ error?: string }> => ipcRenderer.invoke('project:openPath', root),
   closeProject: (): Promise<void> => ipcRenderer.invoke('project:close'),
-  createProject: (): Promise<{ project?: Project | null; error?: string }> => ipcRenderer.invoke('project:create'),
+  /** New project (save dialog), from a starter template or empty */
+  createProject: (template?: string): Promise<{ project?: Project | null; error?: string }> => ipcRenderer.invoke('project:create', template),
+  listTemplates: (): Promise<TemplateInfo[]> => ipcRenderer.invoke('templates:list'),
   listRecents: (): Promise<RecentProject[]> => ipcRenderer.invoke('recents:list'),
   removeRecent: (root: string): Promise<void> => ipcRenderer.invoke('recents:remove', root),
   revealInFinder: (root: string): Promise<void> => ipcRenderer.invoke('shell:reveal', root),
@@ -121,7 +123,34 @@ const api = {
   /** Restarts into a downloaded update, or opens the release page where it can't self-install. */
   installUpdate: (): Promise<void> => ipcRenderer.invoke('update:install'),
   dismissUpdate: (): Promise<void> => ipcRenderer.invoke('update:dismiss'),
-  onUpdateState: listener<[UpdateState]>('update:state')
+  onUpdateState: listener<[UpdateState]>('update:state'),
+  // ---------- components ----------
+  listComponents: (): Promise<ComponentInfo[]> => ipcRenderer.invoke('components:list'),
+  /** Turns a layer into a component (components/<name>.html) and makes it the first instance. */
+  createComponent: (file: string, selector: string, title: string, width: number, height: number): Promise<{ name?: string; error?: string }> =>
+    ipcRenderer.invoke('components:create', file, selector, title, width, height),
+  /** Markup of a new instance of `name` for a frame file (links rebased for its folder). */
+  componentInstance: (name: string, file: string): Promise<string | null> => ipcRenderer.invoke('components:instance', name, file),
+  detachInstance: (file: string, selector: string): Promise<{ error?: string }> => ipcRenderer.invoke('components:detach', file, selector),
+  resetInstance: (file: string, selector: string): Promise<{ error?: string }> => ipcRenderer.invoke('components:reset', file, selector),
+  // ---------- prototype ----------
+  /** Every frame of every page (link targets) */
+  allFrames: (): Promise<{ file: string; name: string; page: string; width: number; height: number; flow?: string }[]> => ipcRenderer.invoke('project:frames'),
+  setFullScreen: (on: boolean): Promise<void> => ipcRenderer.invoke('window:setFullScreen', on),
+  // ---------- comments ----------
+  listComments: (): Promise<Comment[]> => ipcRenderer.invoke('comments:list'),
+  addComment: (c: Partial<Comment>): Promise<Comment | null> => ipcRenderer.invoke('comments:add', c),
+  updateComments: (patches: { id: string; patch: Partial<Comment> }[]): Promise<Comment[]> => ipcRenderer.invoke('comments:update', patches),
+  removeComment: (id: string): Promise<Comment[]> => ipcRenderer.invoke('comments:remove', id),
+  // ---------- version history ----------
+  listSnapshots: (): Promise<Snapshot[]> => ipcRenderer.invoke('history:list'),
+  /** Snapshot now: 'manual' (optionally named) or 'before-agent' */
+  snapshot: (reason: 'manual' | 'before-agent', name?: string): Promise<Snapshot | null> => ipcRenderer.invoke('history:snapshot', reason, name),
+  renameSnapshot: (id: string, name: string): Promise<Snapshot[]> => ipcRenderer.invoke('history:rename', id, name),
+  compareSnapshot: (id: string): Promise<{ files: string[]; changed: Snapshot['changed'] } | null> => ipcRenderer.invoke('history:compare', id),
+  /** Restores the whole project, or one file */
+  restoreSnapshot: (id: string, file?: string): Promise<{ files?: string[]; error?: string }> => ipcRenderer.invoke('history:restore', id, file),
+  onHistoryChanged: listener<[]>('history:changed')
 }
 
 contextBridge.exposeInMainWorld('api', api)

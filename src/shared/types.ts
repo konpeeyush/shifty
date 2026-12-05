@@ -13,6 +13,8 @@ export interface Artboard {
   version: string
   /** Layout grid from <meta name="layout-grid">, if the frame has one */
   grid?: LayoutGrid
+  /** Prototype flow that starts at this frame, from <meta name="flow-start" content="Onboarding"> */
+  flow?: string
 }
 
 /**
@@ -43,10 +45,13 @@ export interface ProjectStatus {
 }
 
 export interface Page {
-  /** Folder name under design/ ('' = files directly in design/) */
+  /** Folder name under design/ ('' = files directly in design/; COMPONENTS_PAGE = components/) */
   id: string
   name: string
 }
+
+/** Page id of the Components page: the main components in components/*.html, edited like frames. */
+export const COMPONENTS_PAGE = '@components'
 
 export interface Rect {
   x: number
@@ -74,6 +79,128 @@ export interface NodeInfo {
   absolute: boolean
   /** The layer or one of its ancestors has data-locked (can't be picked or moved on the canvas) */
   locked: boolean
+  /** Nearest component instance this layer belongs to (the layer itself or an ancestor with data-component) */
+  instance?: { name: string; selector: string } | null
+  /** Prototype interaction (data-link and friends) */
+  link?: Interaction | null
+  /** Stays put while the frame scrolls in Present (data-fixed) */
+  fixed?: 'top' | 'bottom' | null
+}
+
+/**
+ * Prototype interaction of a layer (#9, #24), stored as data-* attributes so the agent can write them:
+ * data-link (frame path, "back", "close" or a URL), data-trigger, data-delay, data-open="overlay",
+ * data-position, data-transition, data-direction, data-duration, data-easing.
+ */
+export interface Interaction {
+  to: string
+  trigger: Trigger
+  /** ms, for trigger "delay" */
+  delay: number
+  /** Open the target as an overlay on top of the current frame */
+  overlay: boolean
+  position: OverlayPosition
+  transition: Transition
+  /** Where the new screen comes from (push, move in) */
+  direction: Direction
+  duration: number
+  easing: Easing
+}
+export type Trigger = 'click' | 'hover' | 'press' | 'delay'
+export type Transition = 'instant' | 'dissolve' | 'push' | 'move-in' | 'smart'
+export type Direction = 'right' | 'left' | 'bottom' | 'top'
+export type Easing = 'ease-out' | 'ease-in-out' | 'ease-in' | 'linear' | 'spring'
+export type OverlayPosition = 'center' | 'bottom' | 'top' | 'left' | 'right'
+export const TRIGGERS: Trigger[] = ['click', 'hover', 'press', 'delay']
+export const TRANSITIONS: Transition[] = ['instant', 'dissolve', 'push', 'move-in', 'smart']
+export const DIRECTIONS: Direction[] = ['right', 'left', 'bottom', 'top']
+export const EASINGS: Easing[] = ['ease-out', 'ease-in-out', 'ease-in', 'linear', 'spring']
+export const OVERLAY_POSITIONS: OverlayPosition[] = ['center', 'bottom', 'top', 'left', 'right']
+export const DEFAULT_DURATION = 300
+
+/** Reads an interaction from a layer's data-* attributes (also used by the canvas script's copy). */
+export function interactionOf(get: (name: string) => string | null | undefined): Interaction | null {
+  const to = get('data-link')
+  if (!to) return null
+  const pick = <T extends string>(v: string | null | undefined, all: readonly T[], d: T) => (all.includes(v as T) ? (v as T) : d)
+  // "slide" (the first version) is a push from the right.
+  const tr = get('data-transition')
+  return {
+    to,
+    trigger: pick(get('data-trigger'), TRIGGERS, 'click'),
+    delay: Math.max(0, Number(get('data-delay')) || 800),
+    overlay: get('data-open') === 'overlay',
+    position: pick(get('data-position'), OVERLAY_POSITIONS, 'center'),
+    transition: tr === 'slide' ? 'push' : pick(tr, TRANSITIONS, 'instant'),
+    direction: pick(get('data-direction'), DIRECTIONS, 'right'),
+    duration: Math.max(0, Number(get('data-duration')) || DEFAULT_DURATION),
+    easing: pick(get('data-easing'), EASINGS, 'ease-out')
+  }
+}
+
+/** A layer with a prototype link, as measured in its frame. */
+export interface LinkInfo {
+  selector: string
+  rect: Rect
+  to: string
+  transition: Transition
+  trigger: Trigger
+  delay: number
+  overlay: boolean
+}
+
+/** A component in components/<name>.html */
+export interface ComponentInfo {
+  /** File name without .html; what data-component refers to */
+  name: string
+  /** Display name (the file's <title>) */
+  title: string
+  file: string
+  width: number
+  height: number
+  version: string
+  /** Frames (and other components) that use it */
+  instances: number
+}
+
+/** A review comment pinned to a layer (or a whole frame), stored in .canvas/comments.json. */
+export interface Comment {
+  id: string
+  file: string
+  /** null = the whole frame */
+  selector: string | null
+  /** Layer path and a text snippet, used to find the layer again after it moved */
+  path?: string
+  snippet?: string
+  /** Pin position inside the layer (0–1 of its width / height) */
+  fx: number
+  fy: number
+  body: string
+  createdAt: number
+  resolved: boolean
+  /** Last time it was sent to the agent */
+  sentAt?: number
+}
+
+/** A version-history snapshot (.canvas/history/<id>.json). */
+export interface Snapshot {
+  id: string
+  at: number
+  /** Set when the user names it ("before redesign"); named snapshots are never pruned */
+  name?: string
+  reason: 'opened' | 'edits' | 'agent' | 'before-agent' | 'manual' | 'before-restore'
+  /** Files changed compared with the previous snapshot */
+  changed: { file: string; kind: 'added' | 'removed' | 'modified' }[]
+  fileCount: number
+}
+
+/** A starter template offered by New project. */
+export interface TemplateInfo {
+  id: string
+  name: string
+  description: string
+  /** Its frames, for the live preview (served as canvas://template/<id>/…) */
+  frames: { file: string; name: string; width: number; height: number }[]
 }
 
 export type SizeMode = 'fixed' | 'fit' | 'fill'
@@ -88,6 +215,8 @@ export interface LayerNode {
   text: boolean
   /** Has its own data-locked attribute */
   locked: boolean
+  /** Component instance root (its data-component name) */
+  component?: string
   children: LayerNode[]
 }
 

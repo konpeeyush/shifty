@@ -1,4 +1,4 @@
-import type { ChildLayout, LayerNode, NodeInfo, NodeStyles, Rect } from '../shared/types'
+import type { ChildLayout, LayerNode, LinkInfo, NodeInfo, NodeStyles, Rect } from '../shared/types'
 
 /**
  * Talks to the inspector script injected into each artboard iframe (see main/inspector.ts).
@@ -64,6 +64,12 @@ export const marqueeNodes = (file: string, rect: Rect) => ask<NodeInfo[]>(file, 
 export const previewAttr = (file: string, selector: string, name: string, value: string | null) =>
   ask<boolean>(file, { dc: 'attr', selector, name, value })
 export const startTextEdit = (file: string, selector: string) => ask<boolean>(file, { dc: 'editText', selector })
+/** Layers with a prototype link (data-link) in a frame. */
+export const frameLinks = (file: string) => ask<LinkInfo[]>(file, { dc: 'links' })
+export type PinResult = { id: string; rect: Rect | null; selector: string | null; path?: string; snippet?: string; found: boolean }
+/** Where comment pins go in a frame (re-finds layers that moved). */
+export const framePins = (file: string, items: { id: string; selector: string | null; path?: string; snippet?: string }[]) =>
+  ask<PinResult[]>(file, { dc: 'pins', items })
 
 /** Text edit finished: html = new inner HTML, or null if cancelled / unchanged. */
 export function onTextEdit(cb: (e: TextEvent) => void) {

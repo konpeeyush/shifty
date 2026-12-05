@@ -186,6 +186,18 @@ export function useEditing({ project, selection, selections, select, selectMany,
     [apply]
   )
 
+  /** Several attributes on the primary layer in one step (e.g. data-link + data-transition). */
+  const editAttrs = useCallback(
+    (changes: Record<string, string | null>) => {
+      const sel = selRef.current
+      if (!sel?.node) return
+      const selector = sel.node.selector
+      flush(sel.file)
+      apply(sel.file, Object.entries(changes).map(([name, value]) => ({ kind: 'attr' as const, selector, name, value })))
+    },
+    [apply, flush]
+  )
+
   /** Attribute change on the primary layer with live preview; the write is debounced (sliders). */
   const editAttrLive = useCallback(
     (name: string, value: string | null) => {
@@ -735,6 +747,7 @@ export function useEditing({ project, selection, selections, select, selectMany,
     editStyle,
     editStyles,
     editAttr,
+    editAttrs,
     editAttrLive,
     isOwnCopy,
     addShader,

@@ -5,10 +5,14 @@ import { homedir } from 'node:os'
 import { execFile } from 'node:child_process'
 import * as pty from 'node-pty'
 import { watch, type FSWatcher } from 'chokidar'
-import type { Artboard, EditOp, FramePreset, Guides, Page, Project, RecentProject, Selection, Token } from '../shared/types'
-import { FRAME_PRESETS } from '../shared/types'
+import type { Artboard, Comment, EditOp, FramePreset, Guides, Page, Project, RecentProject, Selection, Snapshot, Token } from '../shared/types'
+import { COMPONENTS_PAGE, FRAME_PRESETS } from '../shared/types'
 import { parseLayoutGrid } from '../shared/grid'
-import { applyEdits, onHistory, readSource, redo, resetHistory, undo } from './edits'
+import { applyEdits, onHistory, readSource, redo, resetHistory, serialized, undo } from './edits'
+import * as components from './components'
+import { addComment, moveCommentFiles, readComments, removeComment, updateComments } from './comments'
+import * as history from './history'
+import { listTemplates, templateFile, writeTemplate } from './templates'
 import * as design from './design'
 import { INSPECTOR_JS } from './inspector'
 import { projectStatus, scaffoldProject } from './scaffold'
@@ -200,6 +204,10 @@ async function setProject(root: string) {
   if (existsSync(join(root, SHADER_SCRIPT))) installShaders(root).catch(() => undefined)
   win?.setTitle(`${project.name} — Shifty`)
   win?.webContents.send('project:opened', project)
+  // A snapshot of how the project looked when opened (skipped when nothing changed since the last one).
+  clearTimeout(snapTimer)
+  agentPending = false
+  history.snapshot(root, 'opened').catch(() => undefined)
 }
 
 async function closeProject() {
@@ -213,13 +221,17 @@ async function closeProject() {
   win?.webContents.send('project:opened', null)
 }
 
-/** New project: pick a folder, scaffold it (rules, tokens, first frame) and open it. */
-async function createProject(): Promise<Project | null> {
+/**
+ * New project: pick a folder, copy the starter template into it (none = one empty Desktop frame),
+ * scaffold the rest (rules, tokens) and open it.
+ */
+async function createProject(template?: string): Promise<Project | null> {
+  const tpl = template ? listTemplates().find((t) => t.id === template) : undefined
   const res = await dialog.showSaveDialog(win!, {
     title: 'New project',
     buttonLabel: 'Create',
     nameFieldLabel: 'Project name',
-    defaultPath: join(app.getPath('documents'), 'Untitled design'),
+    defaultPath: join(app.getPath('documents'), tpl ? tpl.name : 'Untitled design'),
     properties: ['createDirectory', 'showOverwriteConfirmation']
   })
   if (res.canceled || !res.filePath) return null
@@ -228,9 +240,11 @@ async function createProject(): Promise<Project | null> {
     throw new Error(`"${basename(root)}" already exists and isn't empty. Use Open folder to open it.`)
   }
   await fs.mkdir(root, { recursive: true })
+  // A template that uses shader fills gets the runtime right away (previews need it too).
+  if (tpl && (await writeTemplate(tpl.id, root))) await installShaders(root)
   await scaffoldProject(root)
   await setProject(root)
-  await createArtboard('', FRAME_PRESETS[0])
+  if (!tpl) await createArtboard('', FRAME_PRESETS[0])
   win?.webContents.send('project:changed')
   return project
 }
@@ -251,9 +265,13 @@ async function watchProject(root: string) {
   watcher.on('all', (_event, p) => {
     if (project?.root !== root) return
     const rel = relative(root, p).split(sep).join('/')
-    if (rel === 'tokens.css' || rel === 'DESIGN.md' || rel === 'design' || rel.startsWith('design/') || rel.startsWith('references')) {
+    if (rel === 'tokens.css' || rel === 'DESIGN.md' || rel === 'design' || rel.startsWith('design/') || rel.startsWith('references') || rel === 'components' || rel.startsWith('components/')) {
       // app = written by Shifty itself; otherwise by something else (usually the agent)
-      batch.push({ path: rel, app: Date.now() < appWriteUntil })
+      const app = Date.now() < appWriteUntil
+      batch.push({ path: rel, app })
+      if (/\.html?$/i.test(rel) || rel === 'tokens.css' || rel === 'DESIGN.md') scheduleSnapshot(root, app)
+      if (components.isComponentFile(rel)) queueSync(root, { component: components.componentName(rel) })
+      else if (/^design\/.+\.html?$/i.test(rel)) queueSync(root, { file: rel })
       // A frame now uses shader fills: make sure the runtime file exists next to the designs.
       if (/^design\/.+\.html?$/i.test(rel) && !existsSync(join(root, SHADER_SCRIPT))) {
         fs.readFile(p, 'utf8').then((h) => (h.includes('data-shader') ? installShaders(root) : undefined)).catch(() => undefined)
@@ -265,6 +283,65 @@ async function watchProject(root: string) {
       }, 40)
     }
   })
+}
+
+// ---------- component instances (kept in sync with their main component) ----------
+
+let syncTimer: NodeJS.Timeout | undefined
+let syncWant: { components: Set<string>; files: Set<string> } = { components: new Set(), files: new Set() }
+
+/**
+ * After a main component changes, rebuilds its instances everywhere; after a frame changes, fills
+ * in empty instances the agent wrote (`<div data-component="card"></div>`). Debounced and run in
+ * the edit queue so it never races an in-app edit.
+ */
+function queueSync(root: string, what: { component?: string; file?: string }) {
+  if (what.component) syncWant.components.add(what.component)
+  if (what.file) syncWant.files.add(what.file)
+  clearTimeout(syncTimer)
+  syncTimer = setTimeout(() => {
+    const want = syncWant
+    syncWant = { components: new Set(), files: new Set() }
+    serialized(async () => {
+      if (project?.root !== root) return
+      const changes = new Map<string, { before: string; after: string }>()
+      if (want.components.size) for (const [f, c] of await components.planSync(root, { only: want.components })) changes.set(f, c)
+      const files = [...want.files].filter((f) => !changes.has(f))
+      if (files.length) for (const [f, c] of await components.planSync(root, { files, onlyEmpty: true })) changes.set(f, c)
+      if (!changes.size) return
+      appWriteUntil = Date.now() + 1500
+      for (const [f, c] of changes) await fs.writeFile(join(root, f), c.after)
+    }).catch(() => undefined)
+  }, 120)
+}
+
+// ---------- version history (automatic snapshots) ----------
+
+const EDIT_SNAPSHOT_EVERY = 3 * 60_000
+let snapTimer: NodeJS.Timeout | undefined
+let lastSnapAt = 0
+/** An agent write is waiting for its snapshot (app writes meanwhile, like instance syncs, join it). */
+let agentPending = false
+
+/**
+ * Agent writes: snapshot once they stop for a few seconds (one per agent run). In-app edits: at
+ * most every few minutes, once editing pauses.
+ */
+function scheduleSnapshot(root: string, app: boolean) {
+  if (!app) agentPending = true
+  else if (agentPending) return
+  clearTimeout(snapTimer)
+  const agent = agentPending
+  const wait = agent ? 4000 : Math.max(10_000, lastSnapAt + EDIT_SNAPSHOT_EVERY - Date.now())
+  snapTimer = setTimeout(() => {
+    agentPending = false
+    if (project?.root !== root) return
+    lastSnapAt = Date.now()
+    history
+      .snapshot(root, agent ? 'agent' : 'edits')
+      .then((s) => s && win?.webContents.send('history:changed'))
+      .catch(() => undefined)
+  }, wait)
 }
 
 async function mtime(p: string): Promise<number> {
@@ -282,6 +359,13 @@ function parseSize(head: string) {
   return m ? { width: Number(m[1]), height: Number(m[2]) } : DEFAULT_SIZE
 }
 
+/** A prototype flow that starts at this frame: <meta name="flow-start" content="Onboarding">. */
+function parseFlow(head: string) {
+  const tag = /<meta\b[^>]*\bname=["']flow-start["'][^>]*>/i.exec(head)?.[0]
+  const flow = tag && /\bcontent=["']([^"']*)["']/i.exec(tag)?.[1]?.trim()
+  return flow ? { flow } : {}
+}
+
 /** Reads the frame's layout grid from <meta name="layout-grid" content="…">. */
 function parseGrid(head: string) {
   const tag = /<meta\b[^>]*\bname=["']layout-grid["'][^>]*>/i.exec(head)?.[0]
@@ -294,6 +378,7 @@ const numeric = (a: string, b: string) => a.localeCompare(b, undefined, { numeri
 /** Resolves a page id to its folder, refusing anything outside design/. */
 function pageDir(page: string): string | null {
   if (!project) return null
+  if (page === COMPONENTS_PAGE) return join(project.root, components.COMPONENTS_DIR)
   const design = join(project.root, 'design')
   const dir = resolve(design, page)
   return dir === design || (dir.startsWith(design + sep) && !page.includes('/')) ? dir : null
@@ -317,11 +402,16 @@ async function listPages(): Promise<Page[]> {
     .sort(numeric)
     .map((id) => ({ id, name: id }))
   const hasRootFiles = entries.some((e) => e.isFile() && e.name.toLowerCase().endsWith('.html'))
-  return hasRootFiles || !pages.length ? [{ id: '', name: 'Page 1' }, ...pages] : pages
+  const list = hasRootFiles || !pages.length ? [{ id: '', name: 'Page 1' }, ...pages] : pages
+  // Main components get their own page once there are any.
+  const comps = await fs.readdir(join(project.root, components.COMPONENTS_DIR)).catch(() => [] as string[])
+  if (comps.some((f) => /\.html?$/i.test(f))) list.push({ id: COMPONENTS_PAGE, name: 'Components' })
+  return list
 }
 
 async function createPage(name: string): Promise<Page | null> {
   const id = pageName(name)
+  if (id.startsWith('@')) return null
   const dir = id && pageDir(id)
   if (!dir) return null
   await fs.mkdir(dir, { recursive: true })
@@ -348,7 +438,7 @@ async function createArtboard(page: string, preset: FramePreset): Promise<string
     <meta charset="utf-8" />
     <meta name="artboard" content="${width}x${height}" />
     <title>${preset.name} ${n}</title>
-    <link rel="stylesheet" href="${page ? '../../' : '../'}tokens.css" />
+    <link rel="stylesheet" href="${page && page !== COMPONENTS_PAGE ? '../../' : '../'}tokens.css" />
   </head>
   <body>
     <div layer-name="${preset.name} ${n}" style="display: flex; flex-direction: column; height: 100%;"></div>
@@ -356,13 +446,18 @@ async function createArtboard(page: string, preset: FramePreset): Promise<string
 </html>
 `
   await fs.writeFile(join(dir, file), html, { flag: 'wx' })
-  return `design/${page ? page + '/' : ''}${file}`
+  return `${pagePrefix(page)}${file}`
 }
 
+/** Project path prefix of a page's frame files. */
+const pagePrefix = (page: string) => (page === COMPONENTS_PAGE ? `${components.COMPONENTS_DIR}/` : `design/${page ? page + '/' : ''}`)
+
+/** Absolute path of a frame (design/**) or main component (components/*.html), else null. */
 function designPath(file: string): string | null {
   if (!project) return null
   const p = resolve(project.root, file)
-  return p.startsWith(join(project.root, 'design') + sep) && /\.html?$/i.test(p) ? p : null
+  const inside = p.startsWith(join(project.root, 'design') + sep) || dirname(p) === join(project.root, components.COMPONENTS_DIR)
+  return inside && /\.html?$/i.test(p) ? p : null
 }
 
 /** Copies a frame file to the next free NN- name in the same page; returns its project path. */
@@ -534,6 +629,7 @@ const pageName = (name: string) => name.trim().replace(/[\\/:*?"<>|]+/g, '-').re
  */
 async function renamePage(id: string, name: string): Promise<{ id: string } | { error: string }> {
   if (!project) return { error: 'No project open' }
+  if (id === COMPONENTS_PAGE) return { error: 'The Components page can’t be renamed.' }
   const next = pageName(name)
   const design = join(project.root, 'design')
   const target = next && pageDir(next)
@@ -569,6 +665,7 @@ async function renamePage(id: string, name: string): Promise<{ id: string } | { 
     }
   }
   if (changed) await fs.writeFile(layoutPath(), JSON.stringify(layout, null, 2) + '\n')
+  await moveCommentFiles(project.root, moves)
   return { id: next }
 }
 
@@ -577,6 +674,7 @@ async function renamePage(id: string, name: string): Promise<{ id: string } | { 
  * or for "Page 1" (id '') the frame files directly in design/. Drops their saved positions.
  */
 async function trashPage(id: string): Promise<{ frames: number } | { error: string }> {
+  if (id === COMPONENTS_PAGE) return { error: 'Delete components one by one (select a component and press Delete).' }
   const dir = pageDir(id)
   if (!project || !dir) return { error: 'Unknown page' }
   // A named page must be a real subfolder, never design/ itself (e.g. id ".").
@@ -723,10 +821,11 @@ async function listArtboards(page = ''): Promise<Artboard[]> {
         const head = src.slice(0, 8192)
         const title = /<title>([^<]*)<\/title>/i.exec(head)?.[1]?.trim()
         return {
-          file: `design/${page ? page + '/' : ''}${f}`,
+          file: `${pagePrefix(page)}${f}`,
           name: title || basename(f, '.html'),
           ...parseSize(head),
           ...parseGrid(head),
+          ...parseFlow(head),
           version: `${Math.round(st.mtimeMs)}-${Math.round(tokensV)}`
         }
       } catch {
@@ -755,10 +854,26 @@ function registerCanvasProtocol() {
   protocol.handle('canvas', async (req) => {
     // canvas://project/… = the open project; canvas://recent-N/… = Home screen previews.
     const url = new URL(req.url)
-    const recent = /^recent-(\d+)$/.exec(url.hostname)
-    const root = recent ? recentRoots[Number(recent[1])] : url.hostname === 'project' ? project?.root : undefined
-    if (!root) return new Response('Not found', { status: 404 })
     const rel = decodeURIComponent(url.pathname).replace(/^\/+/, '')
+    const typeOf = (p: string) => MIME[extname(p).toLowerCase()] ?? 'application/octet-stream'
+    const text = (body: string, p: string) => new Response(body, { headers: { 'Content-Type': typeOf(p), 'Cache-Control': 'no-store' } })
+    // canvas://template-<id>/… = New project previews (bundled template files).
+    const tpl = /^template-([a-z0-9-]+)$/.exec(url.hostname)
+    if (tpl) {
+      const body = templateFile(tpl[1], rel) ?? (rel === SHADER_SCRIPT ? SHADERS_JS : null)
+      if (body === null) return new Response('Not found', { status: 404 })
+      return new Response(typeof body === 'string' ? body : new Uint8Array(body), { headers: { 'Content-Type': typeOf(rel), 'Cache-Control': 'no-store' } })
+    }
+    // canvas://history-<id>/… = a version-history snapshot (anything it doesn't have, e.g. images,
+    // comes from the project as it is now). Present mode and the canvas inject the inspector.
+    const hist = /^history-([\w-]+)$/.exec(url.hostname)
+    if (hist && project) {
+      const body = await history.snapshotFile(project.root, hist[1], rel)
+      if (body !== null) return text(body, rel)
+    }
+    const recent = /^recent-(\d+)$/.exec(url.hostname)
+    const root = recent ? recentRoots[Number(recent[1])] : url.hostname === 'project' || hist ? project?.root : undefined
+    if (!root) return new Response('Not found', { status: 404 })
     const abs = resolve(root, rel)
     if (abs !== root && !abs.startsWith(root + sep)) {
       return new Response('Forbidden', { status: 403 })
@@ -770,7 +885,7 @@ function registerCanvasProtocol() {
     }
     try {
       const raw = await fs.readFile(abs)
-      const body: BodyInit = !recent && /^design\/.+\.html?$/i.test(rel)
+      const body: BodyInit = !recent && !hist && /^(design\/.+|components\/[^/]+)\.html?$/i.test(rel)
         ? injectInspector(raw.toString('utf8'))
         : new Uint8Array(raw)
       return new Response(body, {
@@ -783,6 +898,48 @@ function registerCanvasProtocol() {
       return new Response('Not found', { status: 404 })
     }
   })
+}
+
+// ---------- components ----------
+
+/**
+ * "Create component": copies the layer into components/<name>.html (links rebased, placement
+ * left on the instance) and turns the layer into the first instance of it.
+ */
+async function createComponent(file: string, selector: string, title: string, width: number, height: number) {
+  if (!project) throw new Error('No project open')
+  if (!designPath(file) || components.isComponentFile(file)) throw new Error('Select a layer in a frame first')
+  const root = project.root
+  const element = await readSource(root, file, selector)
+  if (/\bdata-component=/.test(element.slice(0, element.indexOf('>')))) throw new Error('This layer is already a component instance')
+  const name = await components.freeName(root, title)
+  const main = components.asMainElement(components.rebaseLinks(element, components.depthOf(file), 1))
+  await fs.mkdir(join(root, components.COMPONENTS_DIR), { recursive: true })
+  await fs.writeFile(join(root, components.COMPONENTS_DIR, `${name}.html`), components.componentDocument(title, main, width, height), { flag: 'wx' })
+  const r = await applyEdits(root, file, [{ kind: 'attr', selector, name: 'data-component', value: name }])
+  return { name, ...r }
+}
+
+/** Detach (plain layers again) or reset overrides (rebuilt from the main) for one instance. */
+async function rewriteInstance(file: string, selector: string, mode: 'detach' | 'reset') {
+  if (!project) return { error: 'No project open' }
+  try {
+    const root = project.root
+    const old = await readSource(root, file, selector)
+    const name = /\bdata-component=["']([^"']+)["']/.exec(old.slice(0, old.indexOf('>')))?.[1]
+    if (!name) return { error: 'Not a component instance' }
+    const stripped = old.replace(/\s+data-override=(["'])[^"']*\1/g, '')
+    let html: string
+    if (mode === 'detach') html = stripped.replace(/^(<[a-z0-9-]+)\s+data-component=(["'])[^"']*\2/i, '$1')
+    else {
+      const main = (await components.readMains(root)).get(name)
+      if (!main) return { error: `The main component “${name}” is missing (components/${name}.html)` }
+      html = components.buildInstance(main, name, stripped, components.depthOf(file))
+    }
+    return await applyEdits(root, file, [{ kind: 'replace', selector, html }])
+  } catch (e) {
+    return { error: errorText(e) }
+  }
 }
 
 // ---------- terminal ----------
@@ -870,7 +1027,7 @@ function detectAgents(): Promise<string[]> {
 
 /** Until when file changes count as the app's own writes (see the IPC wrapper below). */
 let appWriteUntil = 0
-const MUTATING = /^(fonts:install|edit:(apply|undo|redo)|artboard:create|frame:|page:|design:(setToken|deleteToken|renameToken|writeMd|createMd)|project:(create|scaffold)|assets:|refs:)/
+const MUTATING = /^(fonts:install|edit:(apply|undo|redo)|artboard:create|frame:|page:|design:(setToken|deleteToken|renameToken|writeMd|createMd)|project:(create|scaffold)|assets:|refs:|components:(create|detach|reset)|history:restore)/
 
 /** The repo's star count, fetched once per launch (null when offline or rate-limited). */
 let starsPromise: Promise<number | null> | null = null
@@ -911,9 +1068,9 @@ function registerIpc() {
     return {}
   })
   handle('project:close', () => closeProject())
-  handle('project:create', async () => {
+  handle('project:create', async (_e, template?: string) => {
     try {
-      return { project: await createProject() }
+      return { project: await createProject(template ? String(template) : undefined) }
     } catch (e) {
       return { error: errorText(e) }
     }
@@ -935,6 +1092,63 @@ function registerIpc() {
   handle('guides:get', async (_e, page: string) => (await readGuides())[String(page ?? '')] ?? { x: [], y: [] })
   handle('guides:set', (_e, page: string, guides: Guides) => writeGuides(String(page ?? ''), guides))
   handle('tokens:list', () => listTokens())
+  // ---------- components (#8) ----------
+  handle('components:list', () => (project ? components.listComponents(project.root) : []))
+  handle('components:create', async (_e, file: string, selector: string, title: string, width: number, height: number) => {
+    try {
+      return await createComponent(String(file), String(selector), String(title || 'Component'), Number(width) || 320, Number(height) || 200)
+    } catch (e) {
+      return { error: errorText(e) }
+    }
+  })
+  handle('components:instance', async (_e, name: string, file: string) => {
+    if (!project) return null
+    const main = (await components.readMains(project.root)).get(String(name))
+    return main ? components.buildInstance(main, String(name), null, components.depthOf(String(file))) : null
+  })
+  handle('components:detach', (_e, file: string, selector: string) => rewriteInstance(String(file), String(selector), 'detach'))
+  handle('components:reset', (_e, file: string, selector: string) => rewriteInstance(String(file), String(selector), 'reset'))
+  // ---------- prototype (#9) ----------
+  handle('project:frames', async () => {
+    if (!project) return []
+    const out: { file: string; name: string; page: string; width: number; height: number; flow?: string }[] = []
+    for (const p of await listPages()) {
+      if (p.id === COMPONENTS_PAGE) continue
+      for (const a of await listArtboards(p.id)) out.push({ file: a.file, name: a.name, page: p.name, width: a.width, height: a.height, flow: a.flow })
+    }
+    return out
+  })
+  handle('window:setFullScreen', (_e, on: boolean) => win?.setFullScreen(!!on))
+  // ---------- comments (#10) ----------
+  handle('comments:list', () => (project ? readComments(project.root) : []))
+  handle('comments:add', (_e, c: Partial<Comment>) => (project ? addComment(project.root, c) : null))
+  handle('comments:update', (_e, patches: { id: string; patch: Partial<Comment> }[]) =>
+    project && Array.isArray(patches) ? updateComments(project.root, patches.map((p) => ({ id: String(p.id), patch: p.patch ?? {} }))) : []
+  )
+  handle('comments:remove', (_e, id: string) => (project ? removeComment(project.root, String(id)) : []))
+  // ---------- version history (#14) ----------
+  handle('history:list', () => (project ? history.listSnapshots(project.root) : []))
+  handle('history:snapshot', async (_e, reason: Snapshot['reason'], name?: string) => {
+    if (!project) return null
+    const s = await history.snapshot(project.root, reason === 'before-agent' ? 'before-agent' : 'manual', name ? String(name).slice(0, 80) : undefined)
+    if (s) win?.webContents.send('history:changed')
+    return s
+  })
+  handle('history:rename', (_e, id: string, name: string) => (project ? history.renameSnapshot(project.root, String(id), String(name ?? '')) : []))
+  handle('history:compare', (_e, id: string) => (project ? history.compareWithNow(project.root, String(id)) : null))
+  handle('history:restore', async (_e, id: string, file?: string) => {
+    if (!project) return { error: 'No project open' }
+    try {
+      const files = await history.restoreSnapshot(project.root, String(id), file ? String(file) : undefined)
+      resetHistory() // the undo stack no longer matches the files
+      win?.webContents.send('history:changed')
+      return { files }
+    } catch (e) {
+      return { error: errorText(e) }
+    }
+  })
+  // ---------- templates (#15) ----------
+  handle('templates:list', () => listTemplates())
   // ---------- design context (Design tab) ----------
   const inProject = <T,>(fn: (root: string) => Promise<T>) => async () => {
     if (!project) return { error: 'No project open' }
