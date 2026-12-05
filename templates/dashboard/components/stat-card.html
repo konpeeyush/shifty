@@ -1,0 +1,29 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="artboard" content="272x128" />
+    <title>Stat card</title>
+    <link rel="stylesheet" href="../tokens.css" />
+  </head>
+  <body>
+    <div layer-name="Stat card" style="display: flex; flex-direction: column; gap: var(--space-3); width: 272px; min-width: 0; padding: var(--space-4) 18px var(--space-3-5); background: var(--color-surface); border: 1px solid var(--color-line); border-radius: var(--radius-lg); box-shadow: var(--shadow-card);">
+      <div layer-name="Header" style="display: flex; align-items: center; justify-content: space-between; gap: var(--space-2);">
+        <span layer-name="Label" data-override="text" style="font-size: var(--text-sm); font-weight: 500; color: var(--color-ink-2); white-space: nowrap;">Occupancy</span>
+        <span layer-name="Period" data-override="text" style="font-size: var(--text-2xs); color: var(--color-ink-3); white-space: nowrap;">Next 30 days</span>
+      </div>
+      <div layer-name="Body" style="display: flex; align-items: flex-end; justify-content: space-between; gap: var(--space-3);">
+        <div layer-name="Value" data-override="text" style="font-family: var(--font-display); font-size: var(--text-3xl); line-height: 1; letter-spacing: var(--tracking-display); white-space: nowrap; font-variant-numeric: lining-nums;">60.9<span style="font-size: 0.62em; letter-spacing: 0; margin-left: 1px;">%</span></div>
+        <svg layer-name="Sparkline" width="76" height="30" viewBox="0 0 76 30" fill="none" style="flex-shrink: 0; overflow: visible;">
+          <path layer-name="Area" data-override="attr:d" d="M3.0 27.0 L9.4 23.3 L15.7 25.2 L22.1 17.8 L28.5 19.6 L34.8 14.1 L41.2 15.9 L47.5 10.4 L53.9 12.2 L60.3 8.5 L66.6 4.8 L73.0 3.0 L73.0 30 L3.0 30 Z" style="fill: var(--color-accent-soft);"></path>
+          <path layer-name="Line" data-override="attr:d" d="M3.0 27.0 L9.4 23.3 L15.7 25.2 L22.1 17.8 L28.5 19.6 L34.8 14.1 L41.2 15.9 L47.5 10.4 L53.9 12.2 L60.3 8.5 L66.6 4.8 L73.0 3.0" style="stroke: var(--color-accent); stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round;"></path>
+          <circle layer-name="Now" data-override="attr:cy" cx="73.0" cy="3.0" r="2.5" style="fill: var(--color-surface); stroke: var(--color-accent); stroke-width: 1.5;"></circle>
+        </svg>
+      </div>
+      <div layer-name="Footer" style="display: flex; align-items: center; gap: var(--space-1-5); font-size: var(--text-xs); color: var(--color-ink-3); white-space: nowrap;">
+        <span layer-name="Delta" data-override="text style:color style:background" style="display: inline-flex; align-items: center; height: 20px; padding: 0 var(--space-1-5); border-radius: var(--radius-xs); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--color-up); background: var(--color-up-soft);">+4.2 pts</span>
+        <span layer-name="Comparison" data-override="text">vs. same time last year</span>
+      </div>
+    </div>
+  </body>
+</html>

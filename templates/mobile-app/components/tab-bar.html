@@ -1,0 +1,25 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="artboard" content="345x64" />
+    <title>Tab bar</title>
+    <link rel="stylesheet" href="../tokens.css" />
+  </head>
+  <body>
+    <div layer-name="Tab bar" style="display: flex; align-items: stretch; gap: var(--space-1); height: var(--tab-bar); padding: 5px; border-radius: var(--radius-pill); background: var(--color-glass); border: 1px solid rgba(255, 255, 255, 0.7); box-shadow: var(--shadow-float); backdrop-filter: blur(20px) saturate(1.6); -webkit-backdrop-filter: blur(20px) saturate(1.6); font-family: var(--font-sans);">
+      <div layer-name="Explore" data-link="design/02-explore.html" data-transition="instant" style="display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border-radius: var(--radius-pill); color: var(--color-muted); background: transparent;">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" /><path d="m15.5 8.5-2 5-5 2 2-5 5-2Z" /></svg>
+        <span style="font-size: 10px; font-weight: 600; letter-spacing: 0.01em;">Explore</span>
+      </div>
+      <div layer-name="Saved" data-link="design/07-saved.html" data-transition="instant" style="display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border-radius: var(--radius-pill); color: var(--color-muted); background: transparent;">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10Z" /></svg>
+        <span style="font-size: 10px; font-weight: 600; letter-spacing: 0.01em;">Saved</span>
+      </div>
+      <div layer-name="Trips" data-link="design/06-trips.html" data-transition="instant" style="display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border-radius: var(--radius-pill); color: var(--color-muted); background: transparent;">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11.5 12 5l8 6.5" /><path d="M6 10v9h12v-9" /><path d="M10 19v-5h4v5" /></svg>
+        <span style="font-size: 10px; font-weight: 600; letter-spacing: 0.01em;">Trips</span>
+      </div>
+    </div>
+  </body>
+</html>

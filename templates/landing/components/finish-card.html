@@ -1,0 +1,26 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="artboard" content="420x600" />
+    <title>Finish card</title>
+    <link rel="stylesheet" href="../tokens.css" />
+  </head>
+  <body style="background: var(--color-oat);">
+    <div layer-name="Finish card" data-link="design/03-shop.html" style="display: flex; flex-direction: column; gap: var(--space-4); width: 100%; min-width: 0; box-sizing: border-box; color: var(--color-ink);">
+      <div layer-name="Photo" style="display: flex; width: 100%; aspect-ratio: 4 / 5; border-radius: var(--radius-md); overflow: hidden; background: var(--color-stone);">
+        <img layer-name="Image" data-override="attr:src attr:alt" src="../assets/finish-oat.jpg" alt="Aube in oat fabric with a light oak top" style="width: 100%; height: 100%; object-fit: cover; display: block;" />
+      </div>
+      <div layer-name="Caption" style="display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-4);">
+        <div layer-name="Text" style="display: flex; flex-direction: column; gap: var(--space-1);">
+          <span layer-name="Finish" data-override="text" style="font-family: var(--font-display); font-size: var(--text-h4); line-height: 1.1; letter-spacing: var(--tracking-heading);">Oat</span>
+          <span layer-name="Materials" data-override="text" style="font-size: var(--text-small); color: var(--color-ink-muted); letter-spacing: 0.01em;">Oat weave, light oak top</span>
+        </div>
+        <div layer-name="Price" style="display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-body); font-weight: 600; padding-top: 4px;">
+          <span layer-name="Amount">$149</span>
+          <svg layer-name="Arrow" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h10M9 4l4 4-4 4" /></svg>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

@@ -1,0 +1,106 @@
+/* Fonts: Instrument Serif (display) and Archivo (text, labels; variable width 62–125%). Both SIL OFL 1.1. */
+@font-face {
+  font-family: 'Instrument Serif';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('assets/fonts/InstrumentSerif-Regular.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Instrument Serif';
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url('assets/fonts/InstrumentSerif-Italic.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Archivo';
+  font-style: normal;
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  font-display: swap;
+  src: url('assets/fonts/Archivo-Variable.woff2') format('woff2');
+}
+
+/* Design tokens: one place to restyle every frame. */
+:root {
+  /* color: lime-washed paper, earth-brown ink, one terracotta accent. Photos carry the colour. */
+  --color-bg: #efeae1;
+  --color-surface: #e4ddd1;
+  --color-text: #1f1a16;
+  --color-muted: #6b6258;
+  --color-subtle: #9a9083;
+  --color-rule: #1f1a16;
+  --color-hairline: #d3cabd;
+  --color-accent: #a24e2c;
+  --color-accent-light: #e08a52;
+  --color-shade: #17120e;
+  --color-on-shade: #f1eadf;
+  --color-on-shade-muted: #a3988a;
+  --color-on-photo: #fbf7f0;
+  --scrim-photo: linear-gradient(180deg, rgba(20, 14, 10, 0.32) 0%, rgba(20, 14, 10, 0) 22%, rgba(20, 14, 10, 0) 48%, rgba(20, 14, 10, 0.62) 100%);
+  --fallback-light-rays: radial-gradient(70% 85% at 52% 100%, #b4652f 0%, #6a351b 30%, #2a1910 62%, #17120e 100%);
+
+  /* type */
+  --font-serif: 'Instrument Serif', 'Iowan Old Style', Georgia, serif;
+  --font-sans: 'Archivo', 'Helvetica Neue', Arial, sans-serif;
+  --stretch-wide: 125%;
+  --stretch-normal: 100%;
+  --text-xs: 12px;
+  --text-sm: 14px;
+  --text-md: 16px;
+  --text-lg: 20px;
+  --text-xl: 30px;
+  --text-2xl: 44px;
+  --text-3xl: 64px;
+  --text-4xl: 96px;
+  --text-5xl: 132px;
+  --text-display: 188px;
+  --leading-display: 0.9;
+  --leading-tight: 1.1;
+  --leading-body: 1.55;
+  --tracking-display: -0.035em;
+  --tracking-tight: -0.015em;
+  --tracking-label: 0.08em;
+
+  /* space */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+  --space-24: 96px;
+  --space-32: 128px;
+  --space-40: 160px;
+  --space-gutter: 40px;
+  --space-gutter-mobile: 20px;
+
+  /* radius: photographs and panels are square; only capsules are round */
+  --radius-none: 0;
+  --radius-pill: 999px;
+
+  /* shadow */
+  --shadow-pill: 0 1px 2px rgba(20, 14, 10, 0.16);
+  --shadow-none: none;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+}
+
+body {
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}

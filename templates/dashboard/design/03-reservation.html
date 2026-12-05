@@ -1,0 +1,565 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="artboard" content="1440x1275" />
+    <title>Reservation · Margarida Vaz</title>
+    <link rel="stylesheet" href="../tokens.css" />
+  </head>
+  <body>
+    <div layer-name="Reservation" style="display: flex; width: 100%; min-height: 1024px; background: var(--color-canvas);">
+      <aside data-component="sidebar" layer-name="Sidebar" style="display: flex; flex-direction: column; gap: var(--space-5); width: var(--sidebar-width); min-height: 1024px; padding: var(--space-3) var(--space-3) var(--space-4); background: var(--color-canvas); border-right: 1px solid var(--color-line); flex-shrink: 0; align-self: stretch;">
+        <div layer-name="Workspace" style="display: flex; align-items: center; gap: var(--space-2-5); padding: var(--space-1-5) var(--space-1-5); border-radius: var(--radius-md);">
+          <div layer-name="Monogram" style="display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; flex-shrink: 0; border-radius: var(--radius-md); background: var(--color-clay); color: var(--color-on-ink); font-family: var(--font-display); font-size: 21px; line-height: 1;">C</div>
+          <div layer-name="Name" style="display: flex; flex-direction: column; flex: 1; min-width: 0; line-height: var(--leading-snug);">
+            <span style="font-size: var(--text-md); font-weight: 600; white-space: nowrap;">Casa Cal Hotels</span>
+            <span style="font-size: var(--text-xs); color: var(--color-ink-3); white-space: nowrap;">6 hotels · 184 rooms</span>
+          </div>
+          <span style="display: flex; color: var(--color-ink-3);"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;"><path d="m8 9 4-4 4 4M8 15l4 4 4-4" /></svg></span>
+        </div>
+        <div layer-name="Search" style="display: flex; align-items: center; gap: var(--space-2); height: 34px; padding: 0 var(--space-2-5); border-radius: var(--radius-md); background: var(--color-surface); box-shadow: var(--shadow-control); color: var(--color-ink-3); font-size: var(--text-sm);">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;"><circle cx="11" cy="11" r="6.5" /><path d="m20 20-4.2-4.2" /></svg>
+          <span style="flex: 1; white-space: nowrap;">Search</span>
+          <span layer-name="Shortcut" style="padding: 1px 5px; border-radius: var(--radius-xs); border: 1px solid var(--color-line); font-size: var(--text-2xs); color: var(--color-ink-3);">⌘K</span>
+        </div>
+        <nav layer-name="Navigation" style="display: flex; flex-direction: column; gap: 2px;">
+          <div layer-name="Overview" data-link="design/01-overview.html" data-transition="dissolve" data-override="style:background style:color style:box-shadow" style="display: flex; align-items: center; gap: var(--space-2-5); height: 32px; padding: 0 var(--space-2-5); border-radius: var(--radius-md); font-size: var(--text-md); font-weight: 500; background: transparent; color: var(--color-ink-2); box-shadow: none;">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5" /><rect x="13.5" y="3.5" width="7" height="7" rx="1.5" /><rect x="3.5" y="13.5" width="7" height="7" rx="1.5" /><rect x="13.5" y="13.5" width="7" height="7" rx="1.5" /></svg>
+            <span layer-name="Label" style="flex: 1;">Overview</span>
+          </div>
+          <div layer-name="Calendar" data-override="style:background style:color style:box-shadow" style="display: flex; align-items: center; gap: var(--space-2-5); height: 32px; padding: 0 var(--space-2-5); border-radius: var(--radius-md); font-size: var(--text-md); font-weight: 500; background: transparent; color: var(--color-ink-2); box-shadow: none;">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;"><rect x="3.5" y="5" width="17" height="15.5" rx="2" /><path d="M3.5 10h17M8 3v4M16 3v4" /></svg>
+            <span layer-name="Label" style="flex: 1;">Calendar</span>
+          </div>
+          <div layer-name="Reservations" data-link="design/02-reservations.html" data-transition="dissolve" data-override="style:background style:color style:box-shadow" style="display: flex; align-items: center; gap: var(--space-2-5); height: 32px; padding: 0 var(--space-2-5); border-radius: var(--radius-md); font-size: var(--text-md); font-weight: 500; background: var(--color-surface); color: var(--color-ink); box-shadow: var(--shadow-control);">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;"><path d="M3.5 7.5A1.5 1.5 0 0 1 5 6h14a1.5 1.5 0 0 1 1.5 1.5V10a2 2 0 0 0 0 4v2.5A1.5 1.5 0 0 1 19 18H5a1.5 1.5 0 0 1-1.5-1.5V14a2 2 0 0 0 0-4z" /><path d="M14.5 6.5v11" stroke-dasharray="2 2.2" /></svg>
+            <span layer-name="Label" style="flex: 1;">Reservations</span>
+            <span layer-name="Count" style="font-size: var(--text-xs); color: var(--color-ink-3); font-variant-numeric: tabular-nums;">31</span>
+          </div>
+          <div layer-name="Guests" data-override="style:background style:color style:box-shadow" style="display: flex; align-items: center; gap: var(--space-2-5); height: 32px; padding: 0 var(--space-2-5); border-radius: var(--radius-md); font-size: var(--text-md); font-weight: 500; background: transparent; color: var(--color-ink-2); box-shadow: none;">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;"><circle cx="9" cy="8.5" r="3.5" /><path d="M2.5 20c.7-3.4 3.2-5.5 6.5-5.5s5.8 2.1 6.5 5.5" /><path d="M16 5.2a3.5 3.5 0 0 1 0 6.6M18 14.8c1.8.7 3 2.5 3.5 5.2" /></svg>
+            <span layer-name="Label" style="flex: 1;">Guests</span>
+          </div>
+          <div layer-name="Rates &amp; pricing" data-override="style:background style:color style:box-shadow" style="display: flex; align-items: center; gap: var(--space-2-5); height: 32px; padding: 0 var(--space-2-5); border-radius: var(--radius-md); font-size: var(--text-md); font-weight: 500; background: transparent; color: var(--color-ink-2); box-shadow: none;">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;"><path d="M3.5 12.2V4.5a1 1 0 0 1 1-1h7.7l8.3 8.3a1.5 1.5 0 0 1 0 2.1l-6.4 6.4a1.5 1.5 0 0 1-2.1 0z" /><circle cx="8.5" cy="8.5" r="1.5" /></svg>
+            <span layer-name="Label" style="flex: 1;">Rates & pricing</span>
+          </div>
+          <div layer-name="Housekeeping" data-override="style:background style:color style:box-shadow" style="display: flex; align-items: center; gap: var(--space-2-5); height: 32px; padding: 0 var(--space-2-5); border-radius: var(--radius-md); font-size: var(--text-md); font-weight: 500; background: transparent; color: var(--color-ink-2); box-shadow: none;">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;"><path d="M3 19V6M3 15h18v4M21 15v-3a3 3 0 0 0-3-3h-7v6" /><circle cx="7" cy="11.5" r="1.8" /></svg>
+            <span layer-name="Label" style="flex: 1;">Housekeeping</span>
+            <span layer-name="Count" style="font-size: var(--text-xs); color: var(--color-ink-3); font-variant-numeric: tabular-nums;">4</span>
+          </div>
+          <div layer-name="Reports" data-override="style:background style:color style:box-shadow" style="display: flex; align-items: center; gap: var(--space-2-5); height: 32px; padding: 0 var(--space-2-5); border-radius: var(--radius-md); font-size: var(--text-md); font-weight: 500; background: transparent; color: var(--color-ink-2); box-shadow: none;">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;"><path d="M3.5 20.5h17M6.5 17v-6M11.5 17V6M16.5 17v-9" /></svg>
+            <span layer-name="Label" style="flex: 1;">Reports</span>
+          </div>
+        </nav>
+        <div layer-name="Hotels" style="display: flex; flex-direction: column; gap: 2px;">
+          <div layer-name="Section header" style="display: flex; align-items: center; justify-content: space-between; height: 24px; padding: 0 var(--space-2-5);">
+            <span style="font-size: var(--text-2xs); font-weight: 500; letter-spacing: var(--tracking-caps); text-transform: uppercase; color: var(--color-ink-3);">Hotels</span>
+            <span style="display: flex; color: var(--color-ink-3);"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;"><path d="M12 5v14M5 12h14" /></svg></span>
+          </div>
+          <div layer-name="Casa Salina" data-link="design/02-reservations.html" data-transition="dissolve" style="display: flex; align-items: center; gap: var(--space-2-5); height: 30px; padding: 0 var(--space-2-5); border-radius: var(--radius-md); font-size: var(--text-sm); color: var(--color-ink-2);">
+            <div layer-name="Thumbnail" style="width: 18px; height: 18px; flex-shrink: 0; border-radius: 5px; overflow: hidden; background: var(--color-hover); box-shadow: var(--shadow-photo);">
+              <img src="../assets/thumb-salina.jpg" alt="Casa Salina" style="display: block; width: 100%; height: 100%; object-fit: cover;" />
+            </div>
+            <span layer-name="Name" style="flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Casa Salina</span>
+            <span layer-name="Occupancy" style="font-size: var(--text-xs); color: var(--color-ink-3); font-variant-numeric: tabular-nums;">64%</span>
+          </div>
+          <div layer-name="Quinta do Freixial" data-link="design/02-reservations.html" data-transition="dissolve" style="display: flex; align-items: center; gap: var(--space-2-5); height: 30px; padding: 0 var(--space-2-5); border-radius: var(--radius-md); font-size: var(--text-sm); color: var(--color-ink-2);">
+            <div layer-name="Thumbnail" style="width: 18px; height: 18px; flex-shrink: 0; border-radius: 5px; overflow: hidden; background: var(--color-hover); box-shadow: var(--shadow-photo);">
+              <img src="../assets/thumb-quinta.jpg" alt="Quinta do Freixial" style="display: block; width: 100%; height: 100%; object-fit: cover;" />
+            </div>
+            <span layer-name="Name" style="flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Quinta do Freixial</span>
+            <span layer-name="Occupancy" style="font-size: var(--text-xs); color: var(--color-ink-3); font-variant-numeric: tabular-nums;">52%</span>
+          </div>
+          <div layer-name="Pátio 14" data-link="design/02-reservations.html" data-transition="dissolve" style="display: flex; align-items: center; gap: var(--space-2-5); height: 30px; padding: 0 var(--space-2-5); border-radius: var(--radius-md); font-size: var(--text-sm); color: var(--color-ink-2);">
+            <div layer-name="Thumbnail" style="width: 18px; height: 18px; flex-shrink: 0; border-radius: 5px; overflow: hidden; background: var(--color-hover); box-shadow: var(--shadow-photo);">
+              <img src="../assets/thumb-patio.jpg" alt="Pátio 14" style="display: block; width: 100%; height: 100%; object-fit: cover;" />
+            </div>
+            <span layer-name="Name" style="flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Pátio 14</span>
+            <span layer-name="Occupancy" style="font-size: var(--text-xs); color: var(--color-ink-3); font-variant-numeric: tabular-nums;">81%</span>
+          </div>
+          <div layer-name="Farol Rooms" data-link="design/02-reservations.html" data-transition="dissolve" style="display: flex; align-items: center; gap: var(--space-2-5); height: 30px; padding: 0 var(--space-2-5); border-radius: var(--radius-md); font-size: var(--text-sm); color: var(--color-ink-2);">
+            <div layer-name="Thumbnail" style="width: 18px; height: 18px; flex-shrink: 0; border-radius: 5px; overflow: hidden; background: var(--color-hover); box-shadow: var(--shadow-photo);">
+              <img src="../assets/thumb-farol.jpg" alt="Farol Rooms" style="display: block; width: 100%; height: 100%; object-fit: cover;" />
+            </div>
+            <span layer-name="Name" style="flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Farol Rooms</span>
+            <span layer-name="Occupancy" style="font-size: var(--text-xs); color: var(--color-ink-3); font-variant-numeric: tabular-nums;">47%</span>
+          </div>
+          <div layer-name="Moinho Velho" data-link="design/02-reservations.html" data-transition="dissolve" style="display: flex; align-items: center; gap: var(--space-2-5); height: 30px; padding: 0 var(--space-2-5); border-radius: var(--radius-md); font-size: var(--text-sm); color: var(--color-ink-2);">
+            <div layer-name="Thumbnail" style="width: 18px; height: 18px; flex-shrink: 0; border-radius: 5px; overflow: hidden; background: var(--color-hover); box-shadow: var(--shadow-photo);">
+              <img src="../assets/thumb-moinho.jpg" alt="Moinho Velho" style="display: block; width: 100%; height: 100%; object-fit: cover;" />
+            </div>
+            <span layer-name="Name" style="flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Moinho Velho</span>
+            <span layer-name="Occupancy" style="font-size: var(--text-xs); color: var(--color-ink-3); font-variant-numeric: tabular-nums;">58%</span>
+          </div>
+          <div layer-name="Casa Areia" data-link="design/02-reservations.html" data-transition="dissolve" style="display: flex; align-items: center; gap: var(--space-2-5); height: 30px; padding: 0 var(--space-2-5); border-radius: var(--radius-md); font-size: var(--text-sm); color: var(--color-ink-2);">
+            <div layer-name="Thumbnail" style="width: 18px; height: 18px; flex-shrink: 0; border-radius: 5px; overflow: hidden; background: var(--color-hover); box-shadow: var(--shadow-photo);">
+              <img src="../assets/thumb-areia.jpg" alt="Casa Areia" style="display: block; width: 100%; height: 100%; object-fit: cover;" />
+            </div>
+            <span layer-name="Name" style="flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Casa Areia</span>
+            <span layer-name="Occupancy" style="font-size: var(--text-xs); color: var(--color-ink-3); font-variant-numeric: tabular-nums;">49%</span>
+          </div>
+        </div>
+        <div layer-name="Spacer" style="flex: 1;"></div>
+        <div layer-name="Season note" style="display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-3); border-radius: var(--radius-lg); background: var(--color-surface); border: 1px solid var(--color-line);">
+          <div style="display: flex; align-items: center; gap: var(--space-1-5); font-size: var(--text-xs); font-weight: 600; color: var(--color-clay);"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;"><path d="M19.5 14.5A7.5 7.5 0 0 1 9.5 4.5a7.5 7.5 0 1 0 10 10z" /></svg>Festive season opens in 19 days</div>
+          <div style="font-size: var(--text-xs); color: var(--color-ink-2); line-height: var(--leading-snug);">Minimum stays for 23 Dec – 2 Jan go live on Monday. Review them before OTAs sync.</div>
+        </div>
+        <div layer-name="Account" style="display: flex; align-items: center; gap: var(--space-2-5); padding: var(--space-1-5);">
+          <div layer-name="Avatar" style="display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; flex-shrink: 0; border-radius: var(--radius-pill); background: #efe5d2; color: #6e5a33; font-size: 11px; font-weight: 600; letter-spacing: 0.02em;">ID</div>
+          <div style="display: flex; flex-direction: column; flex: 1; line-height: var(--leading-snug);">
+            <span style="font-size: var(--text-sm); font-weight: 600;">Inês Duarte</span>
+            <span style="font-size: var(--text-xs); color: var(--color-ink-3);">Revenue lead</span>
+          </div>
+          <span style="display: flex; color: var(--color-ink-3);"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15zM10 20.5h4" /></svg></span>
+        </div>
+      </aside>
+      <main layer-name="Main" style="display: flex; flex-direction: column; gap: var(--space-5); flex: 1; min-width: 0; padding: var(--space-6) var(--space-8) var(--space-10);">
+        <div layer-name="Top bar" style="display: flex; align-items: center; justify-content: space-between;">
+          <div layer-name="Breadcrumb" style="display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); color: var(--color-ink-3);">
+            <span layer-name="Back" data-link="back" data-transition="push" style="display: flex; align-items: center; justify-content: center; width: var(--control-height); height: var(--control-height); border-radius: var(--radius-md); background: var(--color-surface); box-shadow: var(--shadow-control); color: var(--color-ink-2); width: 28px; height: 28px;"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;"><path d="M19 12H5M11 6l-6 6 6 6" /></svg></span>
+            <span layer-name="Reservations" data-link="design/02-reservations.html" data-transition="dissolve" style="color: var(--color-ink-2);">Reservations</span>
+            <span style="display: flex; color: var(--color-ink-4);"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;"><path d="m9 6 6 6-6 6" /></svg></span>
+            <span style="color: var(--color-ink-2);">Arriving today</span>
+            <span style="display: flex; color: var(--color-ink-4);"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;"><path d="m9 6 6 6-6 6" /></svg></span>
+            <span style="color: var(--color-ink); font-weight: 500; font-variant-numeric: tabular-nums;">TD-48213</span>
+          </div>
+          <div layer-name="Pager" style="display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); color: var(--color-ink-3);">
+            <span style="font-variant-numeric: tabular-nums;">1 of 31 arrivals</span>
+            <span style="display: flex; align-items: center; justify-content: center; width: var(--control-height); height: var(--control-height); border-radius: var(--radius-md); background: var(--color-surface); box-shadow: var(--shadow-control); color: var(--color-ink-2); width: 28px; height: 28px;"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;"><path d="m15 6-6 6 6 6" /></svg></span>
+            <span style="display: flex; align-items: center; justify-content: center; width: var(--control-height); height: var(--control-height); border-radius: var(--radius-md); background: var(--color-surface); box-shadow: var(--shadow-control); color: var(--color-ink-2); width: 28px; height: 28px;"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;"><path d="m9 6 6 6-6 6" /></svg></span>
+            <span style="display: flex; align-items: center; justify-content: center; width: var(--control-height); height: var(--control-height); border-radius: var(--radius-md); background: var(--color-surface); box-shadow: var(--shadow-control); color: var(--color-ink-2); width: 28px; height: 28px;"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;"><circle cx="5.5" cy="12" r="1.2" fill="currentColor" stroke="none" /><circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none" /><circle cx="18.5" cy="12" r="1.2" fill="currentColor" stroke="none" /></svg></span>
+          </div>
+        </div>
+        <header layer-name="Guest header" style="display: flex; align-items: center; justify-content: space-between; gap: var(--space-6);">
+          <div style="display: flex; align-items: center; gap: var(--space-4);">
+            <div layer-name="Portrait" style="width: 64px; height: 64px; flex-shrink: 0; border-radius: var(--radius-pill); overflow: hidden; background: var(--color-hover); box-shadow: var(--shadow-photo);">
+              <img src="../assets/guest-margarida.jpg" alt="Portrait of Margarida Vaz" style="display: block; width: 100%; height: 100%; object-fit: cover;" />
+            </div>
+            <div style="display: flex; flex-direction: column; gap: var(--space-2);">
+              <h1 layer-name="Name" style="margin: 0; font-family: var(--font-display); font-size: var(--text-4xl); font-weight: 400; line-height: 1; letter-spacing: var(--tracking-display);">Margarida Vaz</h1>
+              <div layer-name="Tags" style="display: flex; align-items: center; gap: var(--space-1-5);">
+                <span layer-name="Status" style="display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 var(--space-2); border-radius: var(--radius-pill); background: var(--color-info-soft); color: var(--color-info); font-size: var(--text-xs); font-weight: 500; white-space: nowrap;">
+                  <span style="width: 6px; height: 6px; border-radius: var(--radius-pill); background: currentColor; flex-shrink: 0;"></span>
+                  Arriving today · 15:00
+                </span>
+                <span layer-name="Status" style="display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 var(--space-2); border-radius: var(--radius-pill); background: var(--color-clay-soft); color: var(--color-clay); font-size: var(--text-xs); font-weight: 500; white-space: nowrap;">Returning guest · 4th stay</span>
+                <span layer-name="Status" style="display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 var(--space-2); border-radius: var(--radius-pill); background: var(--color-warn-soft); color: var(--color-warn); font-size: var(--text-xs); font-weight: 500; white-space: nowrap;">€96.00 due</span>
+                <span style="font-size: var(--text-xs); color: var(--color-ink-3); margin-left: var(--space-1);">Booked direct on 14 Nov · 21 days ahead</span>
+              </div>
+            </div>
+          </div>
+          <div layer-name="Actions" style="display: flex; gap: var(--space-2);">
+            <div layer-name="Message" style="display: flex; align-items: center; gap: var(--space-1-5); height: var(--control-height); padding: 0 var(--space-3); border-radius: var(--radius-md); background: var(--color-surface); box-shadow: var(--shadow-control); font-size: var(--text-sm); font-weight: 500; color: var(--color-ink); white-space: nowrap;">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;"><path d="M4.5 5.5h15a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H10l-4.5 3.5v-3.5h-1a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1z" /></svg>
+              <span>Message</span>
+            </div>
+            <div layer-name="Modify" style="display: flex; align-items: center; gap: var(--space-1-5); height: var(--control-height); padding: 0 var(--space-3); border-radius: var(--radius-md); background: var(--color-surface); box-shadow: var(--shadow-control); font-size: var(--text-sm); font-weight: 500; color: var(--color-ink); white-space: nowrap;">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;"><path d="M4 20h4L19 9l-4-4L4 16z" /><path d="m13.5 6.5 4 4" /></svg>
+              <span>Modify stay</span>
+            </div>
+            <div layer-name="Check in" style="display: flex; align-items: center; gap: var(--space-1-5); height: var(--control-height); padding: 0 var(--space-3); border-radius: var(--radius-md); background: var(--color-ink); box-shadow: var(--shadow-primary); font-size: var(--text-sm); font-weight: 500; color: var(--color-on-ink); white-space: nowrap;">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;"><circle cx="8" cy="15" r="4" /><path d="m10.8 12.2 8.7-8.7M16.5 6.5l2.5 2.5M14 9l2 2" /></svg>
+              <span>Check in</span>
+            </div>
+          </div>
+        </header>
+        <div layer-name="Content" style="display: flex; gap: var(--space-4); align-items: flex-start;">
+          <div layer-name="Main column" style="display: flex; flex-direction: column; gap: var(--space-4); flex: 1; min-width: 0;">
+            <section layer-name="Stay" style="display: flex; overflow: hidden; background: var(--color-surface); border: 1px solid var(--color-line); border-radius: var(--radius-lg); box-shadow: var(--shadow-card);">
+              <div layer-name="Photo" style="position: relative; width: 300px; flex-shrink: 0; background: var(--color-hover);">
+                <img src="../assets/casa-salina.jpg" alt="Casa Salina: whitewashed guesthouse with a long pool among umbrella pines" style="display: block; width: 100%; height: 100%; object-fit: cover; object-position: 62% 50%;" />
+                <div layer-name="Room status" style="position: absolute; left: var(--space-3); bottom: var(--space-3); display: flex; align-items: center; gap: var(--space-1-5); height: 26px; padding: 0 var(--space-2-5); border-radius: var(--radius-pill); background: rgba(255,255,255,0.92); font-size: var(--text-xs); font-weight: 500; color: var(--color-up);"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg>Room ready · inspected 11:40</div>
+              </div>
+              <div layer-name="Details" style="display: flex; flex-direction: column; gap: var(--space-5); flex: 1; min-width: 0; padding: var(--space-5) var(--space-5) var(--space-5) var(--space-6);">
+                <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-4);">
+                  <div style="display: flex; flex-direction: column; gap: 2px;">
+                    <span style="font-size: var(--text-xs); color: var(--color-ink-3);">Casa Salina · Comporta</span>
+                    <span layer-name="Room" style="font-family: var(--font-display); font-size: var(--text-2xl); line-height: 1.1;">Pine Suite 4</span>
+                    <span style="font-size: var(--text-sm); color: var(--color-ink-2);">Garden level · king bed · private terrace</span>
+                  </div>
+                  <div layer-name="Nights" style="display: flex; flex-direction: column; align-items: center; justify-content: center; width: 64px; height: 64px; flex-shrink: 0; border-radius: var(--radius-lg); background: var(--color-sunken); border: 1px solid var(--color-line-soft);">
+                    <span style="font-family: var(--font-display); font-size: var(--text-2xl); line-height: 1;">3</span>
+                    <span style="font-size: var(--text-2xs); color: var(--color-ink-3);">nights</span>
+                  </div>
+                </div>
+                <div layer-name="Dates" style="display: flex; align-items: center; gap: var(--space-4); padding: var(--space-3) var(--space-4); border-radius: var(--radius-md); background: var(--color-sunken); border: 1px solid var(--color-line-soft);">
+                  <div layer-name="Check-in" style="display: flex; flex-direction: column; gap: 2px; min-width: 0;">
+                    <span style="font-size: var(--text-xs); color: var(--color-ink-3);">Check-in</span>
+                    <span style="font-size: var(--text-md); font-weight: 500; white-space: nowrap;">Sat 5 Dec</span>
+                    <span style="font-size: var(--text-xs); color: var(--color-ink-2); white-space: nowrap;">from 15:00 · ETA 17:00 by car</span>
+                  </div>
+                  <div style="flex: 1; display: flex; align-items: center; gap: var(--space-1); color: var(--color-ink-4);">
+                    <div style="flex: 1; border-top: 1px dashed var(--color-line-strong);"></div>
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;"><path d="M19.5 14.5A7.5 7.5 0 0 1 9.5 4.5a7.5 7.5 0 1 0 10 10z" /></svg>
+                    <div style="flex: 1; border-top: 1px dashed var(--color-line-strong);"></div>
+                  </div>
+                  <div layer-name="Check-out" style="display: flex; flex-direction: column; gap: 2px; min-width: 0;">
+                    <span style="font-size: var(--text-xs); color: var(--color-ink-3);">Check-out</span>
+                    <span style="font-size: var(--text-md); font-weight: 500; white-space: nowrap;">Tue 8 Dec</span>
+                    <span style="font-size: var(--text-xs); color: var(--color-ink-2); white-space: nowrap;">late checkout until 13:00</span>
+                  </div>
+                </div>
+                <div layer-name="Facts" style="display: flex; gap: var(--space-6);">
+                  <div layer-name="Guests" style="display: flex; flex-direction: column; gap: 2px; min-width: 0;">
+                    <span style="font-size: var(--text-xs); color: var(--color-ink-3);">Guests</span>
+                    <span style="font-size: var(--text-md); font-weight: 500; white-space: nowrap;">2 adults</span>
+                  </div>
+                  <div layer-name="Rate plan" style="display: flex; flex-direction: column; gap: 2px; min-width: 0;">
+                    <span style="font-size: var(--text-xs); color: var(--color-ink-3);">Rate plan</span>
+                    <span style="font-size: var(--text-md); font-weight: 500; white-space: nowrap;">Winter Escape</span>
+                    <span style="font-size: var(--text-xs); color: var(--color-ink-2); white-space: nowrap;">breakfast included</span>
+                  </div>
+                  <div layer-name="Channel" style="display: flex; flex-direction: column; gap: 2px; min-width: 0;">
+                    <span style="font-size: var(--text-xs); color: var(--color-ink-3);">Channel</span>
+                    <span style="font-size: var(--text-md); font-weight: 500; white-space: nowrap;">Direct</span>
+                    <span style="font-size: var(--text-xs); color: var(--color-ink-2); white-space: nowrap;">casacal.pt booking engine</span>
+                  </div>
+                  <div layer-name="Parking" style="display: flex; flex-direction: column; gap: 2px; min-width: 0;">
+                    <span style="font-size: var(--text-xs); color: var(--color-ink-3);">Parking</span>
+                    <span style="font-size: var(--text-md); font-weight: 500; white-space: nowrap;">Space 6</span>
+                    <span style="font-size: var(--text-xs); color: var(--color-ink-2); white-space: nowrap;">reserved</span>
+                  </div>
+                </div>
+              </div>
+            </section>
+            <section layer-name="Room timeline" style="display: flex; flex-direction: column; background: var(--color-surface); border: 1px solid var(--color-line); border-radius: var(--radius-lg); box-shadow: var(--shadow-card);">
+              <div layer-name="Header" style="display: flex; align-items: center; justify-content: space-between; padding: var(--space-4) 18px var(--space-3);">
+                <div style="display: flex; flex-direction: column; gap: 2px;">
+                  <span style="font-size: var(--text-md); font-weight: 600;">Pine Suites, 3 – 16 December</span>
+                  <span style="font-size: var(--text-xs); color: var(--color-ink-3);">Drag the stay to move rooms. Pine Suite 4 has 2 open nights after this guest.</span>
+                </div>
+                <div layer-name="Range" style="display: flex; gap: 2px; padding: 2px; border-radius: var(--radius-md); background: var(--color-hover);">
+                  <div layer-name="2 weeks" style="display: flex; align-items: center; height: 28px; padding: 0 var(--space-2-5); border-radius: var(--radius-sm); font-size: var(--text-sm); white-space: nowrap; background: var(--color-surface); box-shadow: var(--shadow-control); color: var(--color-ink); font-weight: 500;">2 weeks</div>
+                  <div layer-name="Month" style="display: flex; align-items: center; height: 28px; padding: 0 var(--space-2-5); border-radius: var(--radius-sm); font-size: var(--text-sm); white-space: nowrap; color: var(--color-ink-2);">Month</div>
+                </div>
+              </div>
+              <div layer-name="Days" style="position: relative; display: flex; padding: 0 18px 8px 104px;">
+                <div style="display: flex; flex-direction: column; align-items: center; flex: 1; gap: 1px; font-size: var(--text-2xs); line-height: 1.2; color: var(--color-ink-3);">
+                  <span>Thu</span>
+                  <span style="font-size: var(--text-xs); font-variant-numeric: tabular-nums;">3</span>
+                </div>
+                <div style="display: flex; flex-direction: column; align-items: center; flex: 1; gap: 1px; font-size: var(--text-2xs); line-height: 1.2; color: var(--color-ink-2);">
+                  <span>Fri</span>
+                  <span style="font-size: var(--text-xs); font-variant-numeric: tabular-nums;">4</span>
+                </div>
+                <div style="display: flex; flex-direction: column; align-items: center; flex: 1; gap: 1px; font-size: var(--text-2xs); line-height: 1.2; color: var(--color-accent); font-weight: 600;">
+                  <span>Sat</span>
+                  <span style="font-size: var(--text-xs); font-variant-numeric: tabular-nums;">5</span>
+                </div>
+                <div style="display: flex; flex-direction: column; align-items: center; flex: 1; gap: 1px; font-size: var(--text-2xs); line-height: 1.2; color: var(--color-ink-3);">
+                  <span>Sun</span>
+                  <span style="font-size: var(--text-xs); font-variant-numeric: tabular-nums;">6</span>
+                </div>
+                <div style="display: flex; flex-direction: column; align-items: center; flex: 1; gap: 1px; font-size: var(--text-2xs); line-height: 1.2; color: var(--color-ink-3);">
+                  <span>Mon</span>
+                  <span style="font-size: var(--text-xs); font-variant-numeric: tabular-nums;">7</span>
+                </div>
+                <div style="display: flex; flex-direction: column; align-items: center; flex: 1; gap: 1px; font-size: var(--text-2xs); line-height: 1.2; color: var(--color-ink-3);">
+                  <span>Tue</span>
+                  <span style="font-size: var(--text-xs); font-variant-numeric: tabular-nums;">8</span>
+                </div>
+                <div style="display: flex; flex-direction: column; align-items: center; flex: 1; gap: 1px; font-size: var(--text-2xs); line-height: 1.2; color: var(--color-ink-3);">
+                  <span>Wed</span>
+                  <span style="font-size: var(--text-xs); font-variant-numeric: tabular-nums;">9</span>
+                </div>
+                <div style="display: flex; flex-direction: column; align-items: center; flex: 1; gap: 1px; font-size: var(--text-2xs); line-height: 1.2; color: var(--color-ink-3);">
+                  <span>Thu</span>
+                  <span style="font-size: var(--text-xs); font-variant-numeric: tabular-nums;">10</span>
+                </div>
+                <div style="display: flex; flex-direction: column; align-items: center; flex: 1; gap: 1px; font-size: var(--text-2xs); line-height: 1.2; color: var(--color-ink-2);">
+                  <span>Fri</span>
+                  <span style="font-size: var(--text-xs); font-variant-numeric: tabular-nums;">11</span>
+                </div>
+                <div style="display: flex; flex-direction: column; align-items: center; flex: 1; gap: 1px; font-size: var(--text-2xs); line-height: 1.2; color: var(--color-ink-2);">
+                  <span>Sat</span>
+                  <span style="font-size: var(--text-xs); font-variant-numeric: tabular-nums;">12</span>
+                </div>
+                <div style="display: flex; flex-direction: column; align-items: center; flex: 1; gap: 1px; font-size: var(--text-2xs); line-height: 1.2; color: var(--color-ink-3);">
+                  <span>Sun</span>
+                  <span style="font-size: var(--text-xs); font-variant-numeric: tabular-nums;">13</span>
+                </div>
+                <div style="display: flex; flex-direction: column; align-items: center; flex: 1; gap: 1px; font-size: var(--text-2xs); line-height: 1.2; color: var(--color-ink-3);">
+                  <span>Mon</span>
+                  <span style="font-size: var(--text-xs); font-variant-numeric: tabular-nums;">14</span>
+                </div>
+                <div style="display: flex; flex-direction: column; align-items: center; flex: 1; gap: 1px; font-size: var(--text-2xs); line-height: 1.2; color: var(--color-ink-3);">
+                  <span>Tue</span>
+                  <span style="font-size: var(--text-xs); font-variant-numeric: tabular-nums;">15</span>
+                </div>
+                <div style="display: flex; flex-direction: column; align-items: center; flex: 1; gap: 1px; font-size: var(--text-2xs); line-height: 1.2; color: var(--color-ink-3);">
+                  <span>Wed</span>
+                  <span style="font-size: var(--text-xs); font-variant-numeric: tabular-nums;">16</span>
+                </div>
+              </div>
+              <div layer-name="Lanes" style="position: relative; display: flex; flex-direction: column; padding-bottom: var(--space-2);">
+                <div layer-name="Today line" style="position: absolute; top: 0; bottom: 0; left: calc(104px + (100% - 122px) * 0.1786); width: 0; border-left: 1.5px solid var(--color-accent); opacity: 0.35;"></div>
+                <div layer-name="Pine Suite 3" style="display: flex; align-items: stretch; height: 44px; border-top: 1px solid var(--color-line-soft);">
+                  <div style="display: flex; align-items: center; width: 104px; flex-shrink: 0; padding-left: 18px; font-size: var(--text-xs); white-space: nowrap; color: var(--color-ink-2);">Pine Suite 3</div>
+                  <div layer-name="Lane" style="position: relative; flex: 1; margin-right: 18px; overflow: hidden;">
+                    <div layer-name="Lindqvist" style="position: absolute; top: 6px; bottom: 6px; left: calc(3.571% + 2px); width: calc(14.286% - 4px); display: flex; align-items: center; gap: var(--space-1-5); padding: 0 var(--space-2); border-radius: var(--radius-sm); font-size: var(--text-xs); font-weight: 500; white-space: nowrap; overflow: hidden; background: var(--color-clay-soft); color: #8f3f22;">
+                      <span style="overflow: hidden; text-overflow: ellipsis;">Lindqvist</span>
+                    </div>
+                    <div layer-name="Antunes" style="position: absolute; top: 6px; bottom: 6px; left: calc(25.000% + 2px); width: calc(14.286% - 4px); display: flex; align-items: center; gap: var(--space-1-5); padding: 0 var(--space-2); border-radius: var(--radius-sm); font-size: var(--text-xs); font-weight: 500; white-space: nowrap; overflow: hidden; background: var(--color-accent-soft); color: var(--color-accent-strong);">
+                      <span style="overflow: hidden; text-overflow: ellipsis;">Antunes</span>
+                    </div>
+                    <div layer-name="Okonkwo family" style="position: absolute; top: 6px; bottom: 6px; left: calc(46.429% + 2px); width: calc(35.714% - 4px); display: flex; align-items: center; gap: var(--space-1-5); padding: 0 var(--space-2); border-radius: var(--radius-sm); font-size: var(--text-xs); font-weight: 500; white-space: nowrap; overflow: hidden; background: var(--color-accent-soft); color: var(--color-accent-strong);">
+                      <span style="overflow: hidden; text-overflow: ellipsis;">Okonkwo family</span>
+                      <span style="opacity: 0.7; font-weight: 400;">Direct</span>
+                    </div>
+                  </div>
+                </div>
+                <div layer-name="Pine Suite 4" style="display: flex; align-items: stretch; height: 44px; border-top: 1px solid var(--color-line-soft);">
+                  <div style="display: flex; align-items: center; width: 104px; flex-shrink: 0; padding-left: 18px; font-size: var(--text-xs); white-space: nowrap; font-weight: 600; color: var(--color-ink);">Pine Suite 4</div>
+                  <div layer-name="Lane" style="position: relative; flex: 1; margin-right: 18px; overflow: hidden;">
+                    <div layer-name="Andersen" style="position: absolute; top: 6px; bottom: 6px; left: calc(-1.000% + 2px); width: calc(17.857% - 4px); display: flex; align-items: center; gap: var(--space-1-5); padding: 0 var(--space-2); border-radius: var(--radius-sm); font-size: var(--text-xs); font-weight: 500; white-space: nowrap; overflow: hidden; background: var(--color-accent-soft); color: var(--color-accent-strong); border-top-left-radius: 0; border-bottom-left-radius: 0;">
+                      <span style="overflow: hidden; text-overflow: ellipsis;">Andersen</span>
+                    </div>
+                    <div layer-name="Margarida Vaz" style="position: absolute; top: 6px; bottom: 6px; left: calc(17.857% + 2px); width: calc(21.429% - 4px); display: flex; align-items: center; gap: var(--space-1-5); padding: 0 var(--space-2); border-radius: var(--radius-sm); font-size: var(--text-xs); font-weight: 500; white-space: nowrap; overflow: hidden; background: var(--color-accent); color: var(--color-on-ink); box-shadow: 0 0 0 2px var(--color-surface), 0 0 0 3.5px var(--color-accent);">
+                      <span style="overflow: hidden; text-overflow: ellipsis;">Margarida Vaz</span>
+                    </div>
+                    <div layer-name="Open" style="position: absolute; top: 6px; bottom: 6px; left: calc(39.286% + 2px); width: calc(14.286% - 4px); display: flex; align-items: center; gap: var(--space-1-5); padding: 0 var(--space-2); border-radius: var(--radius-sm); font-size: var(--text-xs); font-weight: 500; white-space: nowrap; overflow: hidden; background: var(--color-surface); color: var(--color-ink-3); border: 1px dashed var(--color-line-strong);">
+                      <span style="overflow: hidden; text-overflow: ellipsis;">Open</span>
+                      <span style="opacity: 0.7; font-weight: 400;">€186</span>
+                    </div>
+                    <div layer-name="Hoang" style="position: absolute; top: 6px; bottom: 6px; left: calc(53.571% + 2px); width: calc(28.571% - 4px); display: flex; align-items: center; gap: var(--space-1-5); padding: 0 var(--space-2); border-radius: var(--radius-sm); font-size: var(--text-xs); font-weight: 500; white-space: nowrap; overflow: hidden; background: var(--color-clay-soft); color: #8f3f22;">
+                      <span style="overflow: hidden; text-overflow: ellipsis;">Hoang</span>
+                      <span style="opacity: 0.7; font-weight: 400;">Airbnb</span>
+                    </div>
+                    <div layer-name="Deep clean" style="position: absolute; top: 6px; bottom: 6px; left: calc(82.143% + 2px); width: calc(14.286% - 4px); display: flex; align-items: center; gap: var(--space-1-5); padding: 0 var(--space-2); border-radius: var(--radius-sm); font-size: var(--text-xs); font-weight: 500; white-space: nowrap; overflow: hidden; background: repeating-linear-gradient(135deg, var(--color-hover) 0 6px, var(--color-sunken) 6px 12px); color: var(--color-ink-2); box-shadow: inset 0 0 0 1px var(--color-line);">
+                      <span style="overflow: hidden; text-overflow: ellipsis;">Deep clean</span>
+                    </div>
+                  </div>
+                </div>
+                <div layer-name="Pine Suite 5" style="display: flex; align-items: stretch; height: 44px; border-top: 1px solid var(--color-line-soft);">
+                  <div style="display: flex; align-items: center; width: 104px; flex-shrink: 0; padding-left: 18px; font-size: var(--text-xs); white-space: nowrap; color: var(--color-ink-2);">Pine Suite 5</div>
+                  <div layer-name="Lane" style="position: relative; flex: 1; margin-right: 18px; overflow: hidden;">
+                    <div layer-name="Owner" style="position: absolute; top: 6px; bottom: 6px; left: calc(-1.000% + 2px); width: calc(10.714% - 4px); display: flex; align-items: center; gap: var(--space-1-5); padding: 0 var(--space-2); border-radius: var(--radius-sm); font-size: var(--text-xs); font-weight: 500; white-space: nowrap; overflow: hidden; background: repeating-linear-gradient(135deg, var(--color-hover) 0 6px, var(--color-sunken) 6px 12px); color: var(--color-ink-2); box-shadow: inset 0 0 0 1px var(--color-line); border-top-left-radius: 0; border-bottom-left-radius: 0;">
+                      <span style="overflow: hidden; text-overflow: ellipsis;">Owner</span>
+                    </div>
+                    <div layer-name="Martel" style="position: absolute; top: 6px; bottom: 6px; left: calc(10.714% + 2px); width: calc(28.571% - 4px); display: flex; align-items: center; gap: var(--space-1-5); padding: 0 var(--space-2); border-radius: var(--radius-sm); font-size: var(--text-xs); font-weight: 500; white-space: nowrap; overflow: hidden; background: var(--color-accent-soft); color: var(--color-accent-strong);">
+                      <span style="overflow: hidden; text-overflow: ellipsis;">Martel</span>
+                    </div>
+                    <div layer-name="Grant" style="position: absolute; top: 6px; bottom: 6px; left: calc(67.857% + 2px); width: calc(28.571% - 4px); display: flex; align-items: center; gap: var(--space-1-5); padding: 0 var(--space-2); border-radius: var(--radius-sm); font-size: var(--text-xs); font-weight: 500; white-space: nowrap; overflow: hidden; background: var(--color-clay-soft); color: #8f3f22;">
+                      <span style="overflow: hidden; text-overflow: ellipsis;">Grant</span>
+                      <span style="opacity: 0.7; font-weight: 400;">Expedia</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+            <section layer-name="Folio" style="display: flex; flex-direction: column; background: var(--color-surface); border: 1px solid var(--color-line); border-radius: var(--radius-lg); box-shadow: var(--shadow-card);">
+              <div layer-name="Header" style="display: flex; align-items: center; justify-content: space-between; padding: var(--space-4) 18px var(--space-3);">
+                <div style="display: flex; flex-direction: column; gap: 2px;">
+                  <span style="font-size: var(--text-md); font-weight: 600;">Folio</span>
+                  <span style="font-size: var(--text-xs); color: var(--color-ink-3);">Prices include 6% VAT on rooms and 13% on food</span>
+                </div>
+                <div style="display: flex; gap: var(--space-2);">
+                  <div layer-name="Add charge" style="display: flex; align-items: center; gap: var(--space-1-5); height: var(--control-height); padding: 0 var(--space-3); border-radius: var(--radius-md); background: var(--color-surface); box-shadow: var(--shadow-control); font-size: var(--text-sm); font-weight: 500; color: var(--color-ink); white-space: nowrap;">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;"><path d="M12 5v14M5 12h14" /></svg>
+                    <span>Add charge</span>
+                  </div>
+                  <div layer-name="Invoice" style="display: flex; align-items: center; gap: var(--space-1-5); height: var(--control-height); padding: 0 var(--space-3); border-radius: var(--radius-md); background: var(--color-surface); box-shadow: var(--shadow-control); font-size: var(--text-sm); font-weight: 500; color: var(--color-ink); white-space: nowrap;">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" /></svg>
+                    <span>Invoice</span>
+                  </div>
+                </div>
+              </div>
+              <div layer-name="Column labels" style="display: flex; gap: var(--space-4); height: 30px; align-items: center; padding: 0 18px; border-top: 1px solid var(--color-line-soft); border-bottom: 1px solid var(--color-line-soft); background: var(--color-sunken); font-size: var(--text-xs); color: var(--color-ink-3);">
+                <span style="width: 52px;">Date</span>
+                <span style="flex: 1;">Item</span>
+                <span style="width: 40px; text-align: right;">Qty</span>
+                <span style="width: 90px; text-align: right;">Amount</span>
+              </div>
+              <div layer-name="Room · Winter Escape, breakfast included" style="display: flex; align-items: center; gap: var(--space-4); height: 38px; padding: 0 18px; border-bottom: 1px solid var(--color-line-soft); font-size: var(--text-sm);">
+                <span style="width: 52px; color: var(--color-ink-3); font-variant-numeric: tabular-nums;">5 Dec</span>
+                <span style="flex: 1;">Room · Winter Escape, breakfast included</span>
+                <span style="width: 40px; text-align: right; color: var(--color-ink-3); font-variant-numeric: tabular-nums;">1</span>
+                <span style="width: 90px; text-align: right; font-variant-numeric: tabular-nums;">€186.00</span>
+              </div>
+              <div layer-name="Welcome bottle · Alentejo red, 2021" style="display: flex; align-items: center; gap: var(--space-4); height: 38px; padding: 0 18px; border-bottom: 1px solid var(--color-line-soft); font-size: var(--text-sm);">
+                <span style="width: 52px; color: var(--color-ink-3); font-variant-numeric: tabular-nums;">5 Dec</span>
+                <span style="flex: 1;">Welcome bottle · Alentejo red, 2021</span>
+                <span style="width: 40px; text-align: right; color: var(--color-ink-3); font-variant-numeric: tabular-nums;">1</span>
+                <span style="width: 90px; text-align: right; font-variant-numeric: tabular-nums;">€28.00</span>
+              </div>
+              <div layer-name="Room · Winter Escape, breakfast included" style="display: flex; align-items: center; gap: var(--space-4); height: 38px; padding: 0 18px; border-bottom: 1px solid var(--color-line-soft); font-size: var(--text-sm);">
+                <span style="width: 52px; color: var(--color-ink-3); font-variant-numeric: tabular-nums;">6 Dec</span>
+                <span style="flex: 1;">Room · Winter Escape, breakfast included</span>
+                <span style="width: 40px; text-align: right; color: var(--color-ink-3); font-variant-numeric: tabular-nums;">1</span>
+                <span style="width: 90px; text-align: right; font-variant-numeric: tabular-nums;">€186.00</span>
+              </div>
+              <div layer-name="Room · Winter Escape, breakfast included" style="display: flex; align-items: center; gap: var(--space-4); height: 38px; padding: 0 18px; border-bottom: 1px solid var(--color-line-soft); font-size: var(--text-sm);">
+                <span style="width: 52px; color: var(--color-ink-3); font-variant-numeric: tabular-nums;">7 Dec</span>
+                <span style="flex: 1;">Room · Winter Escape, breakfast included</span>
+                <span style="width: 40px; text-align: right; color: var(--color-ink-3); font-variant-numeric: tabular-nums;">1</span>
+                <span style="width: 90px; text-align: right; font-variant-numeric: tabular-nums;">€186.00</span>
+              </div>
+              <div layer-name="Municipal tourist tax · 2 guests × 3 nights" style="display: flex; align-items: center; gap: var(--space-4); height: 38px; padding: 0 18px; border-bottom: 1px solid var(--color-line-soft); font-size: var(--text-sm);">
+                <span style="width: 52px; color: var(--color-ink-3); font-variant-numeric: tabular-nums;">7 Dec</span>
+                <span style="flex: 1;">Municipal tourist tax · 2 guests × 3 nights</span>
+                <span style="width: 40px; text-align: right; color: var(--color-ink-3); font-variant-numeric: tabular-nums;">6</span>
+                <span style="width: 90px; text-align: right; font-variant-numeric: tabular-nums;">€12.00</span>
+              </div>
+              <div layer-name="Late checkout until 13:00" style="display: flex; align-items: center; gap: var(--space-4); height: 38px; padding: 0 18px; border-bottom: 1px solid var(--color-line-soft); font-size: var(--text-sm);">
+                <span style="width: 52px; color: var(--color-ink-3); font-variant-numeric: tabular-nums;">8 Dec</span>
+                <span style="flex: 1;">Late checkout until 13:00</span>
+                <span style="width: 40px; text-align: right; color: var(--color-ink-3); font-variant-numeric: tabular-nums;">1</span>
+                <span style="width: 90px; text-align: right; font-variant-numeric: tabular-nums;">€35.00</span>
+              </div>
+              <div layer-name="Deposit · Visa •• 4417" style="display: flex; align-items: center; gap: var(--space-4); height: 38px; padding: 0 18px; border-bottom: 1px solid var(--color-line-soft); font-size: var(--text-sm); color: var(--color-up);">
+                <span style="width: 52px; color: var(--color-ink-3); font-variant-numeric: tabular-nums;">14 Nov</span>
+                <span style="display: flex; align-items: center; gap: var(--space-1-5); flex: 1;"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;"><rect x="3" y="5.5" width="18" height="13" rx="2" /><path d="M3 10h18M7 15h3" /></svg>Deposit · Visa •• 4417</span>
+                <span style="width: 40px;"></span>
+                <span style="width: 90px; text-align: right; font-variant-numeric: tabular-nums;">−€316.50</span>
+              </div>
+              <div layer-name="Pre-arrival payment · Visa •• 4417" style="display: flex; align-items: center; gap: var(--space-4); height: 38px; padding: 0 18px; border-bottom: 1px solid var(--color-line-soft); font-size: var(--text-sm); color: var(--color-up);">
+                <span style="width: 52px; color: var(--color-ink-3); font-variant-numeric: tabular-nums;">2 Dec</span>
+                <span style="display: flex; align-items: center; gap: var(--space-1-5); flex: 1;"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;"><rect x="3" y="5.5" width="18" height="13" rx="2" /><path d="M3 10h18M7 15h3" /></svg>Pre-arrival payment · Visa •• 4417</span>
+                <span style="width: 40px;"></span>
+                <span style="width: 90px; text-align: right; font-variant-numeric: tabular-nums;">−€220.50</span>
+              </div>
+              <div layer-name="Totals" style="display: flex; align-items: center; gap: var(--space-4); padding: var(--space-4) 18px;">
+                <div style="display: flex; flex-direction: column; gap: 2px; flex: 1; font-size: var(--text-sm); color: var(--color-ink-2);">
+                  <span>Charges €633.00 · Paid €537.00</span>
+                  <span style="font-size: var(--text-xs); color: var(--color-ink-3);">Card on file is authorised for incidentals up to €150</span>
+                </div>
+                <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 0;">
+                  <span style="font-size: var(--text-xs); color: var(--color-ink-3);">Balance due</span>
+                  <span style="font-family: var(--font-display); font-size: var(--text-3xl); line-height: 1;">€96.00</span>
+                </div>
+                <div layer-name="Take payment" style="display: flex; align-items: center; gap: var(--space-1-5); height: var(--control-height); padding: 0 var(--space-3); border-radius: var(--radius-md); background: var(--color-ink); box-shadow: var(--shadow-primary); font-size: var(--text-sm); font-weight: 500; color: var(--color-on-ink); white-space: nowrap;">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;"><rect x="3" y="5.5" width="18" height="13" rx="2" /><path d="M3 10h18M7 15h3" /></svg>
+                  <span>Take payment</span>
+                </div>
+              </div>
+            </section>
+          </div>
+          <div layer-name="Side column" style="display: flex; flex-direction: column; gap: var(--space-4); width: 360px; flex-shrink: 0;">
+            <section layer-name="Guest" style="display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-4) 18px 18px; background: var(--color-surface); border: 1px solid var(--color-line); border-radius: var(--radius-lg); box-shadow: var(--shadow-card);">
+              <div style="display: flex; align-items: center; justify-content: space-between;">
+                <span style="font-size: var(--text-md); font-weight: 600;">Guest profile</span>
+                <span style="display: flex; align-items: center; gap: 2px; font-size: var(--text-sm); font-weight: 500; color: var(--color-ink-2);">Open<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;"><path d="M7 17 17 7M8 7h9v9" /></svg></span>
+              </div>
+              <div layer-name="Lifetime" style="display: flex; padding: var(--space-3) var(--space-3-5); border-radius: var(--radius-md); background: var(--color-sunken); border: 1px solid var(--color-line-soft);">
+                <div layer-name="Stays" style="display: flex; flex-direction: column; gap: 1px; flex: 1;">
+                  <span style="font-size: var(--text-lg); font-weight: 600; font-variant-numeric: tabular-nums;">4</span>
+                  <span style="font-size: var(--text-xs); color: var(--color-ink-3);">Stays</span>
+                </div>
+                <div layer-name="Nights" style="display: flex; flex-direction: column; gap: 1px; flex: 1;">
+                  <span style="font-size: var(--text-lg); font-weight: 600; font-variant-numeric: tabular-nums;">13</span>
+                  <span style="font-size: var(--text-xs); color: var(--color-ink-3);">Nights</span>
+                </div>
+                <div layer-name="Lifetime" style="display: flex; flex-direction: column; gap: 1px; flex: 1;">
+                  <span style="font-size: var(--text-lg); font-weight: 600; font-variant-numeric: tabular-nums;">€3,940</span>
+                  <span style="font-size: var(--text-xs); color: var(--color-ink-3);">Lifetime</span>
+                </div>
+                <div layer-name="Avg. review" style="display: flex; flex-direction: column; gap: 1px; flex: 1;">
+                  <span style="font-size: var(--text-lg); font-weight: 600; font-variant-numeric: tabular-nums;">9.8</span>
+                  <span style="font-size: var(--text-xs); color: var(--color-ink-3);">Avg. review</span>
+                </div>
+              </div>
+              <div layer-name="Contact" style="display: flex; flex-direction: column; gap: var(--space-2); font-size: var(--text-sm);">
+                <div style="display: flex; justify-content: space-between; gap: var(--space-3);">
+                  <span style="color: var(--color-ink-3);">Phone</span>
+                  <span style="text-align: right;">+351 912 ••• 408</span>
+                </div>
+                <div style="display: flex; justify-content: space-between; gap: var(--space-3);">
+                  <span style="color: var(--color-ink-3);">From</span>
+                  <span style="text-align: right;">Lisbon, Portugal</span>
+                </div>
+                <div style="display: flex; justify-content: space-between; gap: var(--space-3);">
+                  <span style="color: var(--color-ink-3);">Speaks</span>
+                  <span style="text-align: right;">Portuguese, English</span>
+                </div>
+                <div style="display: flex; justify-content: space-between; gap: var(--space-3);">
+                  <span style="color: var(--color-ink-3);">Guest since</span>
+                  <span style="text-align: right;">June 2022</span>
+                </div>
+              </div>
+              <div layer-name="Preferences" style="display: flex; flex-direction: column; gap: var(--space-2);">
+                <span style="font-size: var(--text-2xs); font-weight: 500; letter-spacing: var(--tracking-caps); text-transform: uppercase; color: var(--color-ink-3);">Preferences</span>
+                <div style="display: flex; flex-wrap: wrap; gap: var(--space-1-5);">
+                  <span style="display: inline-flex; align-items: center; height: 24px; padding: 0 var(--space-2); border-radius: var(--radius-sm); background: var(--color-hover); font-size: var(--text-xs); color: var(--color-ink-2);">Ground floor</span>
+                  <span style="display: inline-flex; align-items: center; height: 24px; padding: 0 var(--space-2); border-radius: var(--radius-sm); background: var(--color-hover); font-size: var(--text-xs); color: var(--color-ink-2);">Feather-free pillows</span>
+                  <span style="display: inline-flex; align-items: center; height: 24px; padding: 0 var(--space-2); border-radius: var(--radius-sm); background: var(--color-hover); font-size: var(--text-xs); color: var(--color-ink-2);">Oat milk</span>
+                  <span style="display: inline-flex; align-items: center; height: 24px; padding: 0 var(--space-2); border-radius: var(--radius-sm); background: var(--color-hover); font-size: var(--text-xs); color: var(--color-ink-2);">Early breakfast</span>
+                  <span style="display: inline-flex; align-items: center; height: 24px; padding: 0 var(--space-2); border-radius: var(--radius-sm); background: var(--color-hover); font-size: var(--text-xs); color: var(--color-ink-2);">Quiet room</span>
+                </div>
+              </div>
+              <div layer-name="Note" style="display: flex; flex-direction: column; gap: var(--space-1-5); padding: var(--space-3); border-radius: var(--radius-md); background: var(--color-clay-soft);">
+                <span style="font-family: var(--font-display); font-size: var(--text-xl); line-height: 1.2; color: #6e2f17;">“Celebrated their 40th anniversary here in 2024. A handwritten card goes a long way.”</span>
+                <span style="font-size: var(--text-xs); color: #8f3f22;">Rui Lopes, front desk · 12 Mar 2025</span>
+              </div>
+            </section>
+            <section layer-name="Getting there" style="display: flex; flex-direction: column; overflow: hidden; background: var(--color-surface); border: 1px solid var(--color-line); border-radius: var(--radius-lg); box-shadow: var(--shadow-card);">
+              <div layer-name="Map" style="position: relative; height: 150px; background: #e9e4da;">
+                <img src="../assets/map-comporta.jpg" alt="Map of the coast around Comporta" style="display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 45%;" />
+                <div layer-name="Pin" style="position: absolute; left: 54%; top: 46%; transform: translate(-50%, -100%); display: flex; flex-direction: column; align-items: center;">
+                  <div style="display: flex; align-items: center; gap: var(--space-1-5); height: 26px; padding: 0 var(--space-2) 0 4px; border-radius: var(--radius-pill); background: var(--color-ink); color: var(--color-on-ink); font-size: var(--text-xs); font-weight: 500; box-shadow: var(--shadow-pop); white-space: nowrap;">
+                    <span style="display: flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: var(--radius-pill); background: var(--color-clay); font-family: var(--font-display); font-size: 13px;">C</span>
+                    Casa Salina
+                  </div>
+                  <div style="width: 2px; height: 8px; background: var(--color-ink);"></div>
+                </div>
+              </div>
+              <div layer-name="Arrival details" style="display: flex; flex-direction: column; gap: var(--space-2-5); padding: var(--space-3) 18px var(--space-4); font-size: var(--text-sm);">
+                <div style="display: flex; align-items: center; gap: var(--space-2-5);">
+                  <span style="display: flex; color: var(--color-ink-3);"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;"><path d="M5 17v-4.5l1.7-4.3A1.5 1.5 0 0 1 8.1 7.2h7.8a1.5 1.5 0 0 1 1.4 1l1.7 4.3V17M5 12.5h14M4 17h16v2H4z" /></svg></span>
+                  <span style="flex: 1;">Driving from Lisbon, ETA 17:00</span>
+                  <span style="font-size: var(--text-xs); color: var(--color-ink-3); white-space: nowrap;">1h 25m</span>
+                </div>
+                <div style="display: flex; align-items: center; gap: var(--space-2-5);">
+                  <span style="display: flex; color: var(--color-ink-3);"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;"><circle cx="8" cy="15" r="4" /><path d="m10.8 12.2 8.7-8.7M16.5 6.5l2.5 2.5M14 9l2 2" /></svg></span>
+                  <span style="flex: 1;">Door code sent by text</span>
+                  <span style="font-size: var(--text-xs); color: var(--color-ink-3); white-space: nowrap;">Fri 18:02</span>
+                </div>
+                <div style="display: flex; align-items: center; gap: var(--space-2-5);">
+                  <span style="display: flex; color: var(--color-ink-3);"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;"><path d="M4.5 5.5h15a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H10l-4.5 3.5v-3.5h-1a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1z" /></svg></span>
+                  <span style="flex: 1;">Asked for dinner booking at Sal</span>
+                  <span style="font-size: var(--text-xs); color: var(--color-ink-3); white-space: nowrap;">Confirmed</span>
+                </div>
+              </div>
+            </section>
+            <section layer-name="Activity" style="display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4) 18px 18px; background: var(--color-surface); border: 1px solid var(--color-line); border-radius: var(--radius-lg); box-shadow: var(--shadow-card);">
+              <span style="font-size: var(--text-md); font-weight: 600;">Activity</span>
+              <div layer-name="Timeline" style="position: relative; display: flex; flex-direction: column;">
+                <div layer-name="Rail" style="position: absolute; left: 4.5px; top: 8px; bottom: 26px; width: 1px; background: var(--color-line);"></div>
+                <div layer-name="Pre-arrival message opened" style="position: relative; display: flex; gap: var(--space-3); padding-bottom: var(--space-3);">
+                  <div style="position: relative; z-index: 1; width: 10px; height: 10px; margin-top: 5px; flex-shrink: 0; border-radius: var(--radius-pill); background: var(--color-surface); box-shadow: inset 0 0 0 2.5px var(--color-info);"></div>
+                  <div style="display: flex; flex-direction: column; gap: 1px; font-size: var(--text-sm);">
+                    <span>Pre-arrival message opened</span>
+                    <span style="font-size: var(--text-xs); color: var(--color-ink-3);">2 hours ago</span>
+                  </div>
+                </div>
+                <div layer-name="Upsell accepted: late checkout, €35" style="position: relative; display: flex; gap: var(--space-3); padding-bottom: var(--space-3);">
+                  <div style="position: relative; z-index: 1; width: 10px; height: 10px; margin-top: 5px; flex-shrink: 0; border-radius: var(--radius-pill); background: var(--color-surface); box-shadow: inset 0 0 0 2.5px var(--color-up);"></div>
+                  <div style="display: flex; flex-direction: column; gap: 1px; font-size: var(--text-sm);">
+                    <span>Upsell accepted: late checkout, €35</span>
+                    <span style="font-size: var(--text-xs); color: var(--color-ink-3);">Wed 2 Dec</span>
+                  </div>
+                </div>
+                <div layer-name="Payment received, €220.50" style="position: relative; display: flex; gap: var(--space-3); padding-bottom: var(--space-3);">
+                  <div style="position: relative; z-index: 1; width: 10px; height: 10px; margin-top: 5px; flex-shrink: 0; border-radius: var(--radius-pill); background: var(--color-surface); box-shadow: inset 0 0 0 2.5px var(--color-up);"></div>
+                  <div style="display: flex; flex-direction: column; gap: 1px; font-size: var(--text-sm);">
+                    <span>Payment received, €220.50</span>
+                    <span style="font-size: var(--text-xs); color: var(--color-ink-3);">Wed 2 Dec</span>
+                  </div>
+                </div>
+                <div layer-name="Booked direct · Winter Escape" style="position: relative; display: flex; gap: var(--space-3);">
+                  <div style="position: relative; z-index: 1; width: 10px; height: 10px; margin-top: 5px; flex-shrink: 0; border-radius: var(--radius-pill); background: var(--color-surface); box-shadow: inset 0 0 0 2.5px var(--color-ink-2);"></div>
+                  <div style="display: flex; flex-direction: column; gap: 1px; font-size: var(--text-sm);">
+                    <span>Booked direct · Winter Escape</span>
+                    <span style="font-size: var(--text-xs); color: var(--color-ink-3);">Sat 14 Nov</span>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+      </main>
+    </div>
+  </body>
+</html>

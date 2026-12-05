@@ -1,0 +1,27 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="artboard" content="420x300" />
+    <title>Review card</title>
+    <link rel="stylesheet" href="../tokens.css" />
+  </head>
+  <body style="background: var(--color-oat);">
+    <div layer-name="Review card" style="display: flex; flex-direction: column; justify-content: space-between; gap: var(--space-6); width: 100%; min-width: 0; box-sizing: border-box; padding: 28px; border-radius: var(--radius-md); background: var(--color-paper); border: 1px solid var(--color-line); color: var(--color-ink);">
+      <div layer-name="Top" style="display: flex; flex-direction: column; gap: var(--space-4);">
+        <div layer-name="Meta row" style="display: flex; align-items: center; justify-content: space-between;">
+          <span layer-name="Stars" style="font-size: 15px; letter-spacing: 3px; color: var(--color-star);">★★★★★</span>
+          <span layer-name="Night" data-override="text" style="font-size: var(--text-micro); letter-spacing: var(--tracking-caps); text-transform: uppercase; color: var(--color-ink-muted);">Night 41</span>
+        </div>
+        <p layer-name="Quote" data-override="text" style="margin: 0; font-family: var(--font-display); font-size: 22px; line-height: 1.3; letter-spacing: -0.01em;">“I haven’t heard my backup alarm in six weeks. I’m just… up, and weirdly pleasant about it.”</p>
+      </div>
+      <div layer-name="Author" style="display: flex; align-items: center; gap: var(--space-3);">
+        <div layer-name="Avatar" data-override="text" style="display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: var(--radius-pill); background: var(--color-stone); font-size: 13px; font-weight: 600; letter-spacing: 0.02em;">MO</div>
+        <div layer-name="Who" style="display: flex; flex-direction: column; gap: 2px;">
+          <span layer-name="Name" data-override="text" style="font-size: 15px; font-weight: 600;">Maren Okafor</span>
+          <span layer-name="Detail" data-override="text" style="font-size: 13px; color: var(--color-ink-muted); letter-spacing: 0.01em;">Leeds, UK · Oat</span>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

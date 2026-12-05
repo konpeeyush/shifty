@@ -1,0 +1,383 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="artboard" content="393x7439" />
+    <title>Home — Mobile</title>
+    <link rel="stylesheet" href="../tokens.css" />
+    <script src="../assets/shifty-shaders.js" defer></script>
+  </head>
+  <body>
+    <div layer-name="Home" style="display: flex; flex-direction: column; width: 100%; overflow: hidden; background: var(--color-night); color: var(--color-on-night); font-family: var(--font-sans);">
+
+      <div layer-name="Announcement" style="display: flex; align-items: center; justify-content: center; gap: var(--space-2); height: 36px; padding: 0 var(--space-page-sm); background: var(--color-night-raised); font-size: 12px; letter-spacing: 0.01em; color: var(--color-on-night-muted);">
+        <span layer-name="Message">Winter batch ships 12 Dec.</span>
+        <span layer-name="Link" data-link="design/03-shop.html" style="color: var(--color-on-night); text-decoration: underline; text-underline-offset: 3px;">Reserve one</span>
+      </div>
+
+      <section layer-name="Hero" style="display: flex; flex-direction: column; padding: 0 0 var(--space-6); background: linear-gradient(180deg, rgba(20, 16, 13, 0.55) 0px, rgba(20, 16, 13, 0) 90px, rgba(20, 16, 13, 0) 250px, var(--color-night) 450px), url(../assets/hero.jpg) 74% 0 / auto 520px no-repeat, var(--color-night);">
+        <nav layer-name="Mobile nav" style="display: flex; align-items: center; justify-content: space-between; height: 60px; padding: 0 var(--space-page-sm);">
+          <div layer-name="Wordmark" data-link="design/02-home-mobile.html" style="display: flex; align-items: center; gap: 8px;">
+            <div layer-name="Sun mark" style="display: flex; flex-direction: column; align-items: center; gap: 3px; padding-top: 3px;">
+              <div layer-name="Sun" style="width: 18px; height: 9px; border-radius: 18px 18px 0 0; background: linear-gradient(180deg, var(--color-glow), var(--color-ember));"></div>
+              <div layer-name="Horizon" style="width: 24px; height: 2px; border-radius: 2px; background: var(--color-on-night);"></div>
+            </div>
+            <span layer-name="Name" style="font-family: var(--font-display); font-size: 26px; line-height: 1; letter-spacing: -0.03em;">aube</span>
+          </div>
+          <div layer-name="Actions" style="display: flex; align-items: center; gap: var(--space-4);">
+            <div layer-name="Order button" data-link="design/03-shop.html" style="display: flex; align-items: center; height: 36px; padding: 0 16px; border-radius: var(--radius-pill); background: var(--color-ember); color: var(--color-on-ember); font-size: 14px; font-weight: 600;">Order</div>
+            <div layer-name="Menu" style="display: flex; flex-direction: column; gap: 6px; width: 22px;">
+              <div layer-name="Bar" style="height: 1.5px; background: var(--color-on-night);"></div>
+              <div layer-name="Bar" style="height: 1.5px; background: var(--color-on-night);"></div>
+            </div>
+          </div>
+        </nav>
+        <div layer-name="Hero copy" style="display: flex; flex-direction: column; gap: var(--space-5); padding: 330px var(--space-page-sm) 0;">
+          <div layer-name="Eyebrow" style="display: flex; align-items: center; gap: var(--space-2); font-size: 11px; letter-spacing: var(--tracking-caps); text-transform: uppercase; color: var(--color-glow);">
+            <div layer-name="Glow dot" style="width: 7px; height: 7px; border-radius: var(--radius-pill); background: var(--color-ember); box-shadow: 0 0 10px var(--color-ember);"></div>
+            <span layer-name="Label">The sunrise clock</span>
+          </div>
+          <h1 layer-name="Headline" style="margin: 0; font-family: var(--font-display); font-weight: 300; font-size: var(--text-display-sm); line-height: 1.02; letter-spacing: var(--tracking-display);">Wake up to light, not a ringtone.</h1>
+          <p layer-name="Subhead" style="margin: 0; font-size: var(--text-body); line-height: var(--leading-body); color: var(--color-on-night-muted);">Aube brightens like a sunrise for 30 minutes before your alarm, so you’re mostly awake when it chimes. Your phone can sleep in the hall.</p>
+          <div layer-name="Actions" style="display: flex; flex-direction: column; gap: var(--space-3); padding-top: var(--space-1);">
+            <div layer-name="Primary button" data-link="design/03-shop.html" style="display: flex; align-items: center; justify-content: center; height: 52px; border-radius: var(--radius-pill); background: var(--color-ember); color: var(--color-on-ember); font-size: var(--text-body); font-weight: 600; box-shadow: var(--shadow-glow);">Order Aube — $149</div>
+            <div layer-name="Secondary button" style="display: flex; align-items: center; justify-content: center; gap: var(--space-3); height: 52px; border-radius: var(--radius-pill); border: 1px solid rgba(243, 236, 226, 0.3); font-size: var(--text-body); font-weight: 500;">
+              <div layer-name="Play" style="display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: var(--radius-pill); background: var(--color-on-night);">
+                <div layer-name="Triangle" style="width: 0; height: 0; margin-left: 2px; border-top: 4px solid transparent; border-bottom: 4px solid transparent; border-left: 6px solid var(--color-night);"></div>
+              </div>
+              <span layer-name="Label">Watch a sunrise (40 sec)</span>
+            </div>
+          </div>
+          <div layer-name="Proof" style="display: flex; flex-direction: column; gap: var(--space-2); padding-top: var(--space-4); border-top: 1px solid var(--color-night-line); font-size: 13px; color: var(--color-on-night-muted);">
+            <div layer-name="Rating" style="display: flex; align-items: center; gap: var(--space-2);">
+              <span layer-name="Stars" style="letter-spacing: 2px; color: var(--color-star);">★★★★★</span>
+              <span layer-name="Text"><b style="color: var(--color-on-night); font-weight: 600;">4.8</b> from 3,214 sleepers</span>
+            </div>
+            <span layer-name="Facts">100 nights to decide · No app needed · Ships free</span>
+          </div>
+        </div>
+      </section>
+
+      <section layer-name="Why light" style="display: flex; flex-direction: column; gap: var(--space-7); padding: var(--space-8) var(--space-page-sm) var(--space-8);">
+        <div layer-name="Statement" style="display: flex; flex-direction: column; gap: var(--space-4);">
+          <span layer-name="Section label" style="font-size: 11px; letter-spacing: var(--tracking-caps); text-transform: uppercase; color: var(--color-on-night-muted);">Why light</span>
+          <p layer-name="Text" style="margin: 0; font-family: var(--font-display); font-weight: 300; font-size: 29px; line-height: 1.18; letter-spacing: var(--tracking-heading);">An alarm is a tiny emergency, every single morning. <span style="color: var(--color-on-night-muted);">Light works the other way round: as the room brightens, your body slips out of deep sleep by itself.</span></p>
+        </div>
+        <div layer-name="Stats" style="display: flex; flex-direction: column;">
+          <div layer-name="Stat" style="display: flex; align-items: baseline; gap: var(--space-4); padding: var(--space-4) 0; border-top: 1px solid var(--color-night-line);">
+            <span layer-name="Value" style="flex: none; width: 104px; font-family: var(--font-display); font-size: 36px; line-height: 1; letter-spacing: var(--tracking-display); color: var(--color-glow);">30 min</span>
+            <span layer-name="Caption" style="font-size: 14px; line-height: 1.45; color: var(--color-on-night-muted);">of sunrise, from candlelight to a bright morning.</span>
+          </div>
+          <div layer-name="Stat" style="display: flex; align-items: baseline; gap: var(--space-4); padding: var(--space-4) 0; border-top: 1px solid var(--color-night-line);">
+            <span layer-name="Value" style="flex: none; width: 104px; font-family: var(--font-display); font-size: 36px; line-height: 1; letter-spacing: var(--tracking-display); color: var(--color-glow);">12</span>
+            <span layer-name="Caption" style="font-size: 14px; line-height: 1.45; color: var(--color-on-night-muted);">sounds stored on the clock, or light alone.</span>
+          </div>
+          <div layer-name="Stat" style="display: flex; align-items: baseline; gap: var(--space-4); padding: var(--space-4) 0; border-top: 1px solid var(--color-night-line); border-bottom: 1px solid var(--color-night-line);">
+            <span layer-name="Value" style="flex: none; width: 104px; font-family: var(--font-display); font-size: 36px; line-height: 1; letter-spacing: var(--tracking-display); color: var(--color-glow);">0</span>
+            <span layer-name="Caption" style="font-size: 14px; line-height: 1.45; color: var(--color-on-night-muted);">screens, notifications or subscriptions.</span>
+          </div>
+        </div>
+      </section>
+
+      <section layer-name="Sunrise band" style="position: relative; isolation: isolate; display: flex; flex-direction: column; gap: var(--space-7); margin: 0 var(--space-3); padding: var(--space-7) var(--space-4) var(--space-4); border-radius: var(--radius-lg); overflow: hidden; background: radial-gradient(140% 70% at 50% 108%, #ffe1b8 0%, #f7873a 22%, #b8401a 42%, #3a160b 66%, #14100d 88%);">
+        <canvas layer-name="Sunrise shader" data-shader="light-rays" data-colors="#2a120a, #ff7a3d, #3a1408, #ffe2b8" data-speed="0.5" style="position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none; border-radius: inherit;"></canvas>
+        <div layer-name="Heading" style="display: flex; flex-direction: column; align-items: center; gap: var(--space-4); text-align: center;">
+          <span layer-name="Section label" style="font-size: 11px; letter-spacing: var(--tracking-caps); text-transform: uppercase; color: var(--color-glow);">The 30-minute sunrise</span>
+          <h2 layer-name="Title" style="margin: 0; font-family: var(--font-display); font-weight: 300; font-size: 38px; line-height: 1.05; letter-spacing: var(--tracking-display);">It gets light slowly.<br />So do you.</h2>
+          <p layer-name="Body" style="margin: 0; font-size: 15px; line-height: var(--leading-body); color: rgba(243, 236, 226, 0.8);">Set a wake time and Aube works backwards through the same colours as the sky.</p>
+        </div>
+        <div layer-name="Timeline" style="display: flex; flex-direction: column; padding: var(--space-5) var(--space-5) var(--space-2); border-radius: var(--radius-md); background: rgba(20, 16, 13, 0.62); border: 1px solid rgba(255, 217, 168, 0.18); backdrop-filter: blur(18px);">
+          <div layer-name="Stage 6:00" style="display: flex; gap: var(--space-4);">
+            <div layer-name="Rail" style="display: flex; flex-direction: column; align-items: center; flex: none; width: 12px;">
+              <div layer-name="Dot" style="flex: none; width: 12px; height: 12px; margin-top: 6px; border-radius: var(--radius-pill); background: var(--color-k1800); box-shadow: 0 0 12px var(--color-k1800);"></div>
+              <div layer-name="Line" style="flex: 1 1 0; width: 2px; background: linear-gradient(180deg, var(--color-k1800), var(--color-k2400));"></div>
+            </div>
+            <div layer-name="Text" style="display: flex; flex-direction: column; gap: 6px; padding-bottom: var(--space-5);">
+              <span layer-name="Time" style="font-family: var(--font-display); font-size: 26px; line-height: 1;">6:00</span>
+              <span layer-name="Kelvin" style="font-size: 11px; letter-spacing: var(--tracking-caps); text-transform: uppercase; color: var(--color-k2400);">Ember · 1800K · 1 lux</span>
+              <span layer-name="Note" style="font-size: 14px; line-height: 1.45; color: var(--color-on-night-muted);">A deep red glow, dimmer than a candle.</span>
+            </div>
+          </div>
+          <div layer-name="Stage 6:10" style="display: flex; gap: var(--space-4);">
+            <div layer-name="Rail" style="display: flex; flex-direction: column; align-items: center; flex: none; width: 12px;">
+              <div layer-name="Dot" style="flex: none; width: 12px; height: 12px; margin-top: 6px; border-radius: var(--radius-pill); background: var(--color-k2400); box-shadow: 0 0 12px var(--color-k2400);"></div>
+              <div layer-name="Line" style="flex: 1 1 0; width: 2px; background: linear-gradient(180deg, var(--color-k2400), var(--color-k3000));"></div>
+            </div>
+            <div layer-name="Text" style="display: flex; flex-direction: column; gap: 6px; padding-bottom: var(--space-5);">
+              <span layer-name="Time" style="font-family: var(--font-display); font-size: 26px; line-height: 1;">6:10</span>
+              <span layer-name="Kelvin" style="font-size: 11px; letter-spacing: var(--tracking-caps); text-transform: uppercase; color: var(--color-k2400);">Amber · 2400K · 40 lux</span>
+              <span layer-name="Note" style="font-size: 14px; line-height: 1.45; color: var(--color-on-night-muted);">Warm orange fills the corners of the room.</span>
+            </div>
+          </div>
+          <div layer-name="Stage 6:20" style="display: flex; gap: var(--space-4);">
+            <div layer-name="Rail" style="display: flex; flex-direction: column; align-items: center; flex: none; width: 12px;">
+              <div layer-name="Dot" style="flex: none; width: 12px; height: 12px; margin-top: 6px; border-radius: var(--radius-pill); background: var(--color-k3000); box-shadow: 0 0 12px var(--color-k3000);"></div>
+              <div layer-name="Line" style="flex: 1 1 0; width: 2px; background: linear-gradient(180deg, var(--color-k3000), var(--color-k4000));"></div>
+            </div>
+            <div layer-name="Text" style="display: flex; flex-direction: column; gap: 6px; padding-bottom: var(--space-5);">
+              <span layer-name="Time" style="font-family: var(--font-display); font-size: 26px; line-height: 1;">6:20</span>
+              <span layer-name="Kelvin" style="font-size: 11px; letter-spacing: var(--tracking-caps); text-transform: uppercase; color: var(--color-k3000);">Gold · 3000K · 180 lux</span>
+              <span layer-name="Note" style="font-size: 14px; line-height: 1.45; color: var(--color-on-night-muted);">Bright enough to find your socks. Most people wake here.</span>
+            </div>
+          </div>
+          <div layer-name="Stage 6:30" style="display: flex; gap: var(--space-4);">
+            <div layer-name="Rail" style="display: flex; flex-direction: column; align-items: center; flex: none; width: 12px;">
+              <div layer-name="Dot" style="flex: none; width: 12px; height: 12px; margin-top: 6px; border-radius: var(--radius-pill); background: var(--color-k4000); box-shadow: 0 0 12px var(--color-k4000);"></div>
+            </div>
+            <div layer-name="Text" style="display: flex; flex-direction: column; gap: 6px; padding-bottom: var(--space-4);">
+              <span layer-name="Time" style="font-family: var(--font-display); font-size: 26px; line-height: 1;">6:30</span>
+              <span layer-name="Kelvin" style="font-size: 11px; letter-spacing: var(--tracking-caps); text-transform: uppercase; color: var(--color-k4000);">Daylight · 4000K · 400 lux</span>
+              <span layer-name="Note" style="font-size: 14px; line-height: 1.45; color: var(--color-on-night-muted);">A soft chime, birdsong or nothing at all.</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <div layer-name="Day" style="display: flex; flex-direction: column; margin-top: var(--space-8); background: var(--color-oat); color: var(--color-ink);">
+
+        <section layer-name="The object" style="display: flex; flex-direction: column; background: var(--color-stone);">
+          <div layer-name="Heading" style="display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-8) var(--space-page-sm) var(--space-5); background: #e5d3c1;">
+            <span layer-name="Section label" style="font-size: 11px; letter-spacing: var(--tracking-caps); text-transform: uppercase; color: var(--color-ink-muted);">The object</span>
+            <h2 layer-name="Title" style="margin: 0; font-family: var(--font-display); font-weight: 300; font-size: var(--text-h2-sm); line-height: 1.05; letter-spacing: var(--tracking-display);">Made to disappear into the room.</h2>
+          </div>
+          <div layer-name="Photo" style="position: relative; display: flex; height: 400px; background: #e6d5c3;">
+            <img layer-name="Image" src="../assets/product.jpg" alt="Aube in oat with a light oak top" style="width: 100%; height: 100%; object-fit: cover; display: block;" />
+            <div layer-name="Marker 1" style="position: absolute; left: 239px; top: 110px; display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: var(--radius-pill); background: var(--color-ember); color: var(--color-on-ember); font-size: 12px; font-weight: 600; box-shadow: 0 0 0 4px rgba(242, 102, 43, 0.25);">1</div>
+            <div layer-name="Marker 2" style="position: absolute; left: 100px; top: 206px; display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: var(--radius-pill); background: var(--color-ember); color: var(--color-on-ember); font-size: 12px; font-weight: 600; box-shadow: 0 0 0 4px rgba(242, 102, 43, 0.25);">2</div>
+            <div layer-name="Marker 3" style="position: absolute; left: 172px; top: 222px; display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: var(--radius-pill); background: var(--color-ember); color: var(--color-on-ember); font-size: 12px; font-weight: 600; box-shadow: 0 0 0 4px rgba(242, 102, 43, 0.25);">3</div>
+            <div layer-name="Marker 4" style="position: absolute; left: 269px; top: 276px; display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: var(--radius-pill); background: var(--color-ember); color: var(--color-on-ember); font-size: 12px; font-weight: 600; box-shadow: 0 0 0 4px rgba(242, 102, 43, 0.25);">4</div>
+          </div>
+          <div layer-name="Parts" style="display: flex; flex-direction: column; padding: var(--space-5) var(--space-page-sm) var(--space-8); background: var(--color-paper);">
+            <div layer-name="Part" style="display: flex; gap: var(--space-3); padding: var(--space-4) 0; border-bottom: 1px solid var(--color-line);">
+              <span layer-name="Number" style="flex: none; width: 20px; font-size: 13px; font-weight: 600; color: var(--color-ember);">1</span>
+              <div layer-name="Text" style="display: flex; flex-direction: column; gap: 4px;">
+                <span layer-name="Title" style="font-size: 15px; font-weight: 600;">Solid oak top</span>
+                <span layer-name="Body" style="font-size: 14px; line-height: 1.45; color: var(--color-ink-muted);">Tap to snooze. Hold for two seconds to turn everything off.</span>
+              </div>
+            </div>
+            <div layer-name="Part" style="display: flex; gap: var(--space-3); padding: var(--space-4) 0; border-bottom: 1px solid var(--color-line);">
+              <span layer-name="Number" style="flex: none; width: 20px; font-size: 13px; font-weight: 600; color: var(--color-ember);">2</span>
+              <div layer-name="Text" style="display: flex; flex-direction: column; gap: 4px;">
+                <span layer-name="Title" style="font-size: 15px; font-weight: 600;">Time, only when you ask</span>
+                <span layer-name="Body" style="font-size: 14px; line-height: 1.45; color: var(--color-ink-muted);">It glows through the weave when you touch the top, then fades.</span>
+              </div>
+            </div>
+            <div layer-name="Part" style="display: flex; gap: var(--space-3); padding: var(--space-4) 0; border-bottom: 1px solid var(--color-line);">
+              <span layer-name="Number" style="flex: none; width: 20px; font-size: 13px; font-weight: 600; color: var(--color-ember);">3</span>
+              <div layer-name="Text" style="display: flex; flex-direction: column; gap: 4px;">
+                <span layer-name="Title" style="font-size: 15px; font-weight: 600;">Frosted glass sun</span>
+                <span layer-name="Body" style="font-size: 14px; line-height: 1.45; color: var(--color-ink-muted);">From a 1-lux night light to 400 lux of morning.</span>
+              </div>
+            </div>
+            <div layer-name="Part" style="display: flex; gap: var(--space-3); padding: var(--space-4) 0;">
+              <span layer-name="Number" style="flex: none; width: 20px; font-size: 13px; font-weight: 600; color: var(--color-ember);">4</span>
+              <div layer-name="Text" style="display: flex; flex-direction: column; gap: 4px;">
+                <span layer-name="Title" style="font-size: 15px; font-weight: 600;">Wool-weave speaker</span>
+                <span layer-name="Body" style="font-size: 14px; line-height: 1.45; color: var(--color-ink-muted);">12 sounds stored on the clock. No streaming, no ads.</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section layer-name="The hall" style="display: flex; flex-direction: column; gap: var(--space-6); padding: var(--space-8) var(--space-page-sm);">
+          <div layer-name="Photo" style="display: flex; width: 100%; aspect-ratio: 4 / 5; border-radius: var(--radius-md); overflow: hidden; background: var(--color-stone);">
+            <img layer-name="Image" src="../assets/phone.jpg" alt="A phone tucked under a small linen blanket in a clay dish on a hallway shelf" style="width: 100%; height: 100%; object-fit: cover; display: block;" />
+          </div>
+          <div layer-name="Copy" style="display: flex; flex-direction: column; gap: var(--space-4);">
+            <span layer-name="Section label" style="font-size: 11px; letter-spacing: var(--tracking-caps); text-transform: uppercase; color: var(--color-ink-muted);">The hall</span>
+            <h2 layer-name="Title" style="margin: 0; font-family: var(--font-display); font-weight: 300; font-size: 40px; line-height: 1.02; letter-spacing: var(--tracking-display);">Your phone sleeps in the hall now.</h2>
+            <p layer-name="Body" style="margin: 0; font-size: var(--text-body); line-height: var(--leading-body); color: var(--color-ink-muted);">The alarm was the last excuse to keep it by the bed. Aube does that job without ever lighting up with a message from work.</p>
+          </div>
+          <div layer-name="Replaced list" style="display: flex; flex-direction: column;">
+            <span layer-name="List label" style="padding-bottom: var(--space-3); font-size: 11px; letter-spacing: var(--tracking-caps); text-transform: uppercase; color: var(--color-ink-muted);">Things Aube replaced</span>
+            <div layer-name="Item" style="display: flex; justify-content: space-between; padding: 14px 0; border-top: 1px solid var(--color-line); font-size: 17px;">
+              <span layer-name="Name" style="text-decoration: line-through; text-decoration-color: var(--color-ember); text-decoration-thickness: 2px;">The alarm app</span>
+              <span layer-name="Now" style="font-size: 13px; color: var(--color-ink-muted);">Sunrise + chime</span>
+            </div>
+            <div layer-name="Item" style="display: flex; justify-content: space-between; padding: 14px 0; border-top: 1px solid var(--color-line); font-size: 17px;">
+              <span layer-name="Name" style="text-decoration: line-through; text-decoration-color: var(--color-ember); text-decoration-thickness: 2px;">The white-noise app</span>
+              <span layer-name="Now" style="font-size: 13px; color: var(--color-ink-muted);">12 sounds</span>
+            </div>
+            <div layer-name="Item" style="display: flex; justify-content: space-between; padding: 14px 0; border-top: 1px solid var(--color-line); font-size: 17px;">
+              <span layer-name="Name" style="text-decoration: line-through; text-decoration-color: var(--color-ember); text-decoration-thickness: 2px;">The bedside lamp</span>
+              <span layer-name="Now" style="font-size: 13px; color: var(--color-ink-muted);">Reading light</span>
+            </div>
+            <div layer-name="Item" style="display: flex; justify-content: space-between; padding: 14px 0; border-top: 1px solid var(--color-line); border-bottom: 1px solid var(--color-line); font-size: 17px;">
+              <span layer-name="Name" style="text-decoration: line-through; text-decoration-color: var(--color-ember); text-decoration-thickness: 2px;">Scrolling until 1 a.m.</span>
+              <span layer-name="Now" style="font-size: 13px; color: var(--color-ink-muted);">Wind-down</span>
+            </div>
+          </div>
+        </section>
+
+        <section layer-name="Reviews" style="display: flex; flex-direction: column; gap: var(--space-6); padding: var(--space-4) var(--space-page-sm) var(--space-8);">
+          <div layer-name="Heading" style="display: flex; flex-direction: column; gap: var(--space-4);">
+            <span layer-name="Section label" style="font-size: 11px; letter-spacing: var(--tracking-caps); text-transform: uppercase; color: var(--color-ink-muted);">Reviews</span>
+            <h2 layer-name="Title" style="margin: 0; font-family: var(--font-display); font-weight: 300; font-size: var(--text-h2-sm); line-height: 1.08; letter-spacing: var(--tracking-display);">3,214 people now wake up before their alarm.</h2>
+            <div layer-name="Score" style="display: flex; align-items: center; gap: var(--space-3);">
+              <span layer-name="Value" style="font-family: var(--font-display); font-size: 44px; line-height: 1; letter-spacing: var(--tracking-display);">4.8</span>
+              <div layer-name="Detail" style="display: flex; flex-direction: column; gap: 2px;">
+                <span layer-name="Stars" style="font-size: 14px; letter-spacing: 3px; color: var(--color-star);">★★★★★</span>
+                <span layer-name="Note" style="font-size: 12px; color: var(--color-ink-muted);">Verified owners, after night 30</span>
+              </div>
+            </div>
+          </div>
+          <div layer-name="Cards" style="display: flex; flex-direction: column; gap: var(--space-3);">
+            <div data-component="review-card" layer-name="Review card" style="display: flex; flex-direction: column; justify-content: space-between; gap: var(--space-6); width: 100%; min-width: 0; box-sizing: border-box; padding: 28px; border-radius: var(--radius-md); background: var(--color-paper); border: 1px solid var(--color-line); color: var(--color-ink); flex: none;">
+              <div layer-name="Top" style="display: flex; flex-direction: column; gap: var(--space-4);">
+                <div layer-name="Meta row" style="display: flex; align-items: center; justify-content: space-between;">
+                  <span layer-name="Stars" style="font-size: 15px; letter-spacing: 3px; color: var(--color-star);">★★★★★</span>
+                  <span layer-name="Night" data-override="text" style="font-size: var(--text-micro); letter-spacing: var(--tracking-caps); text-transform: uppercase; color: var(--color-ink-muted);">Night 41</span>
+                </div>
+                <p layer-name="Quote" data-override="text" style="margin: 0; font-family: var(--font-display); font-size: 22px; line-height: 1.3; letter-spacing: -0.01em;">“I haven’t heard my backup alarm in six weeks. I’m just… up, and weirdly pleasant about it.”</p>
+              </div>
+              <div layer-name="Author" style="display: flex; align-items: center; gap: var(--space-3);">
+                <div layer-name="Avatar" data-override="text" style="display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: var(--radius-pill); background: var(--color-stone); font-size: 13px; font-weight: 600; letter-spacing: 0.02em;">MO</div>
+                <div layer-name="Who" style="display: flex; flex-direction: column; gap: 2px;">
+                  <span layer-name="Name" data-override="text" style="font-size: 15px; font-weight: 600;">Maren Okafor</span>
+                  <span layer-name="Detail" data-override="text" style="font-size: 13px; color: var(--color-ink-muted); letter-spacing: 0.01em;">Leeds, UK · Oat</span>
+                </div>
+              </div>
+            </div>
+            <div data-component="review-card" layer-name="Review card" style="display: flex; flex-direction: column; justify-content: space-between; gap: var(--space-6); width: 100%; min-width: 0; box-sizing: border-box; padding: 28px; border-radius: var(--radius-md); background: var(--color-paper); border: 1px solid var(--color-line); color: var(--color-ink); flex: none;">
+              <div layer-name="Top" style="display: flex; flex-direction: column; gap: var(--space-4);">
+                <div layer-name="Meta row" style="display: flex; align-items: center; justify-content: space-between;">
+                  <span layer-name="Stars" style="font-size: 15px; letter-spacing: 3px; color: var(--color-star);">★★★★★</span>
+                  <span layer-name="Night" data-override="text" style="font-size: var(--text-micro); letter-spacing: var(--tracking-caps); text-transform: uppercase; color: var(--color-ink-muted);">Night 112</span>
+                </div>
+                <p layer-name="Quote" data-override="text" style="margin: 0; font-family: var(--font-display); font-size: 22px; line-height: 1.3; letter-spacing: -0.01em;">“I work early shifts. Being woken by a sunrise in December, in the dark, feels like a small act of rebellion.”</p>
+              </div>
+              <div layer-name="Author" style="display: flex; align-items: center; gap: var(--space-3);">
+                <div layer-name="Avatar" data-override="text" style="display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: var(--radius-pill); background: var(--color-stone); font-size: 13px; font-weight: 600; letter-spacing: 0.02em;">TB</div>
+                <div layer-name="Who" style="display: flex; flex-direction: column; gap: 2px;">
+                  <span layer-name="Name" data-override="text" style="font-size: 15px; font-weight: 600;">Tomás Bergqvist</span>
+                  <span layer-name="Detail" data-override="text" style="font-size: 13px; color: var(--color-ink-muted); letter-spacing: 0.01em;">Malmö, SE · Charcoal</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section layer-name="Finishes" style="display: flex; flex-direction: column; gap: var(--space-6); padding: var(--space-8) 0; background: var(--color-paper); border-top: 1px solid var(--color-line);">
+          <div layer-name="Heading" style="display: flex; flex-direction: column; gap: var(--space-3); padding: 0 var(--space-page-sm);">
+            <span layer-name="Section label" style="font-size: 11px; letter-spacing: var(--tracking-caps); text-transform: uppercase; color: var(--color-ink-muted);">Finishes</span>
+            <h2 layer-name="Title" style="margin: 0; font-family: var(--font-display); font-weight: 300; font-size: var(--text-h2-sm); line-height: 1.08; letter-spacing: var(--tracking-display);">Three finishes. Same good morning.</h2>
+          </div>
+          <div layer-name="Carousel" style="display: flex; gap: var(--space-3); padding: 0 var(--space-page-sm); overflow: hidden;">
+            <div data-component="finish-card" layer-name="Finish card" data-link="design/03-shop.html" style="display: flex; flex-direction: column; gap: var(--space-4); width: 100%; min-width: 0; box-sizing: border-box; color: var(--color-ink); flex: 0 0 270px;">
+              <div layer-name="Photo" style="display: flex; width: 100%; aspect-ratio: 4 / 5; border-radius: var(--radius-md); overflow: hidden; background: var(--color-stone);">
+                <img layer-name="Image" data-override="attr:src attr:alt" src="../assets/finish-oat.jpg" alt="Aube in oat fabric with a light oak top" style="width: 100%; height: 100%; object-fit: cover; display: block;" />
+              </div>
+              <div layer-name="Caption" style="display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-4);">
+                <div layer-name="Text" style="display: flex; flex-direction: column; gap: var(--space-1);">
+                  <span layer-name="Finish" data-override="text" style="font-family: var(--font-display); font-size: var(--text-h4); line-height: 1.1; letter-spacing: var(--tracking-heading);">Oat</span>
+                  <span layer-name="Materials" data-override="text" style="font-size: var(--text-small); color: var(--color-ink-muted); letter-spacing: 0.01em;">Oat weave, light oak top</span>
+                </div>
+                <div layer-name="Price" style="display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-body); font-weight: 600; padding-top: 4px;">
+                  <span layer-name="Amount">$149</span>
+                  <svg layer-name="Arrow" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h10M9 4l4 4-4 4" /></svg>
+                </div>
+              </div>
+            </div>
+            <div data-component="finish-card" layer-name="Finish card" data-link="design/03-shop.html" style="display: flex; flex-direction: column; gap: var(--space-4); width: 100%; min-width: 0; box-sizing: border-box; color: var(--color-ink); flex: 0 0 270px;">
+              <div layer-name="Photo" style="display: flex; width: 100%; aspect-ratio: 4 / 5; border-radius: var(--radius-md); overflow: hidden; background: var(--color-stone);">
+                <img layer-name="Image" data-override="attr:src attr:alt" src="../assets/finish-clay.jpg" alt="Aube in clay fabric with a walnut top" style="width: 100%; height: 100%; object-fit: cover; display: block;" />
+              </div>
+              <div layer-name="Caption" style="display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-4);">
+                <div layer-name="Text" style="display: flex; flex-direction: column; gap: var(--space-1);">
+                  <span layer-name="Finish" data-override="text" style="font-family: var(--font-display); font-size: var(--text-h4); line-height: 1.1; letter-spacing: var(--tracking-heading);">Clay</span>
+                  <span layer-name="Materials" data-override="text" style="font-size: var(--text-small); color: var(--color-ink-muted); letter-spacing: 0.01em;">Clay weave, walnut top</span>
+                </div>
+                <div layer-name="Price" style="display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-body); font-weight: 600; padding-top: 4px;">
+                  <span layer-name="Amount">$149</span>
+                  <svg layer-name="Arrow" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h10M9 4l4 4-4 4" /></svg>
+                </div>
+              </div>
+            </div>
+            <div data-component="finish-card" layer-name="Finish card" data-link="design/03-shop.html" style="display: flex; flex-direction: column; gap: var(--space-4); width: 100%; min-width: 0; box-sizing: border-box; color: var(--color-ink); flex: 0 0 270px;">
+              <div layer-name="Photo" style="display: flex; width: 100%; aspect-ratio: 4 / 5; border-radius: var(--radius-md); overflow: hidden; background: var(--color-stone);">
+                <img layer-name="Image" data-override="attr:src attr:alt" src="../assets/finish-charcoal.jpg" alt="Aube in charcoal fabric with a smoked oak top" style="width: 100%; height: 100%; object-fit: cover; display: block;" />
+              </div>
+              <div layer-name="Caption" style="display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-4);">
+                <div layer-name="Text" style="display: flex; flex-direction: column; gap: var(--space-1);">
+                  <span layer-name="Finish" data-override="text" style="font-family: var(--font-display); font-size: var(--text-h4); line-height: 1.1; letter-spacing: var(--tracking-heading);">Charcoal</span>
+                  <span layer-name="Materials" data-override="text" style="font-size: var(--text-small); color: var(--color-ink-muted); letter-spacing: 0.01em;">Charcoal weave, smoked oak top</span>
+                </div>
+                <div layer-name="Price" style="display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-body); font-weight: 600; padding-top: 4px;">
+                  <span layer-name="Amount">$149</span>
+                  <svg layer-name="Arrow" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h10M9 4l4 4-4 4" /></svg>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section layer-name="Promises" style="display: flex; flex-direction: column; padding: var(--space-3) var(--space-page-sm); border-top: 1px solid var(--color-line); border-bottom: 1px solid var(--color-line);">
+          <div layer-name="Promise" style="display: flex; flex-direction: column; gap: 6px; padding: var(--space-4) 0; border-bottom: 1px solid var(--color-line);">
+            <span layer-name="Title" style="font-family: var(--font-display); font-size: 21px; line-height: 1.15;">100 nights to decide</span>
+            <span layer-name="Text" style="font-size: 14px; line-height: 1.45; color: var(--color-ink-muted);">Not for you? We’ll collect it for free, even on night 99.</span>
+          </div>
+          <div layer-name="Promise" style="display: flex; flex-direction: column; gap: 6px; padding: var(--space-4) 0; border-bottom: 1px solid var(--color-line);">
+            <span layer-name="Title" style="font-family: var(--font-display); font-size: 21px; line-height: 1.15;">No app, no account</span>
+            <span layer-name="Text" style="font-size: 14px; line-height: 1.45; color: var(--color-ink-muted);">One dial on the back sets your wake time.</span>
+          </div>
+          <div layer-name="Promise" style="display: flex; flex-direction: column; gap: 6px; padding: var(--space-4) 0;">
+            <span layer-name="Title" style="font-family: var(--font-display); font-size: 21px; line-height: 1.15;">No subscription, two-year warranty</span>
+            <span layer-name="Text" style="font-size: 14px; line-height: 1.45; color: var(--color-ink-muted);">Every sound lives on the clock. Spare parts for ten years.</span>
+          </div>
+        </section>
+
+        <section layer-name="Closing" style="display: flex; flex-direction: column; gap: var(--space-6); padding: var(--space-8) var(--space-page-sm) var(--space-page-sm);">
+          <div layer-name="Copy" style="display: flex; flex-direction: column; align-items: center; gap: var(--space-4); text-align: center;">
+            <h2 layer-name="Title" style="margin: 0; font-family: var(--font-display); font-weight: 300; font-size: var(--text-display-sm); line-height: 1; letter-spacing: var(--tracking-display);">See you at sunrise.</h2>
+            <p layer-name="Body" style="margin: 0; font-size: var(--text-body); line-height: var(--leading-body); color: var(--color-ink-muted);">Order by Thursday and it’ll be on your nightstand by the weekend.</p>
+          </div>
+          <div layer-name="Actions" style="display: flex; flex-direction: column; align-items: center; gap: var(--space-3);">
+            <div layer-name="Primary button" data-link="design/03-shop.html" style="display: flex; align-items: center; justify-content: center; width: 100%; height: 52px; border-radius: var(--radius-pill); background: var(--color-ember); color: var(--color-on-ember); font-size: var(--text-body); font-weight: 600;">Order Aube — $149</div>
+            <span layer-name="Note" style="font-size: 13px; color: var(--color-ink-muted);">100-night trial · Free returns</span>
+          </div>
+          <div layer-name="Photo" style="display: flex; width: 100%; height: 300px; border-radius: var(--radius-md); overflow: hidden; background: var(--color-stone);">
+            <img layer-name="Image" src="../assets/morning.jpg" alt="A bedroom at sunrise with Aube glowing on the nightstand" style="width: 100%; height: 100%; object-fit: cover; object-position: 30% 50%; display: block;" />
+          </div>
+        </section>
+      </div>
+
+      <footer layer-name="Mobile footer" style="display: flex; flex-direction: column; gap: var(--space-7); padding: var(--space-8) var(--space-page-sm) var(--space-6); background: var(--color-night);">
+        <div layer-name="Sign-off" style="display: flex; flex-direction: column; gap: var(--space-4);">
+          <div layer-name="Wordmark" style="display: flex; align-items: flex-end; gap: 10px;">
+            <div layer-name="Sun mark" style="display: flex; flex-direction: column; align-items: center; gap: 4px; padding-bottom: 8px;">
+              <div layer-name="Sun" style="width: 30px; height: 15px; border-radius: 30px 30px 0 0; background: linear-gradient(180deg, var(--color-glow), var(--color-ember));"></div>
+              <div layer-name="Horizon" style="width: 40px; height: 2px; border-radius: 2px; background: var(--color-on-night);"></div>
+            </div>
+            <span layer-name="Name" style="font-family: var(--font-display); font-size: 64px; line-height: 0.9; letter-spacing: -0.04em;">aube</span>
+          </div>
+          <p layer-name="Newsletter note" style="margin: 0; font-size: 15px; line-height: var(--leading-body); color: var(--color-on-night-muted);">Sleep notes, once a month. Mostly about light, occasionally about coffee.</p>
+          <div layer-name="Email field" style="display: flex; align-items: center; justify-content: space-between; height: 50px; padding: 0 5px 0 18px; border-radius: var(--radius-pill); border: 1px solid var(--color-night-line); background: var(--color-night-raised);">
+            <span layer-name="Placeholder" style="font-size: 14px; color: var(--color-on-night-muted);">you@example.com</span>
+            <div layer-name="Subscribe" style="display: flex; align-items: center; height: 40px; padding: 0 16px; border-radius: var(--radius-pill); background: var(--color-on-night); color: var(--color-ink); font-size: 14px; font-weight: 600;">Subscribe</div>
+          </div>
+        </div>
+        <div layer-name="Columns" style="display: flex; gap: var(--space-5); font-size: 14px;">
+          <div layer-name="Column: Shop" style="display: flex; flex-direction: column; gap: var(--space-3); flex: 1 1 0;">
+            <span layer-name="Heading" style="font-size: 11px; letter-spacing: var(--tracking-caps); text-transform: uppercase; color: var(--color-on-night-muted);">Shop</span>
+            <span layer-name="Link" data-link="design/03-shop.html">Aube</span>
+            <span layer-name="Link">Gift cards</span>
+            <span layer-name="Link">Spare cables</span>
+          </div>
+          <div layer-name="Column: Help" style="display: flex; flex-direction: column; gap: var(--space-3); flex: 1 1 0;">
+            <span layer-name="Heading" style="font-size: 11px; letter-spacing: var(--tracking-caps); text-transform: uppercase; color: var(--color-on-night-muted);">Help</span>
+            <span layer-name="Link">Setup</span>
+            <span layer-name="Link">Shipping</span>
+            <span layer-name="Link">Returns</span>
+          </div>
+          <div layer-name="Column: Company" style="display: flex; flex-direction: column; gap: var(--space-3); flex: 1 1 0;">
+            <span layer-name="Heading" style="font-size: 11px; letter-spacing: var(--tracking-caps); text-transform: uppercase; color: var(--color-on-night-muted);">Company</span>
+            <span layer-name="Link">Our story</span>
+            <span layer-name="Link">Journal</span>
+            <span layer-name="Link">Contact</span>
+          </div>
+        </div>
+        <span layer-name="Legal" style="padding-top: var(--space-4); border-top: 1px solid var(--color-night-line); font-size: 12px; line-height: 1.5; color: var(--color-on-night-muted);">© 2026 Aube Sleep Co. Designed in Copenhagen, assembled in Porto.</span>
+      </footer>
+    </div>
+  </body>
+</html>

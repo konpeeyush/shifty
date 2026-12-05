@@ -1,0 +1,104 @@
+/* Kaamos design tokens: one place to restyle every screen. */
+@font-face {
+  font-family: 'Instrument Serif';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('assets/fonts/instrument-serif-regular.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Instrument Serif';
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url('assets/fonts/instrument-serif-italic.woff2') format('woff2');
+}
+
+:root {
+  /* color: snow paper, night ink, one lantern accent, aurora green only for sky data */
+  --color-bg: #f2f0eb;
+  --color-surface: #ffffff;
+  --color-sunken: #e9e6df;
+  --color-ink: #141c1b;
+  --color-muted: #5f6a67;
+  --color-subtle: #9aa29f;
+  --color-line: #dedad1;
+  --color-night: #0a1213;
+  --color-night-2: #13211f;
+  --color-night-line: rgba(255, 255, 255, 0.14);
+  --color-on-night: #f3f1ea;
+  --color-on-night-muted: rgba(243, 241, 234, 0.66);
+  --color-lantern: #f2a83b;
+  --color-lantern-ink: #2a1a04;
+  --color-lantern-soft: #fbead0;
+  --color-aurora: #46e0a4;
+  --color-aurora-deep: #0f7a55;
+  --color-aurora-soft: #dcf5ea;
+  --color-glass: rgba(255, 255, 255, 0.78);
+  --color-glass-dark: rgba(10, 18, 19, 0.42);
+  --color-scrim: linear-gradient(180deg, rgba(10, 18, 19, 0) 0%, rgba(10, 18, 19, 0.72) 100%);
+
+  /* type: Instrument Serif for display, the system face (SF Pro on iPhone) for UI */
+  --font-display: 'Instrument Serif', 'Times New Roman', serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', sans-serif;
+  --text-2xs: 11px;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-base: 15px;
+  --text-md: 17px;
+  --text-lg: 20px;
+  --text-xl: 28px;
+  --text-2xl: 36px;
+  --text-3xl: 46px;
+  --text-4xl: 56px;
+  --tracking-caps: 0.08em;
+  --tracking-tight: -0.01em;
+
+  /* space (4 pt grid) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --gutter: 20px;
+
+  /* iPhone 15/16 chrome */
+  --status-bar: 54px;
+  --home-indicator: 34px;
+  --tab-bar: 64px;
+
+  /* radius */
+  --radius-xs: 6px;
+  --radius-sm: 10px;
+  --radius-md: 16px;
+  --radius-lg: 22px;
+  --radius-xl: 30px;
+  --radius-pill: 999px;
+
+  /* shadow */
+  --shadow-card: 0 1px 2px rgba(20, 28, 27, 0.06), 0 8px 24px rgba(20, 28, 27, 0.06);
+  --shadow-float: 0 10px 30px rgba(10, 18, 19, 0.18), 0 1px 0 rgba(255, 255, 255, 0.6) inset;
+  --shadow-button: 0 6px 18px rgba(242, 168, 59, 0.32);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+}
+
+body {
+  background: var(--color-bg);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  line-height: 1.4;
+  -webkit-font-smoothing: antialiased;
+}

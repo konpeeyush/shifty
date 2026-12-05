@@ -1,0 +1,107 @@
+/* Aube — design tokens. Fonts: Newsreader + Hanken Grotesk (SIL Open Font License 1.1). */
+@font-face {
+  font-family: 'Newsreader';
+  src: url('assets/fonts/newsreader.woff2') format('woff2');
+  font-weight: 300 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Hanken Grotesk';
+  src: url('assets/fonts/hanken-grotesk.woff2') format('woff2');
+  font-weight: 400 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  /* Night (top of the page) */
+  --color-night: #14100d;
+  --color-night-raised: #201914;
+  --color-night-line: rgba(243, 236, 226, 0.14);
+  --color-on-night: #f3ece2;
+  --color-on-night-muted: #a89a8b;
+
+  /* Day (bottom of the page) */
+  --color-oat: #f3ece2;
+  --color-paper: #faf7f2;
+  --color-stone: #e9e1d6;
+  --color-ink: #1d1712;
+  --color-ink-muted: #6e6257;
+  --color-line: rgba(29, 23, 18, 0.14);
+
+  /* Light: the only accent. Ember is for actions and the glow itself. */
+  --color-ember: #f2662b;
+  --color-ember-hover: #e0541a;
+  --color-on-ember: #1d1712;
+  --color-glow: #ffc58a;
+
+  /* Colour temperature of the sunrise stages */
+  --color-k1800: #d9481a;
+  --color-k2400: #f7873a;
+  --color-k3000: #ffc27a;
+  --color-k4000: #fff0d9;
+
+  --color-star: #f2a33a;
+
+  /* Type */
+  --font-display: 'Newsreader', Georgia, 'Times New Roman', serif;
+  --font-sans: 'Hanken Grotesk', -apple-system, 'Helvetica Neue', Arial, sans-serif;
+
+  --text-display: 88px;
+  --text-h1: 64px;
+  --text-h2: 48px;
+  --text-h3: 32px;
+  --text-h4: 24px;
+  --text-lead: 19px;
+  --text-body: 16px;
+  --text-small: 14px;
+  --text-micro: 12px;
+  --text-display-sm: 46px;
+  --text-h2-sm: 34px;
+
+  --leading-tight: 1.02;
+  --leading-snug: 1.15;
+  --leading-body: 1.55;
+
+  --tracking-display: -0.025em;
+  --tracking-heading: -0.015em;
+  --tracking-caps: 0.12em;
+
+  /* Spacing (4px base) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --space-8: 64px;
+  --space-9: 96px;
+  --space-10: 128px;
+  --space-page: 64px;
+  --space-page-sm: 20px;
+  --width-content: 1312px;
+  --width-text: 640px;
+
+  /* Radii */
+  --radius-sm: 6px;
+  --radius-md: 12px;
+  --radius-lg: 20px;
+  --radius-pill: 999px;
+
+  /* Shadows */
+  --shadow-card: 0 1px 2px rgba(29, 23, 18, 0.06), 0 16px 40px -18px rgba(29, 23, 18, 0.28);
+  --shadow-callout: 0 1px 2px rgba(29, 23, 18, 0.08), 0 8px 24px -10px rgba(29, 23, 18, 0.25);
+  --shadow-glow: 0 0 0 1px rgba(255, 197, 138, 0.25), 0 8px 32px -6px rgba(242, 102, 43, 0.55);
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+}
+body {
+  font-family: var(--font-sans);
+  color: var(--color-ink);
+  -webkit-font-smoothing: antialiased;
+}

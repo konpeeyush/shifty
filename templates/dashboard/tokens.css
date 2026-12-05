@@ -1,0 +1,138 @@
+/* Turndown design tokens: one place to restyle every frame. */
+@font-face {
+  font-family: 'Geist';
+  src: url('assets/fonts/geist-latin.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Instrument Serif';
+  src: url('assets/fonts/instrument-serif-latin.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  /* color: warm limestone neutrals */
+  --color-canvas: #f5f3ee;
+  --color-surface: #ffffff;
+  --color-sunken: #faf9f6;
+  --color-hover: #efece5;
+  --color-selected: #f3f6fb;
+  --color-line: #e6e1d7;
+  --color-line-soft: #efebe4;
+  --color-line-strong: #d6cfc2;
+  --color-ink: #1c1a16;
+  --color-ink-2: #5d584e;
+  --color-ink-3: #8c867a;
+  --color-ink-4: #b5afa3;
+  --color-on-ink: #faf8f3;
+
+  /* color: brand. Azulejo blue for data and focus, terracotta for the mark and highlights */
+  --color-accent: #2456a6;
+  --color-accent-strong: #1a4282;
+  --color-accent-soft: #e7eef9;
+  --color-clay: #c2603a;
+  --color-clay-soft: #f8e9e1;
+
+  /* color: status */
+  --color-up: #2f7a4b;
+  --color-up-soft: #e3f1e7;
+  --color-down: #b23a2a;
+  --color-down-soft: #f9e5e0;
+  --color-warn: #9a6210;
+  --color-warn-soft: #fbf0d8;
+  --color-info: #2456a6;
+  --color-info-soft: #e7eef9;
+
+  /* color: charts (categorical, in this order) */
+  --color-chart-1: #2456a6;
+  --color-chart-2: #c2603a;
+  --color-chart-3: #d4bf96;
+  --color-chart-4: #6f7f4e;
+  --color-chart-5: #9db6da;
+  --color-chart-compare: #b3ab9d;
+  --color-chart-grid: #ece8e0;
+  --color-chart-weekend: #f6f3ed;
+
+  /* color: insight card (shader fallback) */
+  --color-deep: #0f2240;
+  --color-deep-2: #183a6e;
+  --color-on-deep: #f4f1ea;
+  --color-on-deep-2: #b8c8e0;
+
+  /* type */
+  --font-sans: 'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-display: 'Instrument Serif', 'Iowan Old Style', Georgia, serif;
+  --text-2xs: 11px;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-md: 14px;
+  --text-lg: 16px;
+  --text-xl: 20px;
+  --text-2xl: 26px;
+  --text-3xl: 34px;
+  --text-4xl: 44px;
+  --leading-tight: 1.1;
+  --leading-snug: 1.35;
+  --leading-body: 1.5;
+  --tracking-display: -0.01em;
+  --tracking-label: 0.01em;
+  --tracking-caps: 0.07em;
+
+  /* space (4 px grid) */
+  --space-px: 1px;
+  --space-0-5: 2px;
+  --space-1: 4px;
+  --space-1-5: 6px;
+  --space-2: 8px;
+  --space-2-5: 10px;
+  --space-3: 12px;
+  --space-3-5: 14px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+
+  /* layout */
+  --sidebar-width: 248px;
+  --row-height: 44px;
+  --control-height: 32px;
+
+  /* radius */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-pill: 999px;
+
+  /* shadow */
+  --shadow-card: 0 1px 2px rgba(28, 26, 22, 0.04);
+  --shadow-primary: 0 1px 2px rgba(28, 26, 22, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --shadow-control: 0 1px 1px rgba(28, 26, 22, 0.05), 0 0 0 1px rgba(28, 26, 22, 0.07);
+  --shadow-pop: 0 12px 32px -8px rgba(28, 26, 22, 0.22), 0 0 0 1px rgba(28, 26, 22, 0.06);
+  --shadow-photo: inset 0 0 0 1px rgba(28, 26, 22, 0.08);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+}
+
+body {
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: var(--text-md);
+  line-height: var(--leading-body);
+  font-feature-settings: 'ss01', 'cv11';
+  -webkit-font-smoothing: antialiased;
+}

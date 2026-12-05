@@ -1,0 +1,5 @@
+{
+  "name": "Mobile app",
+  "description": "Kaamos, Arctic cabin booking: eight iPhone screens and a bottom sheet, with Smart Animate, an overlay and a timed splash to click through in Present.",
+  "preview": ["design/01-welcome.html", "design/02-explore.html", "design/03-cabin.html"]
+}
