@@ -608,7 +608,7 @@ Progress:
   Recent and paging; larger agent logos in the collapsed agent bar.
 - [x] License: AGPL-3.0-only from 1.4.0 (PR #31); 1.3.0 and earlier stay MIT. What's new skips an
   `## Unreleased` changelog section.
-- [ ] Release 1.4.0 (2026-12-06): PRs #30 and #31 merged into main (rebase). CHANGELOG 1.4.0 entry
+- [x] Release 1.4.0 (2026-12-06, published): PRs #30 and #31 merged into main (rebase). CHANGELOG 1.4.0 entry
   (also what the What's new modal shows). Tag v1.4.0 runs the Release workflow (draft release);
   then add the release notes and publish.
 - [ ] Next: phase 3 (node ids on Save version, per-layer diff and merge, conflicts on the canvas),
