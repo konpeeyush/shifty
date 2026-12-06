@@ -13,11 +13,25 @@ export const setGitHubUser = (u: GitHubUser | null) => {
   currentUser = u
   subscribers.forEach((f) => f(u))
 }
+/**
+ * Asks main who is signed in. When GitHub can't be reached the answer isn't kept: views show
+ * "signed out" for now, and the next view, window focus or reconnect asks again.
+ */
+const loadUser = () =>
+  (loading ??= window.api.githubUser().then(setGitHubUser, () => {
+    loading = null
+    subscribers.forEach((f) => f(null))
+  }))
+const retryUser = () => {
+  if (currentUser === undefined) loadUser()
+}
+window.addEventListener('focus', retryUser)
+window.addEventListener('online', retryUser)
 export function useGitHubUser() {
   const [user, setUser] = useState(currentUser)
   useEffect(() => {
     subscribers.add(setUser)
-    if (currentUser === undefined) loading ??= window.api.githubUser().then(setGitHubUser)
+    if (currentUser === undefined) loadUser()
     return () => void subscribers.delete(setUser)
   }, [])
   return user

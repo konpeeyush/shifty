@@ -30,35 +30,76 @@ interface PinMeta {
   commit?: string
 }
 
-let state: CommentsSyncState = { repo: null, unshared: 0, syncing: false }
+/** Sync state per project, so a slow sync of one project never reports into another. */
+const states = new Map<string, CommentsSyncState>()
+const stateOf = (root: string): CommentsSyncState => states.get(root) ?? { repo: null, unshared: 0, syncing: false }
 let notify: (root: string, list: Comment[] | null, st: CommentsSyncState) => void = () => undefined
-/** The project the last operation was for: notifications name it so a stale one is ignored. */
-let lastRoot = ''
 /** Called with the new list (or null when only the state changed) so the window can update. */
 export function onCommentsSynced(fn: typeof notify) {
   notify = fn
 }
 
-const setState = (patch: Partial<CommentsSyncState>, list: Comment[] | null = null) => {
-  state = { ...state, ...patch }
-  notify(lastRoot, list, state)
+const setState = (root: string, patch: Partial<CommentsSyncState>, list: Comment[] | null = null) => {
+  const st = { ...stateOf(root), ...patch }
+  states.set(root, st)
+  notify(root, list, st)
 }
 
 const countUnshared = (list: Comment[]) => list.filter((c) => !c.issue && !c.local).length
 
 /** The repo to post to, when the project is on GitHub and someone is signed in. */
 async function target(root: string) {
-  lastRoot = root
   const repo = await githubRepoOf(root)
   if (!repo) return null
   const user = await gh.currentUser()
   return user ? { ...repo, user } : null
 }
+type Target = NonNullable<Awaited<ReturnType<typeof target>>>
 
 export async function syncState(root: string): Promise<CommentsSyncState> {
   const t = await target(root)
-  return (state = { ...state, repo: t?.fullName ?? null, unshared: t ? countUnshared(await readComments(root)) : 0 })
+  const st = { ...stateOf(root), repo: t?.fullName ?? null, unshared: t ? countUnshared(await readComments(root)) : 0 }
+  states.set(root, st)
+  return st
 }
+
+// ---------- issues to close: deleted here, but closing them on GitHub hasn't worked yet ----------
+
+const closingPath = (root: string) => join(root, '.canvas', 'comments-closing.json')
+
+async function readClosing(root: string): Promise<number[]> {
+  try {
+    const data = JSON.parse(await fs.readFile(closingPath(root), 'utf8'))
+    return Array.isArray(data?.issues) ? data.issues.filter((n: unknown) => Number.isInteger(n)) : []
+  } catch {
+    return []
+  }
+}
+
+let closingQueue: Promise<unknown> = Promise.resolve()
+/** Adds or removes issue numbers, one write at a time. */
+const editClosing = (root: string, fn: (list: number[]) => number[]) => {
+  const run = closingQueue.then(async () => {
+    const list = fn(await readClosing(root))
+    await fs.mkdir(join(root, '.canvas'), { recursive: true })
+    await fs.writeFile(closingPath(root), JSON.stringify({ issues: list }) + '\n')
+  })
+  closingQueue = run.catch(() => undefined)
+  return run
+}
+
+/** Closes a deleted comment's issue as "not planned"; if that fails it's tried again on the next sync. */
+async function closeIssue(root: string, fullName: string, number: number) {
+  try {
+    await gh.updateIssue(fullName, number, { state: 'closed', state_reason: 'not_planned' })
+    await editClosing(root, (l) => l.filter((n) => n !== number))
+  } catch (e) {
+    await editClosing(root, (l) => (l.includes(number) ? l : [...l, number]))
+    setState(root, { error: (e as Error).message })
+  }
+}
+
+// ---------- issue text ----------
 
 /** Frame name from the file's <title>, for the readable line in the issue. */
 async function frameTitle(root: string, file: string) {
@@ -87,30 +128,64 @@ function parseIssue(body: string | null): { text: string; meta: PinMeta } | null
   try {
     const meta = JSON.parse(m[1]) as PinMeta
     if (typeof meta.file !== 'string') return null
-    const i = body.indexOf(SEP)
+    // The last one: the comment's own text may contain a Markdown rule.
+    const i = body.lastIndexOf(SEP)
     return { text: (i === -1 ? body.slice(0, m.index) : body.slice(0, i)).trim(), meta }
   } catch {
     return null
   }
 }
 
+// ---------- local changes → GitHub ----------
+
 const patchOne = (root: string, id: string, patch: Partial<Comment>) =>
   transformComments(root, (list) => list.map((c) => (c.id === id ? { ...c, ...patch } : c)))
 
+/** Comments being posted right now (root + id), so two syncs never make two issues for one. */
+const posting = new Set<string>()
+
 /** Posts one comment as an issue. On failure it's marked pending and tried again on the next sync. */
-async function post(root: string, c: Comment, t: NonNullable<Awaited<ReturnType<typeof target>>>) {
+async function post(root: string, c: Comment, t: Target) {
+  const key = `${root}\n${c.id}`
+  if (posting.has(key)) return readComments(root)
+  posting.add(key)
   try {
     await gh.ensureLabel(t.fullName, LABEL, 'fcd21f', 'Design comment from Shifty')
-    const issue = await gh.createIssue(t.fullName, issueTitle(c.body), await issueBody(root, c, t.branch, t.head), [LABEL])
-    if (c.resolved) await gh.updateIssue(t.fullName, issue.number, { state: 'closed', state_reason: 'completed' })
-    return await patchOne(root, c.id, {
+    // The latest text and state: it may have been edited or resolved since it was queued.
+    const cur = (await readComments(root)).find((x) => x.id === c.id) ?? c
+    const issue = await gh.createIssue(t.fullName, issueTitle(cur.body), await issueBody(root, cur, t.branch, t.head), [LABEL])
+    if (cur.resolved) await gh.updateIssue(t.fullName, issue.number, { state: 'closed', state_reason: 'completed' })
+    const list = await patchOne(root, c.id, {
       issue: { number: issue.number, url: issue.html_url, updatedAt: Date.parse(issue.updated_at) },
       author: c.author ?? { login: t.user.login, avatarUrl: t.user.avatarUrl },
       pending: undefined
     })
+    // Deleted while it was being posted: close the new issue too.
+    if (!list.some((x) => x.id === c.id)) await closeIssue(root, t.fullName, issue.number)
+    return list
   } catch (e) {
-    setState({ error: (e as Error).message })
+    setState(root, { error: (e as Error).message })
     return patchOne(root, c.id, { pending: true })
+  } finally {
+    posting.delete(key)
+  }
+}
+
+/** Sends a comment's text and resolved state to its issue; until that works it stays `unsent`. */
+async function sendChange(root: string, c: Comment, t: Target) {
+  if (!c.issue) return
+  try {
+    await gh.updateIssue(t.fullName, c.issue.number, {
+      title: issueTitle(c.body),
+      body: await issueBody(root, c, t.branch, t.head),
+      ...(c.resolved ? { state: 'closed', state_reason: 'completed' } : { state: 'open', state_reason: 'reopened' })
+    })
+    // Clear the mark only if nothing changed again while this was on its way.
+    await transformComments(root, (list) =>
+      list.map((x) => (x.id === c.id && x.body === c.body && x.resolved === c.resolved ? { ...x, unsent: undefined } : x))
+    )
+  } catch (e) {
+    setState(root, { error: (e as Error).message })
   }
 }
 
@@ -119,33 +194,34 @@ export async function commentAdded(root: string, c: Comment) {
   const t = await target(root)
   if (!t) return
   const list = await patchOne(root, c.id, { author: { login: t.user.login, avatarUrl: t.user.avatarUrl } })
-  notify(root, list, state)
+  notify(root, list, stateOf(root))
   const after = await post(root, { ...c, author: { login: t.user.login, avatarUrl: t.user.avatarUrl } }, t)
-  setState({ unshared: countUnshared(after) }, after)
+  setState(root, { unshared: countUnshared(after) }, after)
 }
 
 /** Text or resolved changed: update the issue to match. */
 export async function commentsPatched(root: string, before: Comment[], after: Comment[]) {
+  const changed = after.filter((c) => {
+    const old = before.find((b) => b.id === c.id)
+    return old && c.issue && (old.resolved !== c.resolved || old.body !== c.body)
+  })
+  if (!changed.length) return
+  // Marked first, so a sync that reads the issues meanwhile keeps this version over GitHub's.
+  const ids = new Set(changed.map((c) => c.id))
+  await transformComments(root, (list) => list.map((x) => (ids.has(x.id) ? { ...x, unsent: true } : x)))
   const t = await target(root)
   if (!t) return
-  for (const c of after) {
-    const old = before.find((b) => b.id === c.id)
-    if (!old || !c.issue) continue
-    try {
-      if (old.resolved !== c.resolved) await gh.updateIssue(t.fullName, c.issue.number, c.resolved ? { state: 'closed', state_reason: 'completed' } : { state: 'open', state_reason: 'reopened' })
-      if (old.body !== c.body) await gh.updateIssue(t.fullName, c.issue.number, { title: issueTitle(c.body), body: await issueBody(root, c, t.branch, t.head) })
-    } catch (e) {
-      setState({ error: (e as Error).message })
-    }
-  }
+  for (const c of changed) await sendChange(root, c, t)
 }
 
 /** Deleted here: close the issue as "not planned" (only repo admins can delete issues). */
 export async function commentRemoved(root: string, c: Comment) {
-  if (!c.issue) return
+  // Not posted yet: if a post is under way, post() closes the new issue when it sees the comment gone.
+  const number = c.issue?.number
+  if (number === undefined) return
   const t = await target(root)
-  if (!t) return
-  await gh.updateIssue(t.fullName, c.issue.number, { state: 'closed', state_reason: 'not_planned' }).catch((e) => setState({ error: (e as Error).message }))
+  if (!t) return void (await editClosing(root, (l) => (l.includes(number) ? l : [...l, number])))
+  await closeIssue(root, t.fullName, number)
 }
 
 /** Reply to a comment: an issue comment. */
@@ -165,32 +241,42 @@ export async function shareAll(root: string) {
   if (!t) throw new Error('Sign in to GitHub first')
   for (const c of await readComments(root)) if (!c.issue && !c.local) await post(root, c, t)
   const list = await readComments(root)
-  setState({ unshared: countUnshared(list) }, list)
+  setState(root, { unshared: countUnshared(list) }, list)
   return list
 }
 
 export async function keepLocal(root: string) {
   const list = await transformComments(root, (l) => l.map((c) => (c.issue || c.local ? c : { ...c, local: true, pending: undefined })))
-  setState({ unshared: 0 }, list)
+  setState(root, { unshared: 0 }, list)
   return list
 }
 
-let running: Promise<Comment[] | null> | null = null
+// ---------- GitHub → local ----------
+
+/** The sync under way for each project. */
+const running = new Map<string, Promise<Comment[] | null>>()
 
 /**
  * Fetch the repo's comment issues and merge them in: new ones from collaborators are added,
  * text, state and replies follow GitHub, issues closed as "not planned" (or gone) are removed.
- * Pending posts are retried first.
+ * What didn't get through last time (deletions, new comments, edits) is sent first.
  */
 export function pull(root: string): Promise<Comment[] | null> {
-  return (running ??= (async () => {
+  const busy = running.get(root)
+  if (busy) return busy
+  const run = (async () => {
     const t = await target(root)
-    setState({ repo: t?.fullName ?? null })
+    setState(root, { repo: t?.fullName ?? null })
     if (!t) return null
-    setState({ syncing: true, error: undefined })
+    setState(root, { syncing: true, error: undefined })
     try {
+      for (const n of await readClosing(root)) await closeIssue(root, t.fullName, n)
       for (const c of await readComments(root)) if (c.pending && !c.issue && !c.local) await post(root, c, t)
-      const issues = await gh.listIssues(t.fullName, LABEL)
+      for (const c of await readComments(root)) if (c.unsent && c.issue) await sendChange(root, c, t)
+      // Linked before the issues are read: only these can be judged "gone from GitHub".
+      const linkedBefore = new Set((await readComments(root)).filter((c) => c.issue).map((c) => c.issue!.number))
+      const { issues, complete } = await gh.listIssues(t.fullName, LABEL)
+      const closing = new Set(await readClosing(root))
       // Replies only for issues that changed since we last looked.
       const local = await readComments(root)
       const known = new Map(local.filter((c) => c.issue).map((c) => [c.issue!.number, c]))
@@ -215,13 +301,20 @@ export function pull(root: string): Promise<Comment[] | null> {
             continue
           }
           const i = byNumber.get(c.issue.number)
-          // Deleted on GitHub, or closed as "not planned" (Shifty's delete): gone here too.
-          if (!i || i.state_reason === 'not_planned') continue
+          if (!i) {
+            // Deleted on GitHub: gone here too, but only when that's certain (it was linked before
+            // the issues were read, and the list wasn't cut short). Otherwise it stays as it is.
+            if (!(complete && linkedBefore.has(c.issue.number))) out.push(c)
+            continue
+          }
+          // Closed as "not planned" (Shifty's delete), or deleted here and still being closed.
+          if (i.state_reason === 'not_planned' || closing.has(i.number)) continue
           const parsed = parseIssue(i.body)
           out.push({
             ...c,
-            body: parsed?.text || c.body,
-            resolved: i.state === 'closed',
+            // A change made here that hasn't reached GitHub yet wins over GitHub's copy.
+            body: c.unsent ? c.body : parsed?.text || c.body,
+            resolved: c.unsent ? c.resolved : i.state === 'closed',
             author: i.user ? { login: i.user.login, avatarUrl: i.user.avatar_url } : c.author,
             replies: replies.get(i.number) ?? c.replies,
             issue: { number: i.number, url: i.html_url, updatedAt: Date.parse(i.updated_at) }
@@ -229,7 +322,7 @@ export function pull(root: string): Promise<Comment[] | null> {
         }
         const have = new Set(out.filter((c) => c.issue).map((c) => c.issue!.number))
         for (const i of issues) {
-          if (have.has(i.number) || i.state_reason === 'not_planned') continue
+          if (have.has(i.number) || i.state_reason === 'not_planned' || closing.has(i.number)) continue
           const parsed = parseIssue(i.body)
           if (!parsed) continue
           const m = parsed.meta
@@ -251,13 +344,15 @@ export function pull(root: string): Promise<Comment[] | null> {
         }
         return out
       })
-      setState({ syncing: false, lastSync: Date.now(), unshared: countUnshared(list) }, list)
+      setState(root, { syncing: false, lastSync: Date.now(), unshared: countUnshared(list) }, list)
       return list
     } catch (e) {
-      setState({ syncing: false, error: (e as Error).message })
+      setState(root, { syncing: false, error: (e as Error).message })
       return null
     } finally {
-      running = null
+      running.delete(root)
     }
-  })())
+  })()
+  running.set(root, run)
+  return run
 }

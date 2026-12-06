@@ -287,14 +287,17 @@ async function cloneProject(fullName: string, cloneUrl: string, defaultBranch?: 
   })
   if (res.canceled || !res.filePaths[0]) return null
   const root = join(res.filePaths[0], fullName.split('/')[1] || 'design')
-  if (isDir(root) && (await fs.readdir(root)).length) {
+  const existed = isDir(root)
+  if (existed && (await fs.readdir(root)).length) {
     throw new Error(`"${basename(root)}" already exists in that folder. Pick another folder, or use Open folder to open it.`)
   }
   await fs.mkdir(root, { recursive: true })
   try {
     await gitops.clone(root, cloneUrl, defaultBranch || 'main')
   } catch (e) {
-    await fs.rm(root, { recursive: true, force: true })
+    // Remove what the clone made; an empty folder the user already had stays (emptied again).
+    if (existed) for (const name of await fs.readdir(root).catch(() => [])) await fs.rm(join(root, name), { recursive: true, force: true })
+    else await fs.rm(root, { recursive: true, force: true })
     throw e
   }
   await setProject(root)
@@ -319,7 +322,7 @@ async function watchProject(root: string) {
     const rel = relative(root, p).split(sep).join('/')
     if (rel === 'tokens.css' || rel === 'DESIGN.md' || rel === 'design' || rel.startsWith('design/') || rel.startsWith('references') || rel === 'components' || rel.startsWith('components/')) {
       // app = written by Shifty itself; otherwise by something else (usually the agent)
-      const app = Date.now() < appWriteUntil
+      const app = appWriting > 0 || Date.now() < appWriteUntil
       batch.push({ path: rel, app })
       if (/\.html?$/i.test(rel) || rel === 'tokens.css' || rel === 'DESIGN.md') scheduleSnapshot(root, app)
       if (components.isComponentFile(rel)) queueSync(root, { component: components.componentName(rel) })
@@ -1090,6 +1093,8 @@ function detectAgents(): Promise<string[]> {
 
 /** Until when file changes count as the app's own writes (see the IPC wrapper below). */
 let appWriteUntil = 0
+/** Writing handlers still running (their writes count as the app's however long they take). */
+let appWriting = 0
 const MUTATING = /^(fonts:install|edit:(apply|undo|redo)|artboard:create|frame:|page:|design:(setToken|deleteToken|renameToken|writeMd|createMd)|project:(create|scaffold)|assets:|refs:|components:(create|detach|reset)|history:restore|nodes:ensure|git:(sync|publish|switch|discard))/
 
 /** The repo's star count, fetched once per launch (null when offline or rate-limited). */
@@ -1109,11 +1114,15 @@ function registerIpc() {
   const handle = (channel: string, fn: (e: Electron.IpcMainInvokeEvent, ...args: any[]) => unknown) =>
     ipcMain.handle(channel, async (e, ...args) => {
       const mutating = MUTATING.test(channel)
-      if (mutating) appWriteUntil = Date.now() + 2000
+      // Open for the whole call (Sync can spend seconds on the network before it writes), then a moment more.
+      if (mutating) appWriting++
       try {
         return await fn(e, ...args)
       } finally {
-        if (mutating) appWriteUntil = Date.now() + 1500
+        if (mutating) {
+          appWriting--
+          appWriteUntil = Date.now() + 1500
+        }
       }
     })
   handle('project:get', () => project)
@@ -1296,7 +1305,8 @@ function registerIpc() {
   // Node ids for layers handed to the agent (see nodes.ts).
   // ---------- GitHub + source control ----------
   let signInCancelled = false
-  handle('github:user', () => gh.currentUser())
+  // Rejects when GitHub can't be reached, so the window doesn't take that for a sign-out.
+  handle('github:user', () => gh.checkUser())
   handle('github:deviceStart', async () => {
     signInCancelled = false
     try {
