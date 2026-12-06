@@ -3204,6 +3204,32 @@ span.swatch { cursor: inherit; }
 .gh-repo-desc { font-size: 11px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .gh-repo-time { flex-shrink: 0; font-size: 11px; }
 
+/* Comments as GitHub Issues */
+.comment-avatar { flex-shrink: 0; display: inline-grid; place-items: center; border-radius: 50%; vertical-align: -3px; object-fit: cover; }
+.comment-avatar.initial { background: #ffffff1f; color: var(--text); font-size: 9px; font-weight: 700; }
+.comment-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.comment-author { font-weight: 600; color: var(--text); }
+.comment-pending { color: #fcd21f; }
+.comment-replies { display: flex; flex-direction: column; gap: 10px; margin-top: 2px; padding-top: 10px; border-top: 1px solid var(--border); max-height: 220px; overflow-y: auto; }
+.comment-reply { display: flex; gap: 8px; }
+.comment-reply-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.comment-reply-head { display: flex; align-items: baseline; gap: 6px; font-size: 11px; }
+.comment-reply-box { display: flex; align-items: center; gap: 4px; padding: 2px 2px 2px 8px; border: 1px solid var(--border); border-radius: 6px; }
+.comment-reply-box:focus-within { border-color: var(--accent); }
+.comment-reply-box input { flex: 1; min-width: 0; height: 26px; border: 0; outline: none; background: transparent; color: var(--text); font: inherit; font-size: 12px; }
+.comment-row-meta .comment-avatar { margin-right: 5px; vertical-align: -4px; }
+.comment-sync { display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 10px 0 16px; border-top: 1px solid var(--border); font-size: 11px; flex-shrink: 0; }
+.comment-tabs { height: 30px; }
+.comment-tabs button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; font: inherit; font-size: 12px; }
+.comment-tab-count { min-width: 16px; padding: 0 5px; border-radius: 8px; background: #ffffff14; font-size: 10px; line-height: 16px; color: var(--dim); }
+.comment-tabs button.on .comment-tab-count { background: #ffffff24; color: var(--text); }
+.comment-sync-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.comment-share { display: flex; flex-direction: column; gap: 8px; margin: 10px 12px 4px 16px; padding: 10px 12px; border: 1px solid #fcd21f40; border-radius: 8px; background: #fcd21f0d; font-size: 12px; line-height: 1.45; flex-shrink: 0; }
+.comment-share p { margin: 0; }
+.comment-share-actions { display: flex; justify-content: flex-end; gap: 6px; }
+.comment-share-actions .btn { height: 26px; border-color: var(--border); }
+.comment-share-actions .btn.primary { border-color: transparent; }
+
 /* ---------- GitHub sign-in modal ---------- */
 .dialog.gh-signin { width: min(420px, calc(100vw - 80px)); }
 .gh-signin-pair { display: flex; align-items: center; gap: 14px; }

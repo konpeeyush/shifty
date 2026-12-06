@@ -11,7 +11,8 @@ import {
   type ProjectStatus,
   type Selection,
   type NodeInfo,
-  type ExportFormat
+  type ExportFormat,
+  type CommentsSyncState
 } from '../shared/types'
 import { childLayout, framePins, onFrameReady, parentSelector, queryNode } from './bridge'
 import { Canvas } from './Canvas'
@@ -108,6 +109,16 @@ export function App() {
   const [comments, setComments] = useState<Comment[]>([])
   const [activeComment, setActiveComment] = useState<string | null>(null)
   const [showResolved, setShowResolved] = useState(false)
+  /** Comments ↔ GitHub Issues (GitHub-linked projects) */
+  const [commentSync, setCommentSync] = useState<CommentsSyncState | null>(null)
+  useEffect(
+    () =>
+      window.api.onCommentsSynced((list, st) => {
+        if (list) setComments(list)
+        setCommentSync(st)
+      }),
+    []
+  )
   const [draft, setDraft] = useState<{ file: string; artboard: string; node: NodeInfo | null; fx: number; fy: number; wx: number; wy: number } | null>(null)
   /** Canvas (frames) or Design (brief, theme, references) */
   const [stageMode, setStageMode] = useState<'canvas' | 'design'>('canvas')
@@ -578,7 +589,9 @@ export function App() {
         : id
           ? `${c.file} · node ${id} ("${c.path ?? layerLabel(c)}")`
           : `${c.file} → ${c.selector} ("${c.path ?? layerLabel(c)}")`
-      return `${commentNumbers.get(c.id)}. ${where}: ${c.body.replace(/\s*\n+\s*/g, ' ')}`
+      // Replies are part of the feedback; the issue link lets the agent mention or close it.
+      const replies = (c.replies ?? []).map((r) => ` [${r.author}: ${r.body.replace(/\s*\n+\s*/g, ' ')}]`).join('')
+      return `${commentNumbers.get(c.id)}. ${where}: ${c.body.replace(/\s*\n+\s*/g, ' ')}${replies}${c.issue ? ` (GitHub issue #${c.issue.number})` : ''}`
     })
     const text =
       (list.length === 1 ? 'Please address this review comment:\n' : `Please address these ${list.length} review comments:\n`) +
@@ -1072,6 +1085,14 @@ export function App() {
 
   /** Right panel: comments in comment mode, else version history when open, else the inspector. */
   const sidePanel: 'comments' | 'history' | null = tool === 'comment' ? 'comments' : historyOpen ? 'history' : null
+  // Opening the Comments panel fetches collaborators' comments (GitHub issues).
+  useEffect(() => {
+    if (sidePanel !== 'comments' || !project) return
+    window.api.commentsSyncState().then((st) => {
+      setCommentSync(st)
+      if (st?.repo) window.api.syncComments()
+    })
+  }, [sidePanel, project])
 
   // ---------- sidebar splitter ----------
 
@@ -1349,6 +1370,12 @@ export function App() {
                   onEdit={(body) => patchComments([{ id: c.id, patch: { body } }])}
                   onSend={() => sendComments([c])}
                   onClose={() => setActiveComment(null)}
+                  onReply={async (body) => {
+                    const r = await window.api.replyComment(c.id, body)
+                    if (r.error) notify(r.error)
+                    else if (r.ok) setComments(r.ok)
+                    return !r.error
+                  }}
                 />
               )
             }}
@@ -1411,6 +1438,12 @@ export function App() {
               onResolve={(c, v) => patchComments([{ id: c.id, patch: { resolved: v } }])}
               onSendAll={() => sendComments(openComments)}
               onClose={() => setTool('move')}
+              sync={commentSync}
+              onRefresh={() => window.api.syncComments()}
+              onShare={async (keep) => {
+                const r = await window.api.shareComments(keep)
+                if (r.error) notify(r.error)
+              }}
             />
           )}
           {sidePanel === 'history' && project && (

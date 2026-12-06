@@ -180,6 +180,35 @@ export interface Comment {
   resolved: boolean
   /** Last time it was sent to the agent */
   sentAt?: number
+  /** GitHub-linked projects: the issue this comment is (comments become issues) */
+  issue?: { number: number; url: string; updatedAt?: number }
+  /** Who wrote it (GitHub account) */
+  author?: { login: string; avatarUrl?: string }
+  /** Replies (issue comments), oldest first */
+  replies?: CommentReply[]
+  /** Kept on this computer by choice: not shared as an issue */
+  local?: boolean
+  /** Couldn't be posted to GitHub yet; tried again on the next sync */
+  pending?: boolean
+}
+
+export interface CommentReply {
+  id: number
+  author: string
+  avatarUrl?: string
+  body: string
+  createdAt: number
+}
+
+/** Comments ↔ GitHub Issues, for the Comments panel. */
+export interface CommentsSyncState {
+  /** owner/name when the project is a GitHub repo and someone is signed in */
+  repo: string | null
+  /** Comments only on this computer (not shared, not kept local by choice) */
+  unshared: number
+  syncing: boolean
+  lastSync?: number
+  error?: string
 }
 
 /** A version-history snapshot (.canvas/history/<id>.json). */
