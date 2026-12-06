@@ -1952,7 +1952,7 @@ span.swatch { cursor: inherit; }
   font: 10px/1 Menlo, monospace;
 }
 .ask-bar.open {
-  width: 360px;
+  width: min(360px, calc(100% - 16px));
   height: 36px;
   gap: 8px;
   padding: 0 4px 0 11px;
@@ -3345,3 +3345,77 @@ span.swatch { cursor: inherit; }
 .icon-grid .icon-more { grid-column: 1 / -1; height: 30px; margin: 10px 4px 4px; border-color: var(--border); font-size: 12px; color: var(--dim); }
 .icon-grid .icon-more:hover { color: var(--text); }
 
+/* ---------- Ask modal (Command-K style) ---------- */
+/* Over the canvas only (the side panels stay sharp). */
+.ask-backdrop {
+  container-type: size;
+  position: absolute; inset: 0; z-index: 60;
+  display: flex; justify-content: center; align-items: flex-start; padding-top: max(24px, 10%);
+  background: #0000006b; backdrop-filter: blur(14px) saturate(0.9);
+  animation: fade-in 140ms var(--ease-out);
+}
+.ask-modal {
+  max-width: calc(100% - 48px);
+  display: flex; flex-direction: column;
+  border: 1px solid #ffffff24; border-radius: 16px;
+  background: #1b1b1bf5;
+  box-shadow: inset 0 1px 0 #ffffff12, 0 30px 80px -20px #000000f0, 0 0 0 1px #00000080;
+  overflow: hidden;
+  animation: pop-in 180ms var(--ease-out);
+}
+.ask-preview {
+  display: grid; place-items: center; padding: 12px 16px;
+  background:
+    radial-gradient(circle at 50% 40%, #ffffff0c, transparent 70%),
+    repeating-conic-gradient(#ffffff05 0% 25%, transparent 0% 50%) 0 0 / 18px 18px;
+  border-bottom: 1px solid #ffffff14;
+}
+.ask-preview img {
+  max-width: 100%; max-height: 100%; object-fit: contain;
+  border-radius: 6px; box-shadow: 0 12px 32px -10px #000000d0;
+  animation: pop-in 220ms var(--ease-out);
+}
+.ask-target {
+  display: flex; align-items: center; gap: 6px; align-self: flex-start;
+  margin: 12px 16px 0; padding: 3px 8px; border-radius: 6px;
+  background: #0d99ff1f; color: #7cc4ff; font-size: 11.5px; font-weight: 500;
+  max-width: calc(100% - 32px);
+}
+.ask-target span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ask-input { display: flex; align-items: flex-start; gap: 12px; padding: 12px 18px 6px; }
+.ask-input .ask-mark { margin-top: 1px; }
+.ask-input textarea {
+  flex: 1; min-width: 0; min-height: 26px; resize: none; border: 0; outline: none; padding: 0;
+  background: transparent; color: var(--text); font: inherit; font-size: 16px; line-height: 1.5;
+}
+.ask-input textarea::placeholder { color: #ffffff59; }
+.ask-foot { display: flex; align-items: center; gap: 10px; padding: 10px 12px 12px 18px; }
+.ask-hints { flex: 1; display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--dim); white-space: nowrap; overflow: hidden; }
+.ask-hints kbd { min-width: 18px; height: 18px; display: inline-grid; place-items: center; padding: 0 4px; margin-left: 6px; border: 1px solid #ffffff1a; border-radius: 4px; background: #ffffff0a; font: 10px/1 inherit; color: var(--text); }
+.ask-hints kbd:first-child { margin-left: 0; }
+.ask-modal .ask-send {
+  width: auto; height: 32px; display: inline-flex; align-items: center; gap: 7px; padding: 0 12px 0 14px;
+  border: 0; border-radius: 9px; background: var(--accent); color: #fff; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer;
+}
+.ask-modal .ask-send:disabled { background: #ffffff14; color: var(--dim); cursor: default; }
+.ask-modal .ask-send:hover:not(:disabled) { filter: brightness(1.08); }
+/* Transparent: where the crop reaches past the frame's edge, the checkerboard shows (not white). */
+.ask-frame { position: relative; overflow: hidden; border-radius: 8px; background: transparent; animation: fade-in 200ms ease; }
+.ask-frame iframe { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; pointer-events: none; }
+/* The selection outlined; everything around it (neighbouring layers, the frame's page background) dimmed. */
+.ask-frame-ring { position: absolute; border: 1.5px solid var(--accent); border-radius: 2px; pointer-events: none; box-shadow: 0 0 0 100vmax #000000a6; }
+/* Narrow canvas: drop the key hints before they run into the Send button. */
+.ask-modal { container-type: inline-size; }
+@container (max-width: 480px) { .ask-hints { visibility: hidden; } }
+/* Prompt column; beside the preview for tall selections */
+.ask-preview { flex-shrink: 0; box-sizing: border-box; overflow: hidden; }
+.ask-chat { display: flex; flex-direction: column; min-width: 0; }
+.ask-modal.side { flex-direction: row; }
+.ask-modal.side .ask-preview { border-bottom: 0; border-right: 1px solid #ffffff14; }
+.ask-modal.side .ask-chat { flex: 1; padding-top: 6px; }
+.ask-modal.side .ask-input { flex: 1; }
+.ask-modal.side .ask-input textarea { max-height: none; }
+.ask-modal.side .ask-foot { flex-wrap: wrap; row-gap: 8px; }
+.ask-modal.side .ask-hints { flex-basis: 100%; }
+.ask-modal.side .ask-send { margin-left: auto; }
+.ask-backdrop.measuring { visibility: hidden; }

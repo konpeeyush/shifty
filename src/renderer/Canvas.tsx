@@ -957,21 +957,39 @@ export function Canvas(props: Props) {
    * Where the Ask pill goes (canvas coordinates, right edge anchored): above the selection's
    * top-right corner, or below it when that would cover the frame's title.
    */
+  /** The Ask pill (kept inside the canvas), the selection's area on screen and what to call it. */
   const askPlacement = (b: Rect, file: string) => {
     const left = view.x + b.x * z
     const right = view.x + (b.x + b.width) * z
     const top = view.y + b.y * z
     const bottom = view.y + (b.y + b.height) * z
-    const W = 92 // pill width (closed)
-    const above = { x: Math.max(left + W, right), y: top - 36 }
+    const W = 92 // pill width
     const host = ref.current?.getBoundingClientRect()
+    const hostW = host?.width ?? 2000
+    const hostH = host?.height ?? 2000
+    const clampX = (v: number) => Math.min(Math.max(8, v), Math.max(8, hostW - W - 8))
+    let pill = { x: clampX(Math.max(left, right - W)), y: top - 36 }
     const label = ref.current?.querySelector<HTMLElement>(`.artboard-label[data-file="${CSS.escape(file)}"]`)?.getBoundingClientRect()
     if (host && label) {
       const l = { x1: label.left - host.left - 4, y1: label.top - host.top - 4, x2: label.right - host.left + 4, y2: label.bottom - host.top + 4 }
-      const hits = above.x - W < l.x2 && above.x > l.x1 && above.y < l.y2 && above.y + 28 > l.y1
-      if (hits || above.y < 8) return { x: above.x, y: bottom + 34 }
+      const hits = pill.x < l.x2 && pill.x + W > l.x1 && pill.y < l.y2 && pill.y + 28 > l.y1
+      if (hits || pill.y < 8) pill = { x: pill.x, y: bottom + 8 }
     }
-    return { x: above.x, y: Math.max(8, above.y) }
+    pill.y = Math.min(Math.max(8, pill.y), hostH - 36)
+    // Visible part of the selection, in window coordinates (for the picture in the modal).
+    const x1 = Math.max(0, left), y1 = Math.max(0, top), x2 = Math.min(hostW, right), y2 = Math.min(hostH, bottom)
+    const area = { x: (host?.left ?? 0) + x1, y: (host?.top ?? 0) + y1, width: Math.max(0, x2 - x1), height: Math.max(0, y2 - y1) }
+    const ab = artboards.find((a) => a.file === file)
+    const frame = ab?.name ?? file
+    const name = selections.length > 1 ? `${selections.length} layers` : (selection?.node?.name ?? frame)
+    // Crisp preview: the frame itself, cropped to the selection (layers in one frame).
+    const same = selections.every((s) => s.file === file)
+    const rects = selections.map((s) => s.node?.rect ?? (ab ? { x: 0, y: 0, width: ab.width, height: ab.height } : null))
+    const preview =
+      ab && same && rects.every(Boolean)
+        ? { src: `canvas://project/${ab.file}?v=${encodeURIComponent(ab.version)}`, frameWidth: ab.width, frameHeight: ab.height, rect: union(rects as Rect[]) }
+        : null
+    return { ...pill, area, preview, label: `${name} · ${frame}` }
   }
 
   const cursor = panning || drag ? 'grabbing' : nodeDragging ? 'move' : panMode ? 'grab' : tool === 'frame' || tool === 'rect' ? 'crosshair' : tool === 'text' ? 'text' : tool === 'comment' ? 'copy' : 'default'
@@ -1225,7 +1243,7 @@ export function Canvas(props: Props) {
         </>
       )}
 
-      {askBox && askFile && selection?.node && tool === 'move' && !editingText && !nodeDragging && !panning && !marquee && (
+      {askBox && askFile && selection && tool === 'move' && !editingText && !nodeDragging && !panning && !marquee && (
         <AskBar {...askPlacement(askBox, askFile)} agentName={agentName} onAsk={onAsk} />
       )}
       {!project && (
