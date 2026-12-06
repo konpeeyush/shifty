@@ -160,6 +160,8 @@ const api = {
   addComment: (c: Partial<Comment>): Promise<Comment | null> => ipcRenderer.invoke('comments:add', c),
   updateComments: (patches: { id: string; patch: Partial<Comment> }[]): Promise<Comment[]> => ipcRenderer.invoke('comments:update', patches),
   removeComment: (id: string): Promise<Comment[]> => ipcRenderer.invoke('comments:remove', id),
+  /** Picture of a window area (CSS px), as a data URL */
+  captureArea: (r: { x: number; y: number; width: number; height: number }): Promise<string | null> => ipcRenderer.invoke('canvas:capture', r),
   /** Comments ↔ GitHub Issues */
   commentsSyncState: (): Promise<CommentsSyncState | null> => ipcRenderer.invoke('comments:syncState'),
   syncComments: (): Promise<Comment[] | null> => ipcRenderer.invoke('comments:sync'),

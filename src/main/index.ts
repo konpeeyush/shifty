@@ -1212,6 +1212,14 @@ function registerIpc() {
     if (gone) csync.commentRemoved(root, gone).catch(() => undefined)
     return list
   })
+  // Ask: a picture of the selection as it looks on the canvas right now, for the Ask modal.
+  handle('canvas:capture', async (e, r: { x: number; y: number; width: number; height: number }) => {
+    const w = BrowserWindow.fromWebContents(e.sender)
+    if (!w || !(r?.width > 0) || !(r?.height > 0)) return null
+    const rect = { x: Math.max(0, Math.round(r.x)), y: Math.max(0, Math.round(r.y)), width: Math.round(r.width), height: Math.round(r.height) }
+    const img = await w.webContents.capturePage(rect)
+    return img.isEmpty() ? null : img.toDataURL()
+  })
   handle('comments:syncState', () => (project ? csync.syncState(project.root) : null))
   handle('comments:sync', () => (project ? csync.pull(project.root) : null))
   handle('comments:share', (_e, keep: boolean) => onRepo((root) => (keep ? csync.keepLocal(root) : csync.shareAll(root))))
