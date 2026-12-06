@@ -68,4 +68,5 @@ characters, with a body explaining *why* when it isn't obvious.
 
 ## License
 
-By contributing you agree that your contributions are licensed under the [MIT License](LICENSE).
+Shifty is licensed under the [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0-only). By
+contributing you agree that your contributions are licensed under the same license.

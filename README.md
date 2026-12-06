@@ -12,7 +12,7 @@
 <p align="center">
   <a href="https://github.com/konpeeyush/shifty/releases/latest">Download</a> ·
   <a href="CONTRIBUTING.md">Contributing</a> ·
-  <a href="LICENSE">MIT License</a>
+  <a href="LICENSE">AGPL-3.0 License</a>
 </p>
 
 <p align="center">
@@ -120,4 +120,18 @@ and sharing it help too.
 
 ## License
 
-[MIT](LICENSE) © konpeeyush
+Shifty is free and open source under the [GNU Affero General Public License v3.0](LICENSE)
+(AGPL-3.0-only). Copyright © 2026 konpeeyush.
+
+In short: you can use Shifty for anything, including commercial work, and you can study, change and
+share it. If you distribute a modified version, or let people use one over a network, you must make
+its full source available under the same license. The designs you make with Shifty are yours and
+aren't covered by this license.
+
+Versions up to and including 1.3.0 were released under the MIT License and stay available under it.
+
+### Name and logo
+
+The license covers the code, not the brand. "Shifty" and the chameleon logo are the project's
+trademarks: forks and redistributed versions need their own name and logo, and shouldn't suggest
+they're the official app.

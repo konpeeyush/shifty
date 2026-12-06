@@ -3,6 +3,12 @@
 What changed in each version of Shifty. Downloads and upgrade notes are on the
 [Releases](https://github.com/konpeeyush/shifty/releases) page.
 
+## Unreleased
+
+### License
+- **Shifty is now licensed under the GNU AGPL v3.0** (AGPL-3.0-only), from the next release. You can still use it for anything, including commercial work. Anyone who distributes a modified Shifty, or runs one as an online service, has to share its source under the same license. Your designs aren't affected. Versions up to and including 1.3.0 stay available under the MIT License.
+- "Shifty" and the chameleon logo aren't licensed for forks; see the README.
+
 ## 1.3.0 (2026-12-06)
 
 ### Working with your agent
