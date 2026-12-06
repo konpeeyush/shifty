@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
-import type { Artboard, Comment, ComponentInfo, DesignToken, EditOp, ExportFormat, ExportJob, FramePreset, Guides, Page, Project, ProjectStatus, RecentProject, Reference, Selection, Snapshot, TemplateInfo, Token, UpdateState } from '../shared/types'
+import type { Artboard, Comment, ComponentInfo, DesignToken, EditOp, ExportFormat, ExportJob, FramePreset, Guides, Page, Project, ProjectStatus, RecentProject, Reference, Selection, Snapshot, TemplateInfo, Token, UpdateState, GitHubUser, DeviceCode, GitState, GitCommit, SyncResult, RepoInfo } from '../shared/types'
 
 import type { MenuState } from '../shared/links'
 
@@ -26,7 +26,14 @@ const api = {
   openProjectPath: (root: string): Promise<{ error?: string }> => ipcRenderer.invoke('project:openPath', root),
   closeProject: (): Promise<void> => ipcRenderer.invoke('project:close'),
   /** New project (save dialog), from a starter template or empty */
-  createProject: (template?: string): Promise<{ project?: Project | null; error?: string }> => ipcRenderer.invoke('project:create', template),
+  /** New project from a template; with `github`, also a GitHub repository (warning = made only locally) */
+  createProject: (template?: string, github?: { private: boolean }): Promise<{ project?: Project | null; warning?: string; error?: string }> =>
+    ipcRenderer.invoke('project:create', template, github),
+  /** Open from GitHub: the repositories the account can push to */
+  githubRepos: (): Promise<{ repos?: RepoInfo[]; error?: string }> => ipcRenderer.invoke('github:repos'),
+  /** Download a repository into a folder the user picks, and open it */
+  cloneProject: (fullName: string, cloneUrl: string, defaultBranch?: string): Promise<{ project?: Project | null; error?: string }> =>
+    ipcRenderer.invoke('project:clone', fullName, cloneUrl, defaultBranch),
   listTemplates: (): Promise<TemplateInfo[]> => ipcRenderer.invoke('templates:list'),
   listRecents: (): Promise<RecentProject[]> => ipcRenderer.invoke('recents:list'),
   removeRecent: (root: string): Promise<void> => ipcRenderer.invoke('recents:remove', root),
@@ -155,6 +162,28 @@ const api = {
   removeComment: (id: string): Promise<Comment[]> => ipcRenderer.invoke('comments:remove', id),
   // ---------- version history ----------
   listSnapshots: (): Promise<Snapshot[]> => ipcRenderer.invoke('history:list'),
+  /** GitHub account (null when signed out) */
+  githubUser: (): Promise<GitHubUser | null> => ipcRenderer.invoke('github:user'),
+  /** Starts GitHub's device sign-in (opens github.com); then githubFinishSignIn waits for the user */
+  githubStartSignIn: (): Promise<{ code?: DeviceCode; error?: string }> => ipcRenderer.invoke('github:deviceStart'),
+  githubFinishSignIn: (code: DeviceCode): Promise<{ user?: GitHubUser; error?: string }> => ipcRenderer.invoke('github:deviceFinish', code),
+  githubCancelSignIn: (): Promise<void> => ipcRenderer.invoke('github:deviceCancel'),
+  githubSignOut: (): Promise<void> => ipcRenderer.invoke('github:signOut'),
+  gitStatus: (): Promise<GitState | null> => ipcRenderer.invoke('git:status'),
+  gitHistory: (): Promise<GitCommit[]> => ipcRenderer.invoke('git:history'),
+  gitBranches: (): Promise<{ name: string; remoteOnly: boolean }[]> => ipcRenderer.invoke('git:branches'),
+  gitSwitch: (name: string): Promise<{ ok?: void; error?: string }> => ipcRenderer.invoke('git:switch', name),
+  gitCreateBranch: (name: string): Promise<{ ok?: string; error?: string }> => ipcRenderer.invoke('git:createBranch', name),
+  /** Throw away one file's unsaved changes */
+  gitDiscard: (path: string): Promise<{ ok?: void; error?: string }> => ipcRenderer.invoke('git:discard', path),
+  /** A changed file at the last saved version and now (null = didn't exist) */
+  gitFileDiff: (path: string): Promise<{ before: string | null; after: string | null } | null> => ipcRenderer.invoke('git:fileDiff', path),
+  /** Save version: commit every change */
+  gitCommit: (message: string): Promise<{ ok?: string; error?: string }> => ipcRenderer.invoke('git:commit', message),
+  /** Fetch, merge and push */
+  gitSync: (): Promise<{ ok?: SyncResult; error?: string }> => ipcRenderer.invoke('git:sync'),
+  /** Create a GitHub repo for this project and push it */
+  gitPublish: (opts: { name: string; private: boolean }): Promise<{ ok?: RepoInfo; error?: string }> => ipcRenderer.invoke('git:publish', opts),
   /** Snapshot now: 'manual' (optionally named) or 'before-agent' */
   snapshot: (reason: 'manual' | 'before-agent', name?: string): Promise<Snapshot | null> => ipcRenderer.invoke('history:snapshot', reason, name),
   renameSnapshot: (id: string, name: string): Promise<Snapshot[]> => ipcRenderer.invoke('history:rename', id, name),

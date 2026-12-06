@@ -21,6 +21,7 @@
   "dependencies": {
     "chokidar": "^6.0.0",
     "electron-updater": "^6.8.11",
+    "isomorphic-git": "^1.45.3",
     "node-pty": "^1.1.0",
     "parse5": "^8.1.1"
   },

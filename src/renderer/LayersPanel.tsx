@@ -30,6 +30,10 @@ interface Props {
   theme: React.ReactNode
   /** Content of the Assets tab (icon library) */
   assets: React.ReactNode
+  /** Content of the Source tab (GitHub source control) */
+  source: React.ReactNode
+  /** Bottom of the rail: the GitHub account button */
+  account: (openSource: () => void) => React.ReactNode
   onCollapse: () => void
   /** Design mode: show this (the Brief / Theme / References list) instead of the tabs */
   designNav?: React.ReactNode
@@ -56,8 +60,8 @@ const contains = (ancestor: string, selector: string) => selector.startsWith(anc
 
 export function LayersPanel(props: Props) {
   const { pages, page, onPage, onCreatePage, artboards, selection, selections, onSelect, onToggleSelect, onToggleLock, onHover, onContextMenu, onPageMenu } = props
-  const { renamingPage, onRenamingPage, onRenamePage, onMoveNode, projectName, theme, assets, onCollapse, designNav } = props
-  type Tab = 'design' | 'theme' | 'assets'
+  const { renamingPage, onRenamingPage, onRenamePage, onMoveNode, theme, assets, source, account, onCollapse, designNav } = props
+  type Tab = 'design' | 'theme' | 'assets' | 'source'
   const [tab, setTab] = useState<Tab>(() => (localStorage.getItem('leftTab') as Tab) || 'design')
   const [pagesOpen, setPagesOpen] = useState(() => localStorage.getItem('pagesOpen') !== '0')
   const pickTab = (t: Tab) => {
@@ -203,33 +207,45 @@ export function LayersPanel(props: Props) {
     )
   }
 
+  const RAIL: { id: Tab; icon: IconName; label: string }[] = [
+    { id: 'design', icon: 'layers', label: 'Layers' },
+    { id: 'theme', icon: 'palette', label: 'Theme' },
+    { id: 'assets', icon: 'shapes', label: 'Assets' },
+    { id: 'source', icon: 'gitBranch', label: 'Source control' }
+  ]
   return (
     <aside className="layers">
+      <nav className="left-rail" aria-label="Sidebar">
+        {RAIL.map((r) => (
+          <button
+            key={r.id}
+            className={`rail-btn${!designNav && tab === r.id ? ' on' : ''}`}
+            title={r.label}
+            aria-pressed={!designNav && tab === r.id}
+            disabled={!!designNav}
+            onClick={() => pickTab(r.id)}
+          >
+            <Icon name={r.icon} size={18} />
+          </button>
+        ))}
+        <span className="rail-gap" />
+        {account(() => pickTab('source'))}
+      </nav>
+      <div className="left-main">
       <div className="left-head">
-        <span className="left-title" title={projectName}>
-          {projectName}
-        </span>
+        <span className="left-title">{designNav ? 'Design' : RAIL.find((r) => r.id === tab)?.label}</span>
         <button className="icon-btn" title="Hide sidebar" onClick={onCollapse}>
           <Icon name="sidebarLeft" size={16} />
         </button>
       </div>
       {designNav ?? (
       <>
-      <div className="left-tabs seg">
-        <button className={tab === 'design' ? 'on' : ''} onClick={() => pickTab('design')}>
-          Design
-        </button>
-        <button className={tab === 'theme' ? 'on' : ''} onClick={() => pickTab('theme')}>
-          Theme
-        </button>
-        <button className={tab === 'assets' ? 'on' : ''} onClick={() => pickTab('assets')}>
-          Assets
-        </button>
-      </div>
       {tab === 'theme' ? (
         theme
       ) : tab === 'assets' ? (
         assets
+      ) : tab === 'source' ? (
+        source
       ) : (
       <>
       <div className="panel-section">
@@ -350,6 +366,7 @@ export function LayersPanel(props: Props) {
       )}
       </>
       )}
+      </div>
     </aside>
   )
 }

@@ -24,6 +24,8 @@ import { ContextMenu, type MenuItem } from './ContextMenu'
 import { Home } from './Home'
 import { DesignNav, DesignView, type DesignSection } from './DesignView'
 import { ThemeList, type ThemeMode } from './Theme'
+import { SourceControl } from './SourceControl'
+import { AccountButton, GitHubAccountDialogs } from './GitHubAccount'
 import { setFrameTheme } from './bridge'
 import { Icon } from './icons'
 import { ConfirmDialog } from './controls'
@@ -42,6 +44,7 @@ import { Present } from './Present'
 import { CommentComposer, CommentThread, CommentsPanel, layerLabel } from './Comments'
 import { HistoryPanel } from './HistoryPanel'
 import { NewProjectDialog } from './NewProjectDialog'
+import { GitHubOpenDialog } from './GitHubOpen'
 
 /** Page that holds a frame or main component file. */
 const pageOfFile = (file: string) => (file.startsWith('components/') ? COMPONENTS_PAGE : /^design\/([^/]+)\//.exec(file)?.[1] ?? '')
@@ -96,6 +99,7 @@ export function App() {
   const [presenting, setPresenting] = useState<string | null>(null)
   const [historyOpen, setHistoryOpen] = useState(false)
   const [newProject, setNewProject] = useState(false)
+  const [gitHubOpen, setGitHubOpen] = useState(false)
   // Opens by itself once after each update, then from the title-bar button.
   const [whatsNew, setWhatsNew] = useState(whatsNewUnseen)
   // Star / coffee ask on every launch, after What's new if that opened too.
@@ -785,6 +789,7 @@ export function App() {
     if (id === 'whatsNew') return setWhatsNew(true)
     if (id === 'newProject') return setNewProject(true)
     if (id === 'openProject') return window.api.openProject()
+    if (id === 'openGitHub') return setGitHubOpen(true)
     if (!project) return
     if (id === 'closeProject') return window.api.closeProject()
     if (id === 'leftSidebar') return setLeftCollapsed(!leftCollapsed)
@@ -1118,6 +1123,7 @@ export function App() {
         visible={home}
         onNewProject={() => setNewProject(true)}
         onOpenFolder={() => window.api.openProject()}
+        onOpenGitHub={() => setGitHubOpen(true)}
         onOpen={async (root) => {
           if (project?.root === root) return setOnHome(false)
           const r = await window.api.openProjectPath(root)
@@ -1127,13 +1133,15 @@ export function App() {
       {notice && <div className="toast app-toast">{notice}</div>}
       {whatsNew && <WhatsNewDialog onClose={() => setWhatsNew(false)} />}
       {support && !whatsNew && <SupportDialog onClose={() => setSupport(false)} />}
+      {gitHubOpen && <GitHubOpenDialog onClose={() => setGitHubOpen(false)} onError={notify} />}
+      <GitHubAccountDialogs />
       {newProject && (
         <NewProjectDialog
           onCancel={() => setNewProject(false)}
-          onCreate={async (template) => {
+          onCreate={async (template, github) => {
             setNewProject(false)
-            const r = await window.api.createProject(template)
-            if (r.error) notify(r.error)
+            const r = await window.api.createProject(template, github)
+            if (r.error || r.warning) notify((r.error ?? r.warning)!)
           }}
         />
       )}
@@ -1154,6 +1162,8 @@ export function App() {
             onCollapse={() => setLeftCollapsed(true)}
             theme={<ThemeList mode={themeMode} onMode={setThemeMode} />}
             assets={<AssetsPanel projectRoot={project.root} onInsert={insertHtmlHere} onInsertComponent={insertComponent} onOpenComponent={goToFile} />}
+            source={<SourceControl key={project.root} projectName={project.name} />}
+            account={() => <AccountButton />}
             designNav={stageMode === 'design' ? <DesignNav section={designSection} onSection={setDesignSection} /> : undefined}
             pages={pages}
             page={page}

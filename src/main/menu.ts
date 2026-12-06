@@ -78,6 +78,7 @@ export function buildMenu(getWin: () => BrowserWindow | null, checkForUpdates: (
       submenu: [
         cmd('newProject', 'New Project…', 'CmdOrCtrl+N', { own: true, enabled: true }),
         cmd('openProject', 'Open…', 'CmdOrCtrl+O', { own: true, enabled: true }),
+        cmd('openGitHub', 'Open from GitHub…', undefined, { own: true, enabled: true }),
         sep,
         cmd('export', 'Export…', 'Shift+CmdOrCtrl+E'),
         cmd('exportAll', 'Export All Frames…'),
