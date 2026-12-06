@@ -11,10 +11,14 @@ const SEEN_KEY = 'shifty.whatsNewSeen'
 
 type Release = { version: string; date: string; body: string }
 
-/** CHANGELOG.md split into releases, newest first ("## 1.2.0 (2026-12-05)" headings). */
+/**
+ * CHANGELOG.md split into releases, newest first ("## 1.2.0 (2026-12-05)" headings). An
+ * "## Unreleased" section collects changes for the next version and isn't shown as a release.
+ */
 const releases: Release[] = changelog
   .split(/^## /m)
   .slice(1)
+  .filter((chunk) => !/^unreleased\b/i.test(chunk.trim()))
   .map((chunk) => {
     const nl = chunk.indexOf('\n')
     const head = chunk.slice(0, nl < 0 ? undefined : nl).trim()
