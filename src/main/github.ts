@@ -66,15 +66,23 @@ async function api<T>(path: string, init: { method?: string; body?: unknown } = 
   })
   const json = res.status === 204 ? null : await res.json().catch(() => null)
   if (!res.ok) {
-    const msg = (json as { message?: string; errors?: { message?: string }[] } | null)
-    throw new Error(msg?.errors?.[0]?.message ?? msg?.message ?? `GitHub returned ${res.status}`)
+    const msg = json as { message?: string; errors?: { message?: string; code?: string }[] } | null
+    // status and code ride along so callers can tell "already exists" or "signed out" from a failure.
+    throw Object.assign(new Error(msg?.errors?.[0]?.message ?? msg?.message ?? `GitHub returned ${res.status}`), {
+      status: res.status,
+      code: msg?.errors?.[0]?.code
+    })
   }
   return json as T
 }
 
 let userCache: GitHubUser | null = null
 
-export async function currentUser(): Promise<GitHubUser | null> {
+/**
+ * The signed-in account: null when signed out (no token, or GitHub rejects it). Throws when
+ * GitHub can't be reached, so a passing network problem isn't mistaken for a sign-out.
+ */
+export async function checkUser(): Promise<GitHubUser | null> {
   const auth = await getToken()
   if (!auth) return null
   if (userCache) return userCache
@@ -87,10 +95,14 @@ export async function currentUser(): Promise<GitHubUser | null> {
       email: `${u.id}+${u.login}@users.noreply.github.com`,
       source: auth.source
     })
-  } catch {
-    return null
+  } catch (e) {
+    if ((e as { status?: number }).status === 401) return null
+    throw e
   }
 }
+
+/** The signed-in account, or null when signed out or GitHub can't be reached. */
+export const currentUser = () => checkUser().catch(() => null)
 
 export async function signOut() {
   cached = null
@@ -205,8 +217,9 @@ export async function ensureLabel(fullName: string, name: string, color: string,
   try {
     await api(`${repoPath(fullName)}/labels`, { method: 'POST', body: { name, color, description } })
   } catch (e) {
-    // 422 = it exists already; anything else is reported by the issue call that follows.
-    if (!/already_exists|already exists/i.test(String((e as Error).message))) return
+    // 422 already_exists = it's there; anything else is reported by the issue call that follows.
+    const err = e as { status?: number; code?: string }
+    if (!(err.status === 422 && err.code === 'already_exists')) return
   }
   labelsReady.add(fullName)
 }
@@ -218,14 +231,15 @@ export const updateIssue = (fullName: string, number: number, patch: { title?: s
   api<IssueData>(`${repoPath(fullName)}/issues/${number}`, { method: 'PATCH', body: patch })
 
 /** Every issue with the label, open and closed (up to 500). */
-export async function listIssues(fullName: string, label: string): Promise<IssueData[]> {
+/** Issues with the label (up to 500); complete = false when there were more than that. */
+export async function listIssues(fullName: string, label: string): Promise<{ issues: IssueData[]; complete: boolean }> {
   const out: IssueData[] = []
   for (let page = 1; page <= 5; page++) {
     const list = await api<IssueData[]>(`${repoPath(fullName)}/issues?labels=${encodeURIComponent(label)}&state=all&per_page=100&page=${page}`)
     out.push(...list.filter((i) => !i.pull_request))
-    if (list.length < 100) break
+    if (list.length < 100) return { issues: out, complete: true }
   }
-  return out
+  return { issues: out, complete: false }
 }
 
 export const listIssueComments = (fullName: string, number: number) => api<IssueCommentData[]>(`${repoPath(fullName)}/issues/${number}/comments?per_page=100`)

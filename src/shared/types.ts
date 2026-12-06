@@ -190,6 +190,8 @@ export interface Comment {
   local?: boolean
   /** Couldn't be posted to GitHub yet; tried again on the next sync */
   pending?: boolean
+  /** Edited or resolved here but not yet on its issue: sent on the next sync, and kept over GitHub's copy until then */
+  unsent?: boolean
 }
 
 export interface CommentReply {
