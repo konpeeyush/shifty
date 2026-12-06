@@ -3419,3 +3419,6 @@ span.swatch { cursor: inherit; }
 .ask-modal.side .ask-hints { flex-basis: 100%; }
 .ask-modal.side .ask-send { margin-left: auto; }
 .ask-backdrop.measuring { visibility: hidden; }
+/* Agent logos at the same size as the Shifty mark in the left pill (22px) */
+.float-agent { width: 32px; height: 32px; }
+.float-agent .rail-dot { right: 1px; bottom: 1px; }
