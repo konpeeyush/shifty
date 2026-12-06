@@ -1,0 +1,272 @@
+import { app, net, safeStorage } from 'electron'
+import { execFile } from 'node:child_process'
+import { existsSync, promises as fs } from 'node:fs'
+import { join } from 'node:path'
+import type { DeviceCode, GitHubUser, RepoInfo } from '../shared/types'
+
+export type { DeviceCode, GitHubUser, RepoInfo }
+
+/**
+ * GitHub sign-in and API, for collaborating through the user's own repos (no Shifty server).
+ * Sign-in uses the OAuth device flow: the app shows a code, the user confirms it on github.com.
+ * It needs only the OAuth app's public client id. Without one (or as a shortcut), the GitHub
+ * CLI's token is used when `gh` is installed and signed in. The token is stored encrypted.
+ */
+
+/** Shifty's GitHub OAuth app (device flow). Public by design: device flow needs no client secret. */
+export const GITHUB_CLIENT_ID = process.env.SHIFTY_GITHUB_CLIENT_ID || 'Ov23liazNvgqT3gSQTXj'
+const SCOPES = 'repo read:user'
+
+const tokenPath = () => join(app.getPath('userData'), 'github-token')
+/** Present after Sign out: the GitHub CLI's login is ignored too, until the next sign-in. */
+const signedOutPath = () => join(app.getPath('userData'), 'github-signed-out')
+
+let cached: { token: string; source: 'app' | 'gh' } | null | undefined
+
+async function readStored(): Promise<string | null> {
+  try {
+    const buf = await fs.readFile(tokenPath())
+    return safeStorage.isEncryptionAvailable() ? safeStorage.decryptString(buf) : null
+  } catch {
+    return null
+  }
+}
+
+/** Token from the GitHub CLI, if it's installed and signed in. */
+function ghToken(): Promise<string | null> {
+  const candidates = ['/opt/homebrew/bin/gh', '/usr/local/bin/gh', '/usr/bin/gh']
+  const bin = candidates.find((p) => existsSync(p)) ?? 'gh'
+  return new Promise((resolve) => {
+    execFile(bin, ['auth', 'token'], { timeout: 5000 }, (err, out) => resolve(err ? null : out.trim() || null))
+  })
+}
+
+export async function getToken(): Promise<{ token: string; source: 'app' | 'gh' } | null> {
+  if (cached !== undefined) return cached
+  const stored = await readStored()
+  if (stored) return (cached = { token: stored, source: 'app' })
+  // SHIFTY_NO_GH_CLI=1: ignore the GitHub CLI's login (to try Shifty's own sign-in).
+  const skipCli = process.env.SHIFTY_NO_GH_CLI === '1' || existsSync(signedOutPath())
+  const gh = skipCli ? null : await ghToken()
+  return (cached = gh ? { token: gh, source: 'gh' } : null)
+}
+
+async function api<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+  const auth = await getToken()
+  if (!auth) throw new Error('Sign in to GitHub first')
+  const res = await net.fetch(`https://api.github.com${path}`, {
+    method: init.method ?? 'GET',
+    headers: {
+      Accept: 'application/vnd.github+json',
+      Authorization: `Bearer ${auth.token}`,
+      'X-GitHub-Api-Version': '2022-11-28',
+      ...(init.body ? { 'Content-Type': 'application/json' } : {})
+    },
+    body: init.body ? JSON.stringify(init.body) : undefined
+  })
+  const json = res.status === 204 ? null : await res.json().catch(() => null)
+  if (!res.ok) {
+    const msg = (json as { message?: string; errors?: { message?: string }[] } | null)
+    throw new Error(msg?.errors?.[0]?.message ?? msg?.message ?? `GitHub returned ${res.status}`)
+  }
+  return json as T
+}
+
+let userCache: GitHubUser | null = null
+
+export async function currentUser(): Promise<GitHubUser | null> {
+  const auth = await getToken()
+  if (!auth) return null
+  if (userCache) return userCache
+  try {
+    const u = await api<{ id: number; login: string; name: string | null; avatar_url: string }>('/user')
+    return (userCache = {
+      login: u.login,
+      name: u.name,
+      avatarUrl: u.avatar_url,
+      email: `${u.id}+${u.login}@users.noreply.github.com`,
+      source: auth.source
+    })
+  } catch {
+    return null
+  }
+}
+
+export async function signOut() {
+  cached = null
+  userCache = null
+  await fs.rm(tokenPath(), { force: true })
+  // A GitHub CLI login isn't ours to remove: Shifty just stops using it.
+  await fs.writeFile(signedOutPath(), '').catch(() => undefined)
+}
+
+// ---------- device flow ----------
+
+const form = async (url: string, body: Record<string, string>) => {
+  const res = await net.fetch(url, {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams(body).toString()
+  })
+  return (await res.json()) as Record<string, unknown>
+}
+
+export async function startDeviceFlow(): Promise<DeviceCode> {
+  if (!GITHUB_CLIENT_ID) throw new Error('GitHub sign-in isn’t set up in this build. Sign in with the GitHub CLI (gh auth login) instead.')
+  const r = await form('https://github.com/login/device/code', { client_id: GITHUB_CLIENT_ID, scope: SCOPES })
+  if (typeof r.device_code !== 'string') throw new Error(String(r.error_description ?? 'GitHub didn’t start the sign-in'))
+  return {
+    userCode: String(r.user_code),
+    verificationUri: String(r.verification_uri),
+    deviceCode: r.device_code,
+    interval: Number(r.interval ?? 5),
+    expiresIn: Number(r.expires_in ?? 900)
+  }
+}
+
+/** Waits until the user confirms the code on github.com (or it expires / is cancelled). */
+export async function finishDeviceFlow(code: DeviceCode, cancelled: () => boolean): Promise<GitHubUser> {
+  let interval = code.interval
+  const until = Date.now() + code.expiresIn * 1000
+  while (Date.now() < until) {
+    await new Promise((r) => setTimeout(r, interval * 1000))
+    if (cancelled()) throw new Error('Sign-in cancelled')
+    const r = await form('https://github.com/login/oauth/access_token', {
+      client_id: GITHUB_CLIENT_ID,
+      device_code: code.deviceCode,
+      grant_type: 'urn:ietf:params:oauth:grant-type:device_code'
+    })
+    if (typeof r.access_token === 'string') {
+      if (safeStorage.isEncryptionAvailable()) await fs.writeFile(tokenPath(), safeStorage.encryptString(r.access_token))
+      await fs.rm(signedOutPath(), { force: true })
+      cached = { token: r.access_token, source: 'app' }
+      userCache = null
+      const user = await currentUser()
+      if (!user) throw new Error('Signed in, but GitHub didn’t return the account')
+      return user
+    }
+    if (r.error === 'slow_down') interval += 5
+    else if (r.error !== 'authorization_pending') throw new Error(String(r.error_description ?? r.error ?? 'Sign-in failed'))
+  }
+  throw new Error('The sign-in code expired. Try again.')
+}
+
+// ---------- repos ----------
+
+const toRepo = (r: { full_name: string; private: boolean; clone_url: string; html_url: string; default_branch: string; description?: string | null; pushed_at?: string | null; updated_at?: string | null }): RepoInfo => ({
+  description: r.description ?? null,
+  updatedAt: Date.parse(r.pushed_at ?? r.updated_at ?? '') || 0,
+  fullName: r.full_name,
+  private: r.private,
+  cloneUrl: r.clone_url,
+  htmlUrl: r.html_url,
+  defaultBranch: r.default_branch
+})
+
+export async function createRepo(name: string, isPrivate: boolean, description?: string): Promise<RepoInfo> {
+  return toRepo(await api('/user/repos', { method: 'POST', body: { name, private: isPrivate, description, auto_init: false } }))
+}
+
+/** Repos the user can push to, most recently updated first. */
+export async function listRepos(): Promise<RepoInfo[]> {
+  const list = await api<Parameters<typeof toRepo>[0][]>('/user/repos?per_page=100&sort=updated&affiliation=owner,collaborator,organization_member')
+  // Newest push first: GitHub's own "updated" order also counts stars and settings changes.
+  return list.map(toRepo).sort((a, b) => b.updatedAt - a.updatedAt)
+}
+
+// ---------- issues (comments) ----------
+
+export interface IssueData {
+  number: number
+  html_url: string
+  title: string
+  body: string | null
+  state: 'open' | 'closed'
+  state_reason: 'completed' | 'not_planned' | 'reopened' | null
+  comments: number
+  created_at: string
+  updated_at: string
+  user: { login: string; avatar_url: string } | null
+  pull_request?: unknown
+}
+export interface IssueCommentData {
+  id: number
+  body: string
+  created_at: string
+  user: { login: string; avatar_url: string } | null
+}
+
+const repoPath = (fullName: string) => `/repos/${fullName.split('/').map(encodeURIComponent).join('/')}`
+const labelsReady = new Set<string>()
+
+/** Makes sure the repo has the label Shifty puts on comment issues. */
+export async function ensureLabel(fullName: string, name: string, color: string, description: string) {
+  if (labelsReady.has(fullName)) return
+  try {
+    await api(`${repoPath(fullName)}/labels`, { method: 'POST', body: { name, color, description } })
+  } catch (e) {
+    // 422 = it exists already; anything else is reported by the issue call that follows.
+    if (!/already_exists|already exists/i.test(String((e as Error).message))) return
+  }
+  labelsReady.add(fullName)
+}
+
+export const createIssue = (fullName: string, title: string, body: string, labels: string[]) =>
+  api<IssueData>(`${repoPath(fullName)}/issues`, { method: 'POST', body: { title, body, labels } })
+
+export const updateIssue = (fullName: string, number: number, patch: { title?: string; body?: string; state?: 'open' | 'closed'; state_reason?: 'completed' | 'not_planned' | 'reopened' }) =>
+  api<IssueData>(`${repoPath(fullName)}/issues/${number}`, { method: 'PATCH', body: patch })
+
+/** Every issue with the label, open and closed (up to 500). */
+export async function listIssues(fullName: string, label: string): Promise<IssueData[]> {
+  const out: IssueData[] = []
+  for (let page = 1; page <= 5; page++) {
+    const list = await api<IssueData[]>(`${repoPath(fullName)}/issues?labels=${encodeURIComponent(label)}&state=all&per_page=100&page=${page}`)
+    out.push(...list.filter((i) => !i.pull_request))
+    if (list.length < 100) break
+  }
+  return out
+}
+
+export const listIssueComments = (fullName: string, number: number) => api<IssueCommentData[]>(`${repoPath(fullName)}/issues/${number}/comments?per_page=100`)
+
+export const createIssueComment = (fullName: string, number: number, body: string) =>
+  api<IssueCommentData>(`${repoPath(fullName)}/issues/${number}/comments`, { method: 'POST', body: { body } })
+
+// ---------- commit avatars ----------
+
+const avatarBySha = new Map<string, string | null>()
+
+/**
+ * GitHub pictures for commit authors. A GitHub noreply email names the account directly; the
+ * signed-in user's own commits use their picture; other commits already on GitHub are looked up
+ * once (one request per branch) and remembered.
+ */
+export async function commitAvatars(fullName: string | undefined, branch: string | undefined, commits: { oid: string; email?: string }[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>()
+  const me = await currentUser()
+  const missing: string[] = []
+  for (const c of commits) {
+    const id = c.email?.match(/^(\d+)\+[^@]+@users\.noreply\.github\.com$/i)?.[1]
+    if (id) out.set(c.oid, `https://avatars.githubusercontent.com/u/${id}?v=4`)
+    else if (me && c.email && c.email.toLowerCase() === me.email.toLowerCase()) out.set(c.oid, me.avatarUrl)
+    else if (avatarBySha.has(c.oid)) {
+      const a = avatarBySha.get(c.oid)
+      if (a) out.set(c.oid, a)
+    } else missing.push(c.oid)
+  }
+  if (missing.length && fullName && branch && me) {
+    try {
+      const list = await api<{ sha: string; author: { avatar_url: string } | null }[]>(`/repos/${fullName}/commits?sha=${encodeURIComponent(branch)}&per_page=100`)
+      for (const c of list) avatarBySha.set(c.sha, c.author?.avatar_url ?? null)
+    } catch {
+      // offline or not pushed: initials it is
+    }
+    for (const oid of missing) {
+      if (!avatarBySha.has(oid)) avatarBySha.set(oid, null)
+      const a = avatarBySha.get(oid)
+      if (a) out.set(oid, a)
+    }
+  }
+  return out
+}

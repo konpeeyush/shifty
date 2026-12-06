@@ -1,0 +1,257 @@
+import * as fs from 'node:fs'
+import { join, relative, sep } from 'node:path'
+import git from 'isomorphic-git'
+import http from 'isomorphic-git/http/node'
+import { getToken } from './github'
+import type { GitChange as Change, GitCommit, GitHubUser, GitState, SyncResult } from '../shared/types'
+
+/**
+ * Source control for GitHub-linked projects (isomorphic-git: no git install needed).
+ * Only a project whose folder is the repo root is managed. Sync is manual, as in VS Code:
+ * Save version commits, Sync fetches, merges and pushes.
+ */
+
+
+const dirOf = (root: string) => root
+
+/** Lines Shifty keeps in the project's .gitignore: per-person app state stays local. */
+const IGNORE_BLOCK = [
+  '# Shifty: per-person app state (frame positions, guides and the icon set are shared)',
+  '.canvas/selection.json',
+  '.canvas/history/',
+  '.canvas/comments.json',
+  '.canvas/export.json',
+  '.canvas/agent-guide.md',
+  '.DS_Store'
+]
+
+export async function ensureGitignore(root: string) {
+  const p = join(root, '.gitignore')
+  const cur = await fs.promises.readFile(p, 'utf8').catch(() => '')
+  const missing = IGNORE_BLOCK.filter((l) => l.startsWith('#') || !cur.split(/\r?\n/).includes(l))
+  if (missing.every((l) => l.startsWith('#'))) return
+  await fs.promises.writeFile(p, `${cur.replace(/\s*$/, cur ? '\n\n' : '')}${missing.join('\n')}\n`)
+}
+
+async function repoRootOf(root: string): Promise<string | null> {
+  try {
+    return await git.findRoot({ fs, filepath: root })
+  } catch {
+    return null
+  }
+}
+
+const githubName = (url?: string) => url?.match(/github\.com[/:]([^/]+\/[^/]+?)(?:\.git)?$/)?.[1]
+
+const onAuth = async () => {
+  const auth = await getToken()
+  if (!auth) throw new Error('Sign in to GitHub first')
+  return { username: auth.token, password: 'x-oauth-basic' }
+}
+
+async function headOid(dir: string, ref = 'HEAD'): Promise<string | null> {
+  try {
+    return await git.resolveRef({ fs, dir, ref })
+  } catch {
+    return null
+  }
+}
+
+/** Commits on `from` that aren't on `base` (stops after 500). */
+async function countSince(dir: string, from: string, base: string | null): Promise<number> {
+  if (from === base) return 0
+  const log = await git.log({ fs, dir, ref: from, depth: 500 }).catch(() => [])
+  const i = base ? log.findIndex((c) => c.oid === base) : -1
+  return i === -1 ? log.length : i
+}
+
+export async function status(root: string): Promise<GitState> {
+  const top = await repoRootOf(root)
+  if (!top) return { repo: 'none', changes: [], ahead: 0, behind: 0 }
+  if (relative(top, root) !== '') return { repo: 'outer', outerRoot: top, changes: [], ahead: 0, behind: 0 }
+  const dir = dirOf(root)
+  const branch = (await git.currentBranch({ fs, dir, fullname: false }).catch(() => undefined)) ?? undefined
+  const remoteUrl = (await git.getConfig({ fs, dir, path: 'remote.origin.url' }).catch(() => undefined)) as string | undefined
+  const changes: Change[] = []
+  for (const [path, head, work] of await git.statusMatrix({ fs, dir })) {
+    if (head === 0 && work === 2) changes.push({ path, kind: 'added' })
+    else if (head === 1 && work === 0) changes.push({ path, kind: 'deleted' })
+    else if (head === 1 && work === 2) changes.push({ path, kind: 'modified' })
+  }
+  changes.sort((a, b) => a.path.localeCompare(b.path))
+  const local = await headOid(dir)
+  const remote = branch ? await headOid(dir, `refs/remotes/origin/${branch}`) : null
+  let ahead = 0
+  let behind = 0
+  if (local && remote && local !== remote) {
+    const [base] = await git.findMergeBase({ fs, dir, oids: [local, remote] }).catch(() => [null])
+    ahead = await countSince(dir, local, base ?? null)
+    behind = await countSince(dir, remote, base ?? null)
+  } else if (local && !remote && remoteUrl) {
+    // A branch that isn't on GitHub yet: count from where it left the default branch.
+    const main = (await headOid(dir, 'refs/remotes/origin/HEAD')) ?? (await headOid(dir, 'refs/remotes/origin/main')) ?? (await headOid(dir, 'refs/remotes/origin/master'))
+    const [base] = main ? await git.findMergeBase({ fs, dir, oids: [local, main] }).catch(() => [null]) : [null]
+    ahead = await countSince(dir, local, base ?? null)
+  }
+  return { repo: 'own', branch, remoteUrl, github: githubName(remoteUrl), hasCommits: !!local, changes, ahead, behind }
+}
+
+/** owner/name, branch and version of a project that is its own GitHub repo (null otherwise). Cheap: no file scan. */
+export async function githubRepoOf(root: string): Promise<{ fullName: string; branch?: string; head?: string } | null> {
+  const top = await repoRootOf(root)
+  if (!top || relative(top, root) !== '') return null
+  const dir = dirOf(root)
+  const url = (await git.getConfig({ fs, dir, path: 'remote.origin.url' }).catch(() => undefined)) as string | undefined
+  const fullName = githubName(url)
+  if (!fullName) return null
+  const branch = (await git.currentBranch({ fs, dir }).catch(() => undefined)) ?? undefined
+  return { fullName, branch, head: (await headOid(dir)) ?? undefined }
+}
+
+export async function history(root: string, depth = 50): Promise<GitCommit[]> {
+  const log = await git.log({ fs, dir: dirOf(root), depth }).catch(() => [])
+  return log.map((c) => ({ oid: c.oid, message: c.commit.message.trim(), author: c.commit.author.name, email: c.commit.author.email, time: c.commit.author.timestamp * 1000 }))
+}
+
+/** A file's bytes at HEAD (null when it's new). */
+export async function readBytesAtHead(root: string, path: string): Promise<Uint8Array | null> {
+  const dir = dirOf(root)
+  const oid = await headOid(dir)
+  if (!oid) return null
+  try {
+    return (await git.readBlob({ fs, dir, oid, filepath: path.split(sep).join('/') })).blob
+  } catch {
+    return null
+  }
+}
+
+/** A file's text at HEAD (null when it's new). For diffs. */
+export async function readAtHead(root: string, path: string): Promise<string | null> {
+  const bytes = await readBytesAtHead(root, path)
+  return bytes ? Buffer.from(bytes).toString('utf8') : null
+}
+
+const author = (u: GitHubUser) => ({ name: u.name || u.login, email: u.email })
+
+/** Save version: stage every change and commit it. */
+export async function commitAll(root: string, message: string, user: GitHubUser): Promise<string> {
+  const dir = dirOf(root)
+  await ensureGitignore(root)
+  const st = await status(root)
+  if (st.repo !== 'own') throw new Error('This project isn’t a git repository')
+  if (!st.changes.length) throw new Error('Nothing to save')
+  for (const c of st.changes) {
+    if (c.kind === 'deleted') await git.remove({ fs, dir, filepath: c.path })
+    else await git.add({ fs, dir, filepath: c.path })
+  }
+  return git.commit({ fs, dir, message: message.trim() || 'Update design', author: author(user) })
+}
+
+/**
+ * Sync: fetch, merge GitHub's changes into this branch (fast-forward when possible), push.
+ * Needs a clean working tree (Save version first). A conflict leaves everything as it was.
+ */
+export async function sync(root: string, user: GitHubUser): Promise<SyncResult> {
+  const dir = dirOf(root)
+  const st = await status(root)
+  if (st.repo !== 'own' || !st.branch || !st.remoteUrl) throw new Error('This project isn’t linked to GitHub')
+  if (st.changes.length) throw new Error('Save a version first, then sync')
+  const branch = st.branch
+  let pulled = 0
+  const remoteHas = await git
+    .fetch({ fs, http, dir, remote: 'origin', singleBranch: false, prune: true, onAuth })
+    .then(async () => !!(await headOid(dir, `refs/remotes/origin/${branch}`)))
+    .catch((e: Error & { code?: string }) => {
+      // A new, empty repo has no branch yet: nothing to pull.
+      if (e.code === 'NotFoundError' || /Could not find|not found/i.test(e.message)) return false
+      throw e
+    })
+  if (remoteHas) {
+    const before = await headOid(dir)
+    const theirs = await headOid(dir, `refs/remotes/origin/${branch}`)
+    if (theirs && before !== theirs) {
+      const [base] = before ? await git.findMergeBase({ fs, dir, oids: [before, theirs] }) : [null]
+      pulled = await countSince(dir, theirs, base ?? null)
+      try {
+        await git.merge({ fs, dir, ours: branch, theirs: `remotes/origin/${branch}`, author: author(user), message: 'Merge changes from GitHub', fastForward: true, abortOnConflict: true })
+      } catch (e) {
+        const err = e as Error & { code?: string; data?: { filepaths?: string[] } }
+        if (err.code === 'MergeConflictError') return { conflict: err.data?.filepaths ?? [] }
+        throw e
+      }
+      await git.checkout({ fs, dir, ref: branch })
+    }
+  }
+  const ahead = (await status(root)).ahead
+  if (ahead || !remoteHas) await git.push({ fs, http, dir, remote: 'origin', ref: branch, onAuth })
+  return { pulled, pushed: ahead }
+}
+
+// ---------- branches ----------
+
+/** Local branches, then GitHub's branches that aren't here yet (as of the last sync). */
+export async function branches(root: string): Promise<{ name: string; remoteOnly: boolean }[]> {
+  const dir = dirOf(root)
+  const local = await git.listBranches({ fs, dir }).catch(() => [] as string[])
+  const remote = await git.listBranches({ fs, dir, remote: 'origin' }).catch(() => [] as string[])
+  const out = local.map((name) => ({ name, remoteOnly: false }))
+  for (const name of remote) if (name !== 'HEAD' && !local.includes(name)) out.push({ name, remoteOnly: true })
+  return out.sort((a, b) => a.name.localeCompare(b.name))
+}
+
+async function requireClean(root: string, what: string) {
+  const st = await status(root)
+  if (st.repo !== 'own') throw new Error('This project isn’t a git repository')
+  if (st.changes.length) throw new Error(`Save a version first, then ${what}`)
+}
+
+/** Switch branch (a branch that's only on GitHub gets a local copy). Needs no unsaved changes. */
+export async function switchBranch(root: string, name: string) {
+  await requireClean(root, 'switch branches')
+  await git.checkout({ fs, dir: dirOf(root), ref: name })
+}
+
+/** New branch from the current version, switched to. Sync puts it on GitHub. */
+export async function createBranch(root: string, name: string) {
+  const clean = name.trim().replace(/\s+/g, '-')
+  if (!clean) throw new Error('Enter a branch name')
+  if (/[~^:?*[\\]|\.\.|@\{|^[-/.]|[/.]$|\.lock$/.test(clean)) throw new Error('That isn’t a valid branch name')
+  await git.branch({ fs, dir: dirOf(root), ref: clean, checkout: true })
+  return clean
+}
+
+/** Throw away the unsaved changes to one file: back to the last saved version (a new file is deleted). */
+export async function discard(root: string, path: string) {
+  const dir = dirOf(root)
+  if ((await readAtHead(root, path)) === null) {
+    const abs = join(root, path)
+    if (relative(root, abs).startsWith('..')) throw new Error('Not in this project')
+    await fs.promises.rm(abs, { force: true })
+    return
+  }
+  await git.checkout({ fs, dir, ref: (await git.currentBranch({ fs, dir })) ?? 'HEAD', filepaths: [path], force: true })
+}
+
+/** Publish a local project: make it a repo if needed, first commit, add GitHub as origin, push. */
+export async function publish(root: string, cloneUrl: string, user: GitHubUser): Promise<void> {
+  const dir = dirOf(root)
+  const top = await repoRootOf(root)
+  if (top && relative(top, root) !== '') throw new Error('This project is inside another git repository')
+  if (!top) await git.init({ fs, dir, defaultBranch: 'main' })
+  await ensureGitignore(root)
+  const st = await status(root)
+  if (st.changes.length) await commitAll(root, st.hasCommits ? 'Update design' : 'Start the design', user)
+  const remotes = await git.listRemotes({ fs, dir })
+  if (remotes.some((r) => r.remote === 'origin')) await git.deleteRemote({ fs, dir, remote: 'origin' })
+  await git.addRemote({ fs, dir, remote: 'origin', url: cloneUrl })
+  const branch = (await git.currentBranch({ fs, dir })) || 'main'
+  await git.push({ fs, http, dir, remote: 'origin', ref: branch, onAuth })
+}
+
+/** Clone a GitHub repo into `dir` (which must not exist or be empty). */
+export async function clone(dir: string, cloneUrl: string, defaultBranch = 'main'): Promise<void> {
+  await git.clone({ fs, http, dir, url: cloneUrl, singleBranch: true, onAuth })
+  // An empty repository has no branch yet; the first version should go to the repo's default
+  // branch, not git's built-in "master".
+  if (!(await headOid(dir))) await git.writeRef({ fs, dir, ref: 'HEAD', value: `refs/heads/${defaultBranch}`, symbolic: true, force: true })
+}

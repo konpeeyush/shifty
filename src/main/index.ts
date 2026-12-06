@@ -28,6 +28,8 @@ import { readIconSet, startCli, writeIconSet, type CliEnv } from './cli'
 import { iconSets, iconSvg, searchIcons } from './icons'
 import { googleFonts, installGoogleFont, previewFont, projectFonts } from './fonts'
 import { SHADER_SCRIPT } from '../shared/shaders'
+import * as gh from './github'
+import * as gitops from './git'
 
 
 // Design files are served from the project folder via canvas://project/<relative path>,
@@ -227,7 +229,7 @@ async function closeProject() {
  * New project: pick a folder, copy the starter template into it (none = one empty Desktop frame),
  * scaffold the rest (rules, tokens) and open it.
  */
-async function createProject(template?: string): Promise<Project | null> {
+async function createProject(template?: string, github?: { private: boolean }): Promise<{ project: Project | null; warning?: string }> {
   const tpl = template ? listTemplates().find((t) => t.id === template) : undefined
   const res = await dialog.showSaveDialog(win!, {
     title: 'New project',
@@ -236,8 +238,11 @@ async function createProject(template?: string): Promise<Project | null> {
     defaultPath: join(app.getPath('documents'), tpl ? tpl.name : 'Untitled design'),
     properties: ['createDirectory', 'showOverwriteConfirmation']
   })
-  if (res.canceled || !res.filePath) return null
+  if (res.canceled || !res.filePath) return { project: null }
   const root = res.filePath
+  // Check the account before writing anything, so a failed sign-in doesn't leave a half-made project.
+  const ghUser = github ? await gh.currentUser() : null
+  if (github && !ghUser) throw new Error('Sign in to GitHub first')
   if (isDir(root) && (await fs.readdir(root)).some((f) => !f.startsWith('.'))) {
     throw new Error(`"${basename(root)}" already exists and isn't empty. Use Open folder to open it.`)
   }
@@ -248,6 +253,48 @@ async function createProject(template?: string): Promise<Project | null> {
   await setProject(root)
   if (!tpl) await createArtboard('', FRAME_PRESETS[0])
   win?.webContents.send('project:changed')
+  let warning: string | undefined
+  if (github && ghUser) {
+    // The project exists either way; if GitHub refuses (say, the name is taken), say so and keep it local.
+    try {
+      appWriteUntil = Date.now() + 5000
+      const repo = await gh.createRepo(repoName(basename(root)), github.private, 'Designed with Shifty')
+      await gitops.publish(root, repo.cloneUrl, ghUser)
+    } catch (e) {
+      warning = `Created on this computer, but not on GitHub: ${errorText(e)} Publish it from Source control.`
+    }
+  }
+  return { project, warning }
+}
+
+/** A name GitHub accepts for a repository, from a folder name. */
+const repoName = (name: string) =>
+  name
+    .replace(/[^A-Za-z0-9._-]+/g, '-')
+    .replace(/^[-.]+|-+$/g, '')
+    .slice(0, 100) || 'design'
+
+/** Open from GitHub: pick where to put it, clone the repository there and open it. */
+async function cloneProject(fullName: string, cloneUrl: string, defaultBranch?: string): Promise<Project | null> {
+  const res = await dialog.showOpenDialog(win!, {
+    title: `Choose where to put ${fullName}`,
+    buttonLabel: 'Download here',
+    defaultPath: app.getPath('documents'),
+    properties: ['openDirectory', 'createDirectory']
+  })
+  if (res.canceled || !res.filePaths[0]) return null
+  const root = join(res.filePaths[0], fullName.split('/')[1] || 'design')
+  if (isDir(root) && (await fs.readdir(root)).length) {
+    throw new Error(`"${basename(root)}" already exists in that folder. Pick another folder, or use Open folder to open it.`)
+  }
+  await fs.mkdir(root, { recursive: true })
+  try {
+    await gitops.clone(root, cloneUrl, defaultBranch || 'main')
+  } catch (e) {
+    await fs.rm(root, { recursive: true, force: true })
+    throw e
+  }
+  await setProject(root)
   return project
 }
 
@@ -878,8 +925,14 @@ function registerCanvasProtocol() {
       const body = await history.snapshotFile(project.root, hist[1], rel)
       if (body !== null) return text(body, rel)
     }
+    // canvas://githead/… = a file as it was at the last saved version (Source control's diff view);
+    // anything that didn't change, e.g. images, comes from the project as it is now.
+    if (url.hostname === 'githead' && project) {
+      const body = await gitops.readBytesAtHead(project.root, rel)
+      if (body !== null) return new Response(new Uint8Array(body), { headers: { 'Content-Type': typeOf(rel), 'Cache-Control': 'no-store' } })
+    }
     const recent = /^recent-(\d+)$/.exec(url.hostname)
-    const root = recent ? recentRoots[Number(recent[1])] : url.hostname === 'project' || hist ? project?.root : undefined
+    const root = recent ? recentRoots[Number(recent[1])] : url.hostname === 'project' || url.hostname === 'githead' || hist ? project?.root : undefined
     if (!root) return new Response('Not found', { status: 404 })
     const abs = resolve(root, rel)
     if (abs !== root && !abs.startsWith(root + sep)) {
@@ -892,7 +945,7 @@ function registerCanvasProtocol() {
     }
     try {
       const raw = await fs.readFile(abs)
-      const body: BodyInit = !recent && !hist && /^(design\/.+|components\/[^/]+)\.html?$/i.test(rel)
+      const body: BodyInit = !recent && !hist && url.hostname !== 'githead' && /^(design\/.+|components\/[^/]+)\.html?$/i.test(rel)
         ? injectInspector(raw.toString('utf8'))
         : new Uint8Array(raw)
       return new Response(body, {
@@ -1034,7 +1087,7 @@ function detectAgents(): Promise<string[]> {
 
 /** Until when file changes count as the app's own writes (see the IPC wrapper below). */
 let appWriteUntil = 0
-const MUTATING = /^(fonts:install|edit:(apply|undo|redo)|artboard:create|frame:|page:|design:(setToken|deleteToken|renameToken|writeMd|createMd)|project:(create|scaffold)|assets:|refs:|components:(create|detach|reset)|history:restore|nodes:ensure)/
+const MUTATING = /^(fonts:install|edit:(apply|undo|redo)|artboard:create|frame:|page:|design:(setToken|deleteToken|renameToken|writeMd|createMd)|project:(create|scaffold)|assets:|refs:|components:(create|detach|reset)|history:restore|nodes:ensure|git:(sync|publish|switch|discard))/
 
 /** The repo's star count, fetched once per launch (null when offline or rate-limited). */
 let starsPromise: Promise<number | null> | null = null
@@ -1075,9 +1128,9 @@ function registerIpc() {
     return {}
   })
   handle('project:close', () => closeProject())
-  handle('project:create', async (_e, template?: string) => {
+  handle('project:create', async (_e, template?: string, github?: { private: boolean }) => {
     try {
-      return { project: await createProject(template ? String(template) : undefined) }
+      return await createProject(template ? String(template) : undefined, github ? { private: !!github.private } : undefined)
     } catch (e) {
       return { error: errorText(e) }
     }
@@ -1203,6 +1256,93 @@ function registerIpc() {
     return a ? inProject((root) => design.listReferences(root))() : { ok: null }
   })
   // Node ids for layers handed to the agent (see nodes.ts).
+  // ---------- GitHub + source control ----------
+  let signInCancelled = false
+  handle('github:user', () => gh.currentUser())
+  handle('github:deviceStart', async () => {
+    signInCancelled = false
+    try {
+      return { code: await gh.startDeviceFlow() }
+    } catch (e) {
+      return { error: errorText(e) }
+    }
+  })
+  handle('github:deviceFinish', async (_e, code: gh.DeviceCode) => {
+    try {
+      return { user: await gh.finishDeviceFlow(code, () => signInCancelled) }
+    } catch (e) {
+      return { error: errorText(e) }
+    }
+  })
+  handle('github:deviceCancel', () => void (signInCancelled = true))
+  handle('github:signOut', () => gh.signOut())
+  handle('github:repos', async () => {
+    try {
+      return { repos: await gh.listRepos() }
+    } catch (e) {
+      return { error: errorText(e) }
+    }
+  })
+  handle('project:clone', async (_e, fullName: string, cloneUrl: string, defaultBranch?: string) => {
+    try {
+      return { project: await cloneProject(String(fullName), String(cloneUrl), defaultBranch ? String(defaultBranch) : undefined) }
+    } catch (e) {
+      return { error: errorText(e) }
+    }
+  })
+  handle('git:status', () => (project ? gitops.status(project.root) : null))
+  handle('git:history', async () => {
+    if (!project) return []
+    const log = await gitops.history(project.root)
+    const repo = await gitops.githubRepoOf(project.root)
+    const avatars = await gh.commitAvatars(repo?.fullName, repo?.branch, log).catch(() => new Map<string, string>())
+    return log.map((c) => ({ ...c, avatarUrl: avatars.get(c.oid) }))
+  })
+  /** Runs a source-control action that needs the signed-in user; errors come back as text. */
+  const withUser = async <T,>(fn: (root: string, user: gh.GitHubUser) => Promise<T>) => {
+    if (!project) return { error: 'No project open' }
+    const user = await gh.currentUser()
+    if (!user) return { error: 'Sign in to GitHub first' }
+    try {
+      return { ok: await fn(project.root, user) }
+    } catch (e) {
+      return { error: errorText(e) }
+    }
+  }
+  handle('git:commit', (_e, message: string) => withUser((root, user) => gitops.commitAll(root, String(message ?? ''), user)))
+  handle('git:sync', async () => {
+    const r = await withUser((root, user) => gitops.sync(root, user))
+    return r
+  })
+  /** Runs a source-control action on the open project; errors come back as text. */
+  const onRepo = async <T,>(fn: (root: string) => Promise<T>) => {
+    if (!project) return { error: 'No project open' }
+    try {
+      return { ok: await fn(project.root) }
+    } catch (e) {
+      return { error: errorText(e) }
+    }
+  }
+  handle('git:branches', () => (project ? gitops.branches(project.root) : []))
+  handle('git:switch', (_e, name: string) => onRepo((root) => gitops.switchBranch(root, String(name))))
+  handle('git:createBranch', (_e, name: string) => onRepo((root) => gitops.createBranch(root, String(name ?? ''))))
+  handle('git:discard', (_e, path: string) => onRepo((root) => gitops.discard(root, String(path))))
+  /** A changed file's text at the last saved version and now (null = didn't exist), for the diff view. */
+  handle('git:fileDiff', async (_e, path: string) => {
+    if (!project) return null
+    const rel = String(path)
+    const abs = resolve(project.root, rel)
+    if (!abs.startsWith(project.root + sep)) return null
+    const now = await fs.readFile(abs, 'utf8').catch(() => null)
+    return { before: await gitops.readAtHead(project.root, rel), after: now }
+  })
+  handle('git:publish', (_e, opts: { name: string; private: boolean }) =>
+    withUser(async (root, user) => {
+      const repo = await gh.createRepo(String(opts.name), !!opts.private, 'Designed with Shifty')
+      await gitops.publish(root, repo.cloneUrl, user)
+      return repo
+    })
+  )
   handle('nodes:html', async (_e, ids: string[]) => (project ? Promise.all(ids.map(async (id) => (await findNode(project!.root, id))[0]?.html ?? null)) : ids.map(() => null)))
   handle('nodes:ensure', async (_e, items: { file: string; selector: string }[]) => (project ? ensureNodeIds(project.root, items) : items.map(() => null)))
   handle('edit:apply', async (_e, file: string, ops: EditOp[]) => {

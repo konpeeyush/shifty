@@ -354,3 +354,64 @@ export interface ExportJob {
   format: ExportFormat
   scale: number
 }
+
+// ---------- GitHub + source control ----------
+
+export interface GitHubUser {
+  login: string
+  name: string | null
+  avatarUrl: string
+  /** Commit email: the account's private noreply address, so commits don't expose a real one. */
+  email: string
+  /** Where the token came from: Shifty's own sign-in or the GitHub CLI */
+  source: 'app' | 'gh'
+}
+
+export interface DeviceCode {
+  userCode: string
+  verificationUri: string
+  deviceCode: string
+  interval: number
+  expiresIn: number
+}
+
+export interface RepoInfo {
+  fullName: string
+  private: boolean
+  cloneUrl: string
+  htmlUrl: string
+  defaultBranch: string
+  description: string | null
+  /** Last push, ms */
+  updatedAt: number
+}
+
+export type ChangeKind = 'added' | 'modified' | 'deleted'
+export interface GitChange {
+  path: string
+  kind: ChangeKind
+}
+export interface GitCommit {
+  oid: string
+  message: string
+  author: string
+  email?: string
+  /** GitHub picture of the author, when known */
+  avatarUrl?: string
+  time: number
+}
+export interface GitState {
+  /** 'none': not a repo; 'outer': the folder is inside another repo (shown, not managed) */
+  repo: 'none' | 'outer' | 'own'
+  outerRoot?: string
+  branch?: string
+  remoteUrl?: string
+  /** owner/name when the remote is on github.com */
+  github?: string
+  hasCommits?: boolean
+  changes: GitChange[]
+  /** Commits not yet on GitHub / on GitHub but not here (as of the last fetch) */
+  ahead: number
+  behind: number
+}
+export type SyncResult = { pulled: number; pushed: number } | { conflict: string[] }

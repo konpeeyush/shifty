@@ -9,6 +9,7 @@ interface Props {
   visible: boolean
   onNewProject: () => void
   onOpenFolder: () => void
+  onOpenGitHub: () => void
   onOpen: (root: string) => void
 }
 
@@ -96,7 +97,7 @@ function Preview({ p }: { p: RecentProject }) {
 }
 
 /** Home: recent local projects (Paper-style dashboard), new project, open folder. */
-export function Home({ visible, onNewProject, onOpenFolder, onOpen }: Props) {
+export function Home({ visible, onNewProject, onOpenFolder, onOpenGitHub, onOpen }: Props) {
   const [recents, setRecents] = useState<RecentProject[] | null>(null)
   const [query, setQuery] = useState('')
   const [mode, setMode] = useState<'grid' | 'list'>(() => (localStorage.getItem('homeMode') as 'grid' | 'list') || 'grid')
@@ -188,8 +189,12 @@ export function Home({ visible, onNewProject, onOpenFolder, onOpen }: Props) {
           <Icon name="folder" size={15} />
           Open folder…
         </button>
+        <button className="home-nav-item" onClick={onOpenGitHub}>
+          <Icon name="github" size={15} />
+          Open from GitHub…
+        </button>
         <span className="spacer" />
-        <div className="home-foot dim">Projects are folders on this Mac. Nothing is uploaded.</div>
+        <div className="home-foot dim">Projects are folders on this Mac. Only projects you put on GitHub are uploaded, to your own account.</div>
       </nav>
 
       <main className="home-main">
@@ -223,6 +228,10 @@ export function Home({ visible, onNewProject, onOpenFolder, onOpen }: Props) {
               <button className="btn big" onClick={onOpenFolder}>
                 <Icon name="folder" size={16} />
                 Open folder…
+              </button>
+              <button className="btn big" onClick={onOpenGitHub}>
+                <Icon name="github" size={16} />
+                Open from GitHub…
               </button>
             </div>
           </div>
