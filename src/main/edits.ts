@@ -173,20 +173,34 @@ async function applyEditsNow(root: string, file: string, ops: EditOp[]): Promise
 }
 
 /**
- * A bookkeeping change that isn't an undo step (e.g. giving a layer a node id). The nearest undo
- * and redo entries for the file are updated to include it, so the history still matches the file.
+ * A bookkeeping change that isn't an undo step (e.g. giving a layer a node id). `fn` changes the
+ * file; `snap` makes the same change to an older or newer version of it where it still applies.
+ * Every undo and redo snapshot of the file gets it, so undo/redo keep the change and the history
+ * still matches the file.
  */
-export const quietEdit = (root: string, file: string, fn: (html: string) => string) =>
+export const quietEdit = (root: string, file: string, fn: (html: string) => string, snap: (html: string) => string = (h) => h) =>
   serial(async () => {
     const p = abs(root, file)
     const before = await fs.readFile(p, 'utf8')
     const after = fn(before)
     if (after === before) return
     await fs.writeFile(p, after)
-    // The nearest entry that touches this file is the one whose snapshot must match the disk.
-    const nearest = (stack: Entry[]) => [...stack].reverse().find((e) => e.files.some((f) => f.file === file))
-    for (const f of nearest(undoStack)?.files ?? []) if (f.file === file && f.after === before) f.after = after
-    for (const f of nearest(redoStack)?.files ?? []) if (f.file === file && f.before === before) f.before = after
+    // Walk away from the present: each entry's far side is the next entry's near side.
+    const rewrite = (stack: Entry[], near: 'after' | 'before', far: 'after' | 'before') => {
+      let from = before
+      let to = after
+      for (let i = stack.length - 1; i >= 0; i--) {
+        const f = stack[i].files.find((x) => x.file === file)
+        if (!f) continue
+        if (f[near] !== from) return // the chain is broken; step() will report it as before
+        f[near] = to
+        from = f[far]
+        to = snap(f[far])
+        f[far] = to
+      }
+    }
+    rewrite(undoStack, 'after', 'before')
+    rewrite(redoStack, 'before', 'after')
   })
 
 /** Runs `fn` in the same queue as edits (for other writers of design files, e.g. instance sync). */

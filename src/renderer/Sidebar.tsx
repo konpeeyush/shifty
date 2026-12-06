@@ -86,10 +86,18 @@ export function Sidebar({ project, width, collapsed, onCollapsed }: Props) {
     setAgentTarget(targetOf(sessions, active, agents)?.agent ?? defaultAgent(agents))
   }, [sessions, active, agents])
 
+  /** When each tab was started, so an Ask right after waits for the agent to come up. */
+  const starting = useRef(new Map<string, number>())
+
   /** Opens a new tab running `agent`, numbered after the other tabs of that agent. */
   const spawn = (agent: string, prompt?: string) => {
     const key = newKey(agent)
-    setSessions((ss) => [...ss, { key, agent, prompt, n: Math.max(0, ...ss.filter((x) => x.agent === agent).map((x) => x.n)) + 1 }])
+    const cur = stateRef.current.sessions
+    const session = { key, agent, prompt, n: Math.max(0, ...cur.filter((x) => x.agent === agent).map((x) => x.n)) + 1 }
+    starting.current.set(key, Date.now())
+    // Seen at once by an Ask that is still on its way (state only updates on the next render).
+    stateRef.current = { ...stateRef.current, sessions: [...cur, session], active: key }
+    setSessions((ss) => [...ss, session])
     setActive(key)
     onCollapsed(false)
     return key
@@ -102,20 +110,27 @@ export function Sidebar({ project, width, collapsed, onCollapsed }: Props) {
     const onAsk = async (e: Event) => {
       const detail = (e as CustomEvent<{ text: string; selection: Selection | null; selections?: Selection[]; files?: string[] }>).detail
       const { text, selection, selections } = detail
-      const { sessions: ss, active: act, agents: ag } = stateRef.current
       const list = selections?.length ? selections : selection ? [selection] : []
       const message = list.length ? `${await describe(list)} ${text}` : text
+      // Read the tabs after the await: another Ask may have started one meanwhile.
+      const { sessions: ss, active: act, agents: ag } = stateRef.current
       const files = [...new Set([...list.map((s) => s.file), ...(detail.files ?? [])])]
       // Version history: keep how things looked before the agent starts changing them.
       window.api.snapshot('before-agent').catch(() => undefined)
       const current = targetOf(ss, act, ag)
       if (current) {
         const id = ptyId(current)
-        if (message.includes('\n')) {
-          // Several lines (e.g. review comments): a bracketed paste keeps them in one prompt.
-          window.api.ptyInput(id, `\x1b[200~${message}\x1b[201~`)
-          window.setTimeout(() => window.api.ptyInput(id, '\r'), 150)
-        } else window.api.ptyInput(id, message + '\r')
+        const type = () => {
+          if (message.includes('\n')) {
+            // Several lines (e.g. review comments): a bracketed paste keeps them in one prompt.
+            window.api.ptyInput(id, `\x1b[200~${message}\x1b[201~`)
+            window.setTimeout(() => window.api.ptyInput(id, '\r'), 150)
+          } else window.api.ptyInput(id, message + '\r')
+        }
+        // A tab started a moment ago may not be running yet: give the agent time to start.
+        const fresh = starting.current.get(current.key)
+        if (fresh && Date.now() - fresh < 4000) window.setTimeout(type, 4000 - (Date.now() - fresh))
+        else type()
         setActive(current.key)
         for (const f of files) markFrame(f, current.agent, true)
         onCollapsed(false)

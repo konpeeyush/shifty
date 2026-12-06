@@ -22,7 +22,8 @@ let state: MenuState = {
 }
 
 export function buildMenu(getWin: () => BrowserWindow | null, checkForUpdates: () => void) {
-  const send = (id: string) => getWin()?.webContents.send('menu:command', id)
+  /** `byKey`: a shortcut fired it (not a click), so the renderer may have handled the key already. */
+  const send = (id: string, byKey = false) => getWin()?.webContents.send('menu:command', id, byKey)
 
   /** An item the renderer runs. `key` is shown, and registered only when the renderer doesn't handle it. */
   const cmd = (id: string, label: string, key?: string, opts: Partial<MenuItemConstructorOptions> & { own?: boolean; needs?: 'canvas' | 'project' } = {}): MenuItemConstructorOptions => {
@@ -33,7 +34,7 @@ export function buildMenu(getWin: () => BrowserWindow | null, checkForUpdates: (
       accelerator: key,
       registerAccelerator: own ?? false,
       enabled: needs === 'canvas' ? state.canvas : state.project,
-      click: () => send(id),
+      click: (_item, _win, e) => send(id, !!e.triggeredByAccelerator),
       ...rest
     }
   }

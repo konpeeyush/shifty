@@ -94,7 +94,8 @@ function findBody(n: Node): Element | null {
  * overrides (or a fresh instance when `old` is null), with links rebased for a file `depth` deep.
  */
 export function buildInstance(main: string, name: string, old: string | null, depth: number): string {
-  // Node ids belong to the main's layers; instances are copies, so they don't carry them.
+  // Node ids belong to the main's layers; instances are copies, so they don't carry them (an
+  // instance keeps only ids given to its own layers, see merge).
   const src = rebaseLinks(stripNodeIds(main.trim()), 1, depth)
   const nf = parseFragment(src, { sourceCodeLocationInfo: true })
   const nroot = kids(nf as unknown as Element)[0]
@@ -117,6 +118,8 @@ export function buildInstance(main: string, name: string, old: string | null, de
     if (o) {
       for (const t of tokens) if (t.startsWith('attr:')) setA(t.slice(5), attr(o, t.slice(5)))
       if (root) for (const a of ROOT_ATTRS) if (attr(o, a) !== undefined) setA(a, attr(o, a))
+      // A node id given to this instance's layer (Ask, Copy) stays when the instance is rebuilt.
+      if (attr(o, 'data-node') !== undefined) setA('data-node', attr(o, 'data-node'))
       if (!root && tokens.size) setA('data-override', attr(o, 'data-override'))
       // Style: the main's, with the instance's own properties on top.
       const ostyle = parseStyle(attr(o, 'style') ?? '')

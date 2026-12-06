@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto'
 import { parse } from 'parse5'
 import type { DefaultTreeAdapterMap } from 'parse5'
 import { quietEdit } from './edits'
-import { locate, setAttribute } from './patch'
+import { locate, parseStyle, setAttribute } from './patch'
 
 /**
  * Node ids: a short `data-node="n7k2"` on an element, added when the user hands that element to
@@ -65,6 +65,8 @@ export async function ensureNodeIds(root: string, items: { file: string; selecto
   const byFile = new Map<string, number[]>()
   items.forEach((it, i) => byFile.set(it.file, [...(byFile.get(it.file) ?? []), i]))
   for (const [file, idx] of byFile) {
+    /** What each newly tagged layer looked like, to find it again in undo/redo snapshots. */
+    const tagged: { selector: string; id: string; sig: string }[] = []
     await quietEdit(root, file, (html) => {
       let out = html
       for (const i of idx) {
@@ -83,12 +85,30 @@ export async function ensureNodeIds(root: string, items: { file: string; selecto
         counts.set(id, 1)
         out = setAttribute(out, items[i].selector, NODE_ATTR, id)
         ids[i] = id
+        tagged.push({ selector: items[i].selector, id, sig: signature(el) })
+      }
+      return out
+    }, (html) => {
+      // Undo/redo snapshots: the same id, only where the same layer is at that spot.
+      let out = html
+      for (const t of tagged) {
+        if (out.includes(t.id)) continue
+        try {
+          const el = locate(out, t.selector)
+          if (attr(el, NODE_ATTR) || signature(el) !== t.sig) continue
+          out = setAttribute(out, t.selector, NODE_ATTR, t.id)
+        } catch {
+          // not in this version
+        }
       }
       return out
     })
   }
   return ids
 }
+
+/** Identifies a layer across versions of its file: tag, layer name and number of child layers. */
+const signature = (el: Element) => `${el.tagName}|${attr(el, 'layer-name') ?? ''}|${kids(el).length}`
 
 /** Layer name the way the canvas shows it: layer-name, else a description of the element. */
 function nameOf(el: Element): string {
@@ -175,11 +195,9 @@ async function tokenValues(root: string) {
 export function formatNode(id: string, found: Found[], part?: 'html' | 'css'): string {
   if (!found.length) return `canvas: no layer has node id "${id}" (it may have been deleted).`
   const f = found[0]
-  const css = f.style
-    .split(';')
-    .map((d) => d.trim())
-    .filter(Boolean)
-    .map((d) => `${d};`)
+  // parseStyle keeps url(…;…) and quoted values whole.
+  const css = parseStyle(f.style)
+    .map(([p, v]) => `${p}: ${v};`)
     .join('\n')
   if (part === 'html') return f.html
   if (part === 'css') return css

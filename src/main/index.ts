@@ -757,13 +757,13 @@ async function trashFrame(file: string): Promise<boolean> {
   return true
 }
 
+/** The node id on an element's start tag, if it has one. */
+const nodeIdIn = (html?: string) => (html ? /^<[^>]*\sdata-node=["']([^"']+)/i.exec(html)?.[1] : undefined)
+
 /**
  * Writes .canvas/selection.json for the agent; removes it when nothing is selected.
  * One layer: its fields at the top level. Several: `{ count, items: [...] }`.
  */
-/** The node id on an element's start tag, if it has one. */
-const nodeIdIn = (html?: string) => (html ? /^<[^>]*\sdata-node=["']([^"']+)/i.exec(html)?.[1] : undefined)
-
 async function writeSelection(sel: Selection | Selection[] | null) {
   if (!project) return
   const p = join(project.root, '.canvas', 'selection.json')

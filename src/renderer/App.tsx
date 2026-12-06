@@ -13,7 +13,7 @@ import {
   type NodeInfo,
   type ExportFormat
 } from '../shared/types'
-import { childLayout, onFrameReady, parentSelector, queryNode } from './bridge'
+import { childLayout, framePins, onFrameReady, parentSelector, queryNode } from './bridge'
 import { Canvas } from './Canvas'
 import { LayersPanel } from './LayersPanel'
 import { Sidebar } from './Sidebar'
@@ -554,9 +554,19 @@ export function App() {
   const sendComments = async (list: Comment[]) => {
     if (!list.length) return
     const frameName = (f: string) => allFrames.find((x) => x.file === f)?.name ?? f
-    // Commented layers go by node id, which survives the agent's edits to the file.
+    // Commented layers go by node id, which survives the agent's edits to the file. A comment's
+    // saved selector may be out of date, so the frame first re-finds the layer (by its path); a layer
+    // it can't confirm gets no id, and the message keeps the selector and path instead.
     const pinned = list.filter((c) => c.selector)
-    const ids = pinned.length ? await window.api.nodeIds(pinned.map((c) => ({ file: c.file, selector: c.selector! }))).catch(() => pinned.map(() => null)) : []
+    const where = new Map<string, string>()
+    for (const file of new Set(pinned.map((c) => c.file))) {
+      const items = pinned.filter((c) => c.file === file)
+      const res = await framePins(file, items.map((c) => ({ id: c.id, selector: c.selector, path: c.path, snippet: c.snippet }))).catch(() => null)
+      for (const r of res ?? []) if (r.found && r.selector) where.set(r.id, r.selector)
+    }
+    const sure = pinned.filter((c) => where.has(c.id))
+    const got = sure.length ? await window.api.nodeIds(sure.map((c) => ({ file: c.file, selector: where.get(c.id)! }))).catch(() => sure.map(() => null)) : []
+    const ids = pinned.map((c) => (sure.includes(c) ? got[sure.indexOf(c)] : null))
     const lines = list.map((c) => {
       const id = c.selector ? ids[pinned.indexOf(c)] : null
       const where = !c.selector
@@ -769,8 +779,8 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey, true)
   }, [])
 
-  const runMenu = useRef<(id: string) => void>(() => {})
-  runMenu.current = (id: string) => {
+  const runMenu = useRef<(id: string, byKey?: boolean) => void>(() => {})
+  runMenu.current = (id: string, byKey = false) => {
     // Always available
     if (id === 'whatsNew') return setWhatsNew(true)
     if (id === 'newProject') return setNewProject(true)
@@ -780,11 +790,15 @@ export function App() {
     if (id === 'leftSidebar') return setLeftCollapsed(!leftCollapsed)
     if (id === 'agentPanel') return setCollapsed(!agentsCollapsed)
     if (id === 'history') return setHistoryOpen(!historyOpen)
-    // The rest act on the canvas, and not while typing (the key may have come from a text field).
-    // On macOS, keys a frame doesn't handle (typing into a text layer, or in Present) still reach the
-    // menu, and the app can't see them: nothing acts while focus is inside a frame or Present is open.
-    if (home || stageModeRef.current !== 'canvas' || isTyping(document.activeElement)) return
-    if (presenting || document.activeElement?.tagName === 'IFRAME') return
+    // The rest act on the canvas.
+    if (home || stageModeRef.current !== 'canvas') return
+    // A shortcut (not a click) may come from a key meant for something else. On macOS, keys nothing
+    // handled reach the menu: typing in a text field or the terminal, inside a frame (editing a
+    // text layer, Present), or with a context menu open. The app can't see keys inside frames.
+    if (byKey) {
+      if (isTyping(document.activeElement) || presenting || document.activeElement?.tagName === 'IFRAME') return
+      if (document.querySelector('.context-menu')) return
+    }
     if (['rulers', 'grids', 'zoomIn', 'zoomOut', 'zoomFit', 'zoom100'].includes(id)) {
       return void window.dispatchEvent(new CustomEvent('shifty:canvas-command', { detail: id }))
     }
@@ -817,11 +831,13 @@ export function App() {
   }
   useEffect(
     () =>
-      window.api.onMenuCommand((id) => {
-        // Give the key handlers a moment to mark the key as handled.
+      window.api.onMenuCommand((id, byKey) => {
+        // A click runs at once. A shortcut waits a moment for the key handlers to mark the key as
+        // handled: if they did, it was that same key press and is dropped.
+        if (!byKey) return runMenu.current(id)
         setTimeout(() => {
           if (performance.now() - lastHandledKey.current < 250) return
-          runMenu.current(id)
+          runMenu.current(id, true)
         }, 30)
       }),
     []

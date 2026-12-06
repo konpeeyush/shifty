@@ -437,7 +437,8 @@ export function useEditing({ project, selection, selections, select, selectMany,
       const resolved = await resolveRefs(raw)
       if (resolved === 'missing') return fail('The copied layer no longer exists, so there is nothing to paste.')
       raw = resolved ?? raw
-      const html = /^<[a-z]/i.test(raw) ? raw : `<div>${raw.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</div>`
+      // Pasted layers are new: they never bring node ids (paste to replace included).
+      const html = /^<[a-z]/i.test(raw) ? stripIds(raw) : `<div>${raw.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</div>`
       const tag = /^<([a-z0-9-]+)/i.exec(html)![1].toLowerCase()
       flush(sel.file)
       if (!sel.node) {
