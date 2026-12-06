@@ -312,7 +312,7 @@ export function Sidebar({ project, width, collapsed, onCollapsed }: Props) {
                 }}
                 style={{ '--agent': a.color ?? 'var(--text)' } as React.CSSProperties}
               >
-                <AgentIcon id={id} size={16} />
+                <AgentIcon id={id} size={22} />
                 {count > 1 ? <span className="rail-count">{count}</span> : count === 1 ? <span className="rail-dot" /> : null}
               </button>
             )
