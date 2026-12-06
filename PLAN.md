@@ -527,6 +527,77 @@ selection, collapsible) · agent terminal sidebar.
 - Version history (local snapshots; git only when the user asks).
 - Out of scope: multiplayer, plugin store (the agent covers plugins).
 
+## GitHub collaboration (decided 2026-12-06, branch feat/github-collab)
+Collaboration goes through the user's GitHub, not a Shifty server: a project can be a GitHub
+repo; collaborators, history, branches and review come from GitHub. No backend, no hosting.
+
+Decisions (with the user):
+- Everyone collaborating has a GitHub account (Shifty users already run CLI agents).
+- Sync is manual, like VS Code's Source Control: a panel lists what changed, "Save version"
+  commits, "Sync" pulls and pushes. Diffs and conflicts are shown to the user, on the canvas.
+- Comments become GitHub Issues (label `shifty-comment`, the pin's file/node/branch/commit in a
+  hidden HTML comment in the body). Replies = issue comments, resolve = close. Never in the repo,
+  so comments never conflict.
+- Node ids on every layer, in GitHub-linked projects only, added by "Save version" just before
+  the commit (local projects keep ids "on use"). 6 characters there (`n` + 5), so layers added
+  on two machines don't collide. Agents' rules don't change (keep ids, don't add them).
+
+Technical choices:
+- Git engine: isomorphic-git (pure JS; no git install needed on any platform). Its merge takes
+  a custom `mergeDriver`, which is where the per-layer (node id) merge goes. No LFS.
+- Sign-in: GitHub OAuth device flow (code shown in the app, confirmed in the browser; needs only
+  a public client id, no Shifty server). Falls back to the GitHub CLI's token (`gh auth token`)
+  when it's installed and signed in. Token kept encrypted with Electron safeStorage.
+- What's committed: design/, components/, tokens.css, DESIGN.md, assets/, agent rules. Not
+  committed: `.canvas/` state (selection, history snapshots, comments.json) via `.gitignore`.
+- Only a project whose folder is the repo root is managed; a project inside another repo shows
+  that and stays local.
+
+Build order:
+1. Git + GitHub core: sign in/out, status of changed files, Save version (commit), Sync
+   (fetch, merge, push), history list. Source Control panel in the left sidebar. "Publish to
+   GitHub" for a local project (create the repo, push).
+2. New project → "Create on GitHub" (private/public); Home → "Open from GitHub" (clone).
+3. Node ids on Save version; per-layer diff ("Button › padding 12 → 16") with the changed
+   layers highlighted on the canvas; node-id merge driver; conflicts resolved on the canvas
+   (mine / theirs / per property).
+4. Comments as GitHub Issues.
+5. Branches: create/switch, compare two branches side by side on the canvas, open a PR.
+6. "Publish preview" to GitHub Pages for people without Shifty (view only).
+
+Progress:
+- [x] Phase 1 core (2026-12-06, uncommitted on feat/github-collab): `src/main/github.ts` (sign-in
+  via device flow or the GitHub CLI's token, encrypted token, repo create/list),
+  `src/main/git.ts` (status, Save version, Sync with fetch/merge/push, Publish, clone),
+  Source tab in the left sidebar (`SourceControl.tsx`). Tested offline against a local git
+  HTTP server: publish, clone, both-way sync, real merge, fast-forward, different-line
+  auto-merge, same-line conflict left untouched, sync refused with unsaved changes. Checked
+  in the app: Publish view, repo view, live change list, Save version.
+- [x] Registered Shifty's GitHub OAuth app (device flow on, tokens don't expire); its client id
+  `Ov23liazNvgqT3gSQTXj` is built into `GITHUB_CLIENT_ID` (2026-12-06). `SHIFTY_NO_GH_CLI=1` ignores
+  the GitHub CLI's login, to try the sign-in as a new user would.
+- [x] Phase 2 (2026-12-06, uncommitted): New project → Save to "This computer" / "GitHub"
+  (private/public; creates the repo named after the folder and pushes the first version; if
+  GitHub refuses, the project stays local with a notice). Home and File menu → "Open from
+  GitHub…" (your repos, newest push first, search; downloads into a folder you pick and opens
+  it). An empty repo's first version goes to its default branch. The account moved to the
+  bottom of a VS Code-style icon rail (sidebar 304px).
+- [x] Source control polish (2026-12-06, uncommitted): sidebar header shows the view's name;
+  Changes and Versions are collapsible; file-type icons; click a change to see it (frames side
+  by side, last saved vs now, served from `canvas://githead/`; Code tab = line diff); Discard per
+  file; branch bar at the bottom with switcher, "New branch…", ahead/behind and a GitHub link.
+  Sync fetches every branch. New project's "Save to GitHub" signs in inline (no note below).
+- [x] Phase 4, comments as GitHub Issues (2026-12-06, uncommitted): `src/main/commentsSync.ts`.
+  In a GitHub-linked project a new comment becomes an issue labelled `shifty-comment` (pin in a
+  hidden `<!-- shifty-comment {...} -->` in the body, a readable "On X in Y" line above it);
+  Resolve/Reopen close/reopen it, editing updates it, Delete closes it as "not planned"; replies
+  are issue comments. Issues are pulled on project open, after Sync and when the Comments panel
+  opens (text, state, replies and collaborators' new comments follow GitHub). Offline posts are
+  marked pending and retried. Existing local comments: a banner offers Share / Keep local.
+  `comments.json` stays each person's local copy (git-ignored). Send to agent includes replies
+  and the issue number. Tested against an in-memory GitHub (18 checks) and visually.
+- [x] Tried Publish and Sync against real GitHub (user, 2026-12-06).
+
 ## Session log
 - 2026-11-28 → 29: Steps 1–5 built and committed (see Status). Last commits: 517c108 agent
   rules split, 7d16ede agent activity overlay + polish, 64dc1ef plan. Uncommitted at end:
