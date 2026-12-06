@@ -612,8 +612,8 @@ Progress:
   (also what the What's new modal shows). Tag v1.4.0 runs the Release workflow (draft release);
   then add the release notes and publish.
 - [ ] Next: phase 3 (node ids on Save version, per-layer diff and merge, conflicts on the canvas),
-  phase 5 (compare branches, open a PR), phase 6 (Pages preview). Issues #28 (vector editing)
-  and #29 (shapes).
+  phase 5 (compare branches, open a PR), phase 6 (Pages preview), tracked together in issue #32.
+  Also issues #28 (vector editing) and #29 (shapes).
 
 ## Session log
 - 2026-11-28 → 29: Steps 1–5 built and committed (see Status). Last commits: 517c108 agent
