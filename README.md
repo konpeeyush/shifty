@@ -12,8 +12,11 @@
 <p align="center">
   <a href="https://github.com/konpeeyush/shifty/releases/latest">Download</a> ·
   <a href="CONTRIBUTING.md">Contributing</a> ·
-  <a href="https://github.com/sponsors/konpeeyush">Sponsor</a> ·
   <a href="LICENSE">MIT License</a>
+</p>
+
+<p align="center">
+  <a href="https://buymeacoffee.com/konpeeyush"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me a Coffee" height="48"></a>
 </p>
 
 ---
@@ -108,8 +111,8 @@ please follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 ## Support Shifty
 
 Shifty is free and open source, and it will stay that way. If it saves you time and you'd like to
-help keep it going, you can [sponsor it on GitHub](https://github.com/sponsors/konpeeyush). Starring the
-repo and sharing it help too.
+help keep it going, you can [buy me a coffee](https://buymeacoffee.com/konpeeyush). Starring the repo
+and sharing it help too.
 
 ## License
 

@@ -2414,15 +2414,7 @@ span.swatch { cursor: inherit; }
   font-variant-numeric: tabular-nums;
 }
 .star-btn:hover .star-count svg { color: #f5c518; }
-.sponsor-btn {
-  margin-right: 6px;
-  color: #f0a3cc;
-  border-color: #db61a24d;
-  background: #db61a214;
-}
-.sponsor-btn svg { color: #db61a2; }
-.sponsor-btn:hover { color: #ffd1e8; border-color: #db61a299; background: #db61a226; }
-.star-btn:not(.sponsor-btn) > svg:first-child { color: var(--text); }
+.star-btn > svg:first-child { color: var(--text); }
 .star-count svg { color: #f5c518; }
 
 /* ---------- multi-select, marquee, smart guides, rulers, layout grids, lock ---------- */

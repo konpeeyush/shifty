@@ -54,7 +54,7 @@ export function WhatsNewButton({ onClick }: { onClick: () => void }) {
   )
 }
 
-/** What's new + changelog: the latest release up top, older ones folded below, and a Sponsor link. */
+/** What's new + changelog: the latest release up top, older ones folded below, and a Buy Me a Coffee button. */
 export function WhatsNewDialog({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     if (latest) localStorage.setItem(SEEN_KEY, latest.version)
