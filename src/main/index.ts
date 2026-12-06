@@ -1420,7 +1420,7 @@ function registerIpc() {
   handle('github:stars', () => githubStars())
   handle('icons:sets', () => Object.values(iconSets()).map((s) => ({ id: s.id, label: s.label, license: s.license, count: s.names.length })))
   handle('icons:search', (_e, set: string, query: string, limit: number) =>
-    searchIcons(String(set), String(query ?? ''), Math.min(600, Number(limit) || 200)).map((name) => ({ name, svg: iconSvg(String(set), name)! }))
+    searchIcons(String(set), String(query ?? ''), Math.min(20000, Number(limit) || 200)).map((name) => ({ name, svg: iconSvg(String(set), name)! }))
   )
   handle('icons:svg', (_e, set: string, name: string, opts: { size?: number; stroke?: number; color?: string }) =>
     iconSvg(String(set), String(name), { size: Number(opts?.size) || undefined, stroke: Number(opts?.stroke) || undefined, color: opts?.color ? String(opts.color) : undefined })

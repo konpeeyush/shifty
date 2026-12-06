@@ -1182,9 +1182,18 @@ export function App() {
             projectName={project.name}
             onCollapse={() => setLeftCollapsed(true)}
             theme={<ThemeList mode={themeMode} onMode={setThemeMode} />}
-            assets={<AssetsPanel projectRoot={project.root} onInsert={insertHtmlHere} onInsertComponent={insertComponent} onOpenComponent={goToFile} />}
             source={<SourceControl key={project.root} projectName={project.name} />}
             account={() => <AccountButton />}
+            assets={
+              <AssetsPanel
+                projectRoot={project.root}
+                onInsert={insertHtmlHere}
+                onInsertComponent={insertComponent}
+                onOpenComponent={goToFile}
+                selectedLayer={selection?.node && !selection.file.startsWith('components/') ? selection.node.name : null}
+                onCreateComponent={createComponent}
+              />
+            }
             designNav={stageMode === 'design' ? <DesignNav section={designSection} onSection={setDesignSection} /> : undefined}
             pages={pages}
             page={page}
