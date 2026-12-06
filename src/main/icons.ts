@@ -104,9 +104,23 @@ export function iconSvg(setId: string, name: string, opts: IconOptions = {}): st
   )
 }
 
-/** Names matching every word of `query` (best matches first), up to `limit`. */
+/**
+ * Names matching every word of `query` (best matches first), up to `limit`. `a|b` matches either
+ * (a category's keywords); `=name` is that exact icon (recently used icons), kept in the given order.
+ */
 export function searchIcons(setId: string, query: string, limit = 120): string[] {
   const set = iconSets()[setId] ?? iconSets()[DEFAULT_SET]
+  if (query.includes('|') || query.startsWith('=')) {
+    const out = new Set<string>()
+    for (const alt of query.split('|')) {
+      const a = alt.trim()
+      if (a.startsWith('=')) {
+        if (set.get(a.slice(1))) out.add(a.slice(1))
+      } else if (a) for (const n of searchIcons(setId, a, limit)) out.add(n)
+      if (out.size >= limit) break
+    }
+    return [...out].slice(0, limit)
+  }
   const words = query.toLowerCase().split(/[\s,-]+/).filter(Boolean)
   if (!words.length) return set.names.slice(0, limit)
   const hits = set.names.filter((n) => words.every((w) => n.includes(w)))
