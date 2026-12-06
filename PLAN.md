@@ -417,12 +417,12 @@ Electron `capturePage` for screenshots.
     only offers size-like tokens in number fields; Select menus are moved and sized to stay inside
     the window (`fitPopover`).
 
-- [ ] Release 1.2.0 (2026-12-05): PRs #21 #22 #23 #25 #26 merged into main (fast-forward, so the
+- [x] Release 1.2.0 (2026-12-05): PRs #21 #22 #23 #25 #26 merged into main (fast-forward, so the
   commits keep their SHAs); CHANGELOG.md added (1.0.0 → 1.2.0). Tag v1.2.0 runs the Release workflow
   (draft release); then add the release notes and publish. Open: #19 (signing, skipped for now) and
   the #24 follow-up issue (drafted, not created yet).
-- [x] What's new, support modal, app menu (2026-12-06, uncommitted)
-  - What's new (`src/renderer/WhatsNew.tsx`): title-bar button (replaces Sponsor) + modal built
+- [x] What's new, support modal, app menu (2026-12-06, PR #27, merged)
+  - What's new (`src/renderer/WhatsNew.tsx`): title-bar button + modal built
     from CHANGELOG.md (`?raw`, split on `## `); opens once per new top changelog version
     (localStorage `shifty.whatsNewSeen`). Hero art `assets/whats-new.jpg` (generated with Codex).
   - Support modal (`src/renderer/SupportDialog.tsx`): every launch, after What's new if both;
@@ -463,6 +463,9 @@ Electron `capturePage` for screenshots.
     at the canvas's top-right (mirrors .left-float) shows the agents (idle grey, running in
     colour with a dot or count badge) and a show-panel button. Ask pill names the agent it goes to (agents.tsx `useAgentTarget`: the open
     agent tab, else the last one, else the default) with its mark and a `/` key hint.
+- [ ] Release 1.3.0 (2026-12-06): PR #27 merged into main (fast-forward). CHANGELOG 1.3.0 entry
+  (also what the What's new modal shows). Tag v1.3.0 runs the Release workflow (draft release);
+  then add the release notes and publish.
 
 ## App spec — Figma-style editor (Refero research, 2026-11-28)
 References: Figma UI3 file view (left Pages + Layers, bottom floating toolbar, right

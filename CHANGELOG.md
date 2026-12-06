@@ -3,6 +3,26 @@
 What changed in each version of Shifty. Downloads and upgrade notes are on the
 [Releases](https://github.com/konpeeyush/shifty/releases) page.
 
+## 1.3.0 (2026-12-06)
+
+### Working with your agent
+- **Node ids:** a layer you hand to the agent (Ask, Send comments, Copy) gets a short id such as `n7k2` in its HTML. The agent runs `canvas node n7k2` to get the layer's file, path, tokens, CSS and HTML, and the id stays on the layer while files change, through undo and redo too.
+- **Copy and paste by reference:** ⌘C copies a short reference to the layer rather than its whole HTML, so it's easy to paste into the agent's prompt. ⌘V on the canvas still pastes the layer. Copy as → HTML gives you the markup.
+- **Several sessions per agent:** the agent panel has tabs, and + opens another session of any agent or a plain terminal.
+- **A cleaner agent panel:** the side rail is gone. Hide the panel from its header, and a small floating pill brings it back.
+- The Ask bar names the agent it sends to, and / opens it.
+
+### App
+- **What's new** shows what changed after each update, and a support window links to the GitHub repo and Buy Me a Coffee.
+- **App menu** with File, Edit, View, Tools, Object and Help. Every menu item runs the same action as its shortcut, and checkmarks follow the app.
+- The collapsed left sidebar is now a small floating pill.
+- **Present** loads the next screens ahead of time, so clicking through a prototype doesn't wait for them to load.
+
+### Fixes
+- Asking an agent whose tab is already open sends the prompt. Claude Code used to take it as pasted text and wait for Enter.
+- Pasted layers, duplicates, component instances and exports (HTML and SVG) no longer copy node ids.
+- `canvas node` keeps `url(...)` values with semicolons, such as data URIs, in one piece.
+
 ## 1.2.0 (2026-12-05)
 
 ### Editing on the canvas
