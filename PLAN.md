@@ -463,7 +463,7 @@ Electron `capturePage` for screenshots.
     at the canvas's top-right (mirrors .left-float) shows the agents (idle grey, running in
     colour with a dot or count badge) and a show-panel button. Ask pill names the agent it goes to (agents.tsx `useAgentTarget`: the open
     agent tab, else the last one, else the default) with its mark and a `/` key hint.
-- [ ] Release 1.3.0 (2026-12-06): PR #27 merged into main (fast-forward). CHANGELOG 1.3.0 entry
+- [x] Release 1.3.0 (2026-12-06, published): PR #27 merged into main (fast-forward). CHANGELOG 1.3.0 entry
   (also what the What's new modal shows). Tag v1.3.0 runs the Release workflow (draft release);
   then add the release notes and publish.
 
