@@ -19,6 +19,10 @@
   <a href="https://buymeacoffee.com/konpeeyush"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me a Coffee" height="48"></a>
 </p>
 
+<p align="center">
+  <img src="docs/demo.gif" width="960" alt="Shifty demo: select the hero on the canvas, ask Claude Code to swap the blue sky for a sunset gradient, and the canvas updates live">
+</p>
+
 ---
 
 ## Why Shifty
