@@ -1174,45 +1174,106 @@ button.swatch { border: 0; padding: 0; cursor: pointer; }
 }
 
 .agent-head {
-  height: 40px;
+  height: 36px;
   flex-shrink: 0;
   display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 0 6px 0 6px;
+  align-items: stretch;
   border-bottom: 1px solid var(--border);
   background: var(--panel);
 }
 
+/* Flat terminal tabs: the open one joins the terminal below and is lit in its agent's colour. */
 .agent-tabs {
-  flex: 1;
+  flex: 0 1 auto;
   min-width: 0;
-  height: 100%;
   display: flex;
-  align-items: center;
-  gap: 2px;
+  align-items: stretch;
   overflow-x: auto;
   scrollbar-width: none;
 }
 
 .agent-tab {
-  height: 28px;
+  position: relative;
+  flex-shrink: 0;
+  max-width: 190px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 6px 0 12px;
+  border-right: 1px solid #ffffff12;
+  color: var(--dim);
+  font: 11.5px/1 Menlo, 'SF Mono', monospace;
+  cursor: default;
+  transition: background-color var(--t-fast), color var(--t-fast);
+}
+.agent-tab:hover { background: #ffffff08; color: var(--text); }
+.agent-tab.on { background: var(--bg); color: var(--text); }
+.agent-tab.on::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 2px;
+  background: var(--agent);
+}
+.agent-tab.on::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 -1px;
+  height: 1px;
+  background: var(--bg);
+}
+.agent-tab-icon { display: inline-flex; color: var(--agent); filter: grayscale(1); opacity: 0.6; transition: filter var(--t-fast), opacity var(--t-fast); }
+.agent-tab:hover .agent-tab-icon, .agent-tab.on .agent-tab-icon { filter: none; opacity: 1; }
+.agent-tab-label { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.agent-tab-close {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--dim);
+  opacity: 0;
+  transition: opacity var(--t-fast), background-color var(--t-fast), color var(--t-fast);
+}
+.agent-tab:hover .agent-tab-close, .agent-tab.on .agent-tab-close { opacity: 1; }
+.agent-tab-close:hover { background: #ffffff1a; color: var(--text); }
+
+.agent-new {
+  width: 36px;
   flex-shrink: 0;
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 0 4px 0 8px;
-  border-radius: 6px;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
   color: var(--dim);
-  cursor: default;
+  transition: background-color var(--t-fast), color var(--t-fast);
 }
-
-.agent-tab:hover { background: var(--hover); color: var(--text); }
-.agent-tab.on { background: #ffffff14; color: var(--text); }
-.agent-tab-icon { display: inline-flex; }
-.agent-tab-label { white-space: nowrap; }
-.agent-tab .icon-btn.tiny { width: 18px; height: 18px; opacity: 0; }
-.agent-tab:hover .icon-btn.tiny, .agent-tab.on .icon-btn.tiny { opacity: 1; }
+.agent-new:hover { background: #ffffff0a; color: var(--text); }
+.agent-head-title { display: flex; align-items: center; padding: 0 4px 0 16px; font-size: 13px; font-weight: 600; }
+.agent-hide {
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  align-self: center;
+  margin-right: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dim);
+  transition: background-color var(--t-fast), color var(--t-fast);
+}
+.agent-hide:hover { background: var(--hover); color: var(--text); }
 .icon-btn:disabled { opacity: 0.35; }
 .icon-btn.send:not(:disabled) { color: var(--text); }
 
@@ -1224,7 +1285,6 @@ button.swatch { border: 0; padding: 0; cursor: pointer; }
   flex-direction: column;
 }
 
-.agent-head[hidden] { display: none; }
 
 .agent-empty {
   flex: 1;
@@ -1303,44 +1363,70 @@ button.swatch { border: 0; padding: 0; cursor: pointer; }
 .agent-empty-hint { max-width: 300px; margin-top: 14px !important; font-size: 11px; line-height: 1.5; }
 .agent-empty-foot { max-width: 300px; margin-top: 22px !important; font-size: 11px; line-height: 1.5; text-wrap: balance; }
 
-.agent-rail {
-  width: 44px;
-  flex-shrink: 0;
+/* Collapsed agent panel: a floating pill on the canvas, mirroring .left-float. */
+.right-float {
+  position: absolute;
+  z-index: 5;
+  top: 12px;
+  right: 12px;
+  height: 38px;
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: 4px;
-  padding: 8px 0;
-  border-left: 1px solid var(--border);
+  gap: 2px;
+  padding: 0 4px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
   background: var(--panel);
+  box-shadow: 0 6px 20px #00000059;
+  animation: pop-in 180ms var(--ease-out);
 }
-
-.rail-btn {
+.stage:has(.ruler) .right-float { top: 32px; }
+.right-float-sep { width: 1px; height: 18px; margin: 0 5px; background: var(--border); }
+.right-float .icon-btn { width: 30px; height: 30px; border-radius: 7px; color: var(--dim); }
+.right-float .icon-btn:hover { background: var(--hover); color: var(--text); }
+/* Idle agents sit in grey; running ones show their own colour. */
+.float-agent {
   position: relative;
-  width: 32px;
-  height: 32px;
+  width: 30px;
+  height: 30px;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 0;
   border: 0;
-  border-radius: 8px;
+  border-radius: 7px;
   background: transparent;
-  color: var(--dim);
-  cursor: default;
+  color: var(--agent, var(--dim));
+  transition: background-color var(--t-fast);
 }
-
-.rail-btn:hover { background: var(--hover); }
-.rail-btn.on { background: #ffffff1a; box-shadow: inset 2px 0 0 var(--accent); }
+.float-agent > :first-child { filter: grayscale(1); opacity: 0.55; transition: filter var(--t-fast), opacity var(--t-fast); }
+.float-agent:hover > :first-child, .float-agent.running > :first-child { filter: none; opacity: 1; }
+.float-agent:hover { background: var(--hover); }
+.float-agent .rail-dot { right: 2px; bottom: 2px; }
+.float-agent .rail-count { right: -4px; bottom: -3px; }
 
 .rail-dot {
   position: absolute;
-  right: 4px;
-  bottom: 4px;
-  width: 6px;
-  height: 6px;
+  right: 3px;
+  bottom: 3px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
   background: #3dd68c;
+  box-shadow: 0 0 0 2px var(--panel);
+}
+.rail-count {
+  position: absolute;
+  right: -3px;
+  bottom: -2px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: #3dd68c;
+  color: #0b2416;
+  font: 600 9px/15px Menlo, monospace;
+  text-align: center;
   box-shadow: 0 0 0 2px var(--panel);
 }
 
@@ -1407,14 +1493,14 @@ button.swatch { border: 0; padding: 0; cursor: pointer; }
 .agent-tab { animation: fade-in 180ms var(--ease-out); }
 
 /* Hover / state transitions on controls. */
-.btn, .tool, .icon-btn, .rail-btn, .seg button, .page-row, .layer-row, .agent-tab, .agent-card,
+.btn, .tool, .icon-btn, .float-agent, .seg button, .page-row, .layer-row, .agent-tab, .agent-card,
 .select-trigger, .field, .menu-item, .select-option, .checkbox-box, .align-dot::after {
   transition: background-color var(--t-fast) ease, border-color var(--t-fast) ease, color var(--t-fast) ease,
     box-shadow var(--t-fast) ease, opacity var(--t-fast) ease;
 }
 .align-dot::after { transition: width var(--t-fast) var(--ease-out), height var(--t-fast) var(--ease-out), background-color var(--t-fast); }
-.tool:active, .icon-btn:active, .rail-btn:active, .btn:active { scale: 0.96; }
-.tool, .icon-btn, .rail-btn, .btn { transition-property: background-color, border-color, color, box-shadow, opacity, scale; }
+.tool:active, .icon-btn:active, .float-agent:active, .btn:active { scale: 0.96; }
+.tool, .icon-btn, .float-agent, .btn { transition-property: background-color, border-color, color, box-shadow, opacity, scale; }
 .chevron { transition: transform 160ms var(--ease-out); }
 .rail-dot { animation: fade-in 200ms var(--ease-out); }
 
@@ -1750,7 +1836,7 @@ button.swatch { border: 0; padding: 0; cursor: pointer; }
   .frame-preset,
   .agent-card,
   .home-nav-item,
-  .rail-btn,
+  .float-agent,
   .align-dot,
   .swatch,
   .chip-x,
@@ -1831,33 +1917,50 @@ span.swatch { cursor: inherit; }
   align-items: center;
   animation: pop-in 140ms var(--ease-out);
 }
+/* Dark glass control that names the agent the message goes to. */
 .ask-pill {
-  height: 26px;
+  height: 28px;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 0 10px 0 8px;
-  border: 1px solid var(--border);
-  border-radius: 13px;
-  background: #1e1e1eee;
+  gap: 7px;
+  padding: 0 5px 0 9px;
+  border: 1px solid #ffffff1f;
+  border-radius: 9px;
+  background: #161616f0;
+  backdrop-filter: blur(8px);
   color: var(--text);
   font: inherit;
   font-size: 12px;
-  box-shadow: 0 4px 14px #00000066;
+  font-weight: 500;
+  white-space: nowrap;
+  box-shadow: inset 0 1px 0 #ffffff12, 0 1px 1px #00000066, 0 10px 24px -8px #000000cc;
+  transition: border-color var(--t-fast), background-color var(--t-fast);
 }
-.ask-pill:hover { border-color: var(--accent); }
-.ask-pill .hgi, .ask-pill svg { color: #c9a7ff; }
+.ask-pill:hover { border-color: #ffffff3d; background: #1c1c1cf2; }
+.ask-mark { display: inline-flex; flex-shrink: 0; }
+.ask-key {
+  min-width: 16px;
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 4px;
+  border: 1px solid #ffffff1f;
+  border-radius: 4px;
+  background: #ffffff0a;
+  color: var(--dim);
+  font: 10px/1 Menlo, monospace;
+}
 .ask-bar.open {
-  width: 340px;
-  height: 34px;
-  gap: 6px;
-  padding: 0 4px 0 10px;
-  border: 1px solid var(--accent);
-  border-radius: 10px;
-  background: #1e1e1e;
-  box-shadow: 0 8px 24px #00000080;
+  width: 360px;
+  height: 36px;
+  gap: 8px;
+  padding: 0 4px 0 11px;
+  border: 1px solid #ffffff2e;
+  border-radius: 11px;
+  background: #161616;
+  box-shadow: inset 0 1px 0 #ffffff12, 0 0 0 3px #0d99ff26, 0 16px 40px -12px #000000dd;
 }
-.ask-bar.open .ask-icon { color: #c9a7ff; }
 .ask-bar input {
   flex: 1;
   min-width: 0;
@@ -1876,7 +1979,7 @@ span.swatch { cursor: inherit; }
   justify-content: center;
   padding: 0;
   border: 0;
-  border-radius: 7px;
+  border-radius: 8px;
   background: var(--accent);
   color: white;
 }

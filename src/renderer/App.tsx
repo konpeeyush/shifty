@@ -31,6 +31,7 @@ import { UpdateNotice } from './UpdateNotice'
 import mark from './assets/mark.svg?raw'
 import { StarButton } from './StarButton'
 import { SupportDialog } from './SupportDialog'
+import { agentInfo, useAgentTarget } from './agents'
 import { WhatsNewButton, WhatsNewDialog, whatsNewUnseen } from './WhatsNew'
 import { useFrameAgents } from './agentActivity'
 import { placeAt, isContainer } from './placement'
@@ -317,11 +318,9 @@ export function App() {
 
   // ---------- insert tools, images, ask ----------
 
-  const AGENT_NAMES: Record<string, string> = { claude: 'Claude', codex: 'Codex', gemini: 'Gemini', aider: 'Aider', opencode: 'opencode' }
-  const [agentName, setAgentName] = useState('the agent')
-  useEffect(() => {
-    window.api.detectAgents().then((a) => a[0] && setAgentName(AGENT_NAMES[a[0]] ?? a[0]))
-  }, [])
+  // Who the Ask bar and comments go to (the sidebar keeps it up to date).
+  const agentTarget = useAgentTarget()
+  const agentName = agentTarget ? agentInfo(agentTarget).short : 'the agent'
 
   const RECT = '<div layer-name="Rectangle" style="width: 120px; height: 120px; background: #d9d9d9; flex-shrink: 0;"></div>'
   const TEXT = '<div layer-name="Text" style="font-size: 16px;">Text</div>'

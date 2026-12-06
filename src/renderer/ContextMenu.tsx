@@ -19,14 +19,16 @@ interface Props {
   y: number
   items: MenuItem[]
   onClose: () => void
+  /** x is the menu's right edge (opens to the left of x) */
+  alignRight?: boolean
 }
 
 /** Figma-style context menu: portal, clamped to the window, hover submenus, Esc to close. */
-export function ContextMenu({ x, y, items, onClose }: Props) {
-  return createPortal(<MenuList x={x} y={y} items={items} onClose={onClose} root />, document.body)
+export function ContextMenu({ x, y, items, onClose, alignRight }: Props) {
+  return createPortal(<MenuList x={x} y={y} items={items} onClose={onClose} alignRight={alignRight} root />, document.body)
 }
 
-function MenuList({ x, y, items, onClose, root, anchor }: Props & { root?: boolean; anchor?: DOMRect }) {
+function MenuList({ x, y, items, onClose, root, anchor, alignRight }: Props & { root?: boolean; anchor?: DOMRect }) {
   const ref = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState({ left: x, top: y })
   const [sub, setSub] = useState<{ index: number; rect: DOMRect } | null>(null)
@@ -39,7 +41,7 @@ function MenuList({ x, y, items, onClose, root, anchor }: Props & { root?: boole
     if (!el) return
     const w = el.offsetWidth
     const h = el.offsetHeight
-    let left = x
+    let left = alignRight ? x - w : x
     let top = y
     if (anchor) {
       left = anchor.right + w > window.innerWidth - 8 ? anchor.left - w : anchor.right - 2
@@ -49,7 +51,7 @@ function MenuList({ x, y, items, onClose, root, anchor }: Props & { root?: boole
       left: Math.max(8, Math.min(left, window.innerWidth - w - 8)),
       top: Math.max(8, Math.min(top, window.innerHeight - h - 8))
     })
-  }, [x, y, anchor])
+  }, [x, y, anchor, alignRight])
 
   useEffect(() => {
     if (!root) return

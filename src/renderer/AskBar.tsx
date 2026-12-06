@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Icon } from './icons'
+import { AgentIcon, agentInfo, useAgentTarget } from './agents'
 
 interface Props {
   /** Canvas-relative position of the pill's top-RIGHT corner */
@@ -17,6 +18,16 @@ export function AskBar({ x, y, agentName, onAsk }: Props) {
   const [open, setOpen] = useState(false)
   const [text, setText] = useState('')
   const input = useRef<HTMLInputElement>(null)
+  // The pill names the agent that will get the message (the open agent tab, else the default).
+  const target = useAgentTarget()
+  const who = target ? agentInfo(target).short : agentName
+  const mark = target ? (
+    <span className="ask-mark" style={{ color: agentInfo(target).color ?? 'var(--text)' }}>
+      <AgentIcon id={target} size={14} />
+    </span>
+  ) : (
+    <Icon name="sparkles" size={14} className="ask-mark" />
+  )
 
   useEffect(() => {
     const focus = () => setOpen(true)
@@ -45,11 +56,11 @@ export function AskBar({ x, y, agentName, onAsk }: Props) {
     >
       {open ? (
         <>
-          <Icon name="sparkles" size={14} className="ask-icon" />
+          {mark}
           <input
             ref={input}
             value={text}
-            placeholder={`Ask ${agentName} to change this…`}
+            placeholder={`Ask ${who} to change this…`}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter') submit()
@@ -65,9 +76,10 @@ export function AskBar({ x, y, agentName, onAsk }: Props) {
           </button>
         </>
       ) : (
-        <button className="ask-pill" title="Ask the agent about this selection (/)" onClick={() => setOpen(true)}>
-          <Icon name="sparkles" size={13} />
-          Ask
+        <button className="ask-pill" title={`Ask ${who} about this selection`} onClick={() => setOpen(true)}>
+          {mark}
+          <span className="ask-label">Ask {who}</span>
+          <kbd className="ask-key">/</kbd>
         </button>
       )}
     </div>
