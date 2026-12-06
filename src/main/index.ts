@@ -11,6 +11,7 @@ import { parseLayoutGrid } from '../shared/grid'
 import { applyEdits, onHistory, readSource, redo, resetHistory, serialized, undo } from './edits'
 import * as components from './components'
 import { addComment, moveCommentFiles, readComments, removeComment, updateComments } from './comments'
+import * as csync from './commentsSync'
 import * as history from './history'
 import { listTemplates, templateFile, writeTemplate } from './templates'
 import * as design from './design'
@@ -212,6 +213,8 @@ async function setProject(root: string) {
   clearTimeout(snapTimer)
   agentPending = false
   history.snapshot(root, 'opened').catch(() => undefined)
+  // A GitHub-linked project: fetch collaborators' comments (issues) in the background.
+  csync.pull(root).catch(() => undefined)
 }
 
 async function closeProject() {
@@ -1099,6 +1102,9 @@ const githubStars = () =>
     .catch(() => null))
 
 function registerIpc() {
+  csync.onCommentsSynced((root, list, st) => {
+    if (project?.root === root) win?.webContents.send('comments:synced', list, st)
+  })
   // Wrap handlers that write project files so the watcher can tell app writes from agent writes.
   const handle = (channel: string, fn: (e: Electron.IpcMainInvokeEvent, ...args: any[]) => unknown) =>
     ipcMain.handle(channel, async (e, ...args) => {
@@ -1181,11 +1187,35 @@ function registerIpc() {
   handle('window:setFullScreen', (_e, on: boolean) => win?.setFullScreen(!!on))
   // ---------- comments (#10) ----------
   handle('comments:list', () => (project ? readComments(project.root) : []))
-  handle('comments:add', (_e, c: Partial<Comment>) => (project ? addComment(project.root, c) : null))
-  handle('comments:update', (_e, patches: { id: string; patch: Partial<Comment> }[]) =>
-    project && Array.isArray(patches) ? updateComments(project.root, patches.map((p) => ({ id: String(p.id), patch: p.patch ?? {} }))) : []
-  )
-  handle('comments:remove', (_e, id: string) => (project ? removeComment(project.root, String(id)) : []))
+  // In a GitHub-linked project each change is mirrored to the comment's issue in the background;
+  // the result arrives as 'comments:synced'.
+  handle('comments:add', async (_e, c: Partial<Comment>) => {
+    if (!project) return null
+    const root = project.root
+    const item = await addComment(root, c)
+    csync.commentAdded(root, item).catch(() => undefined)
+    return item
+  })
+  handle('comments:update', async (_e, patches: { id: string; patch: Partial<Comment> }[]) => {
+    if (!project || !Array.isArray(patches)) return []
+    const root = project.root
+    const before = await readComments(root)
+    const after = await updateComments(root, patches.map((p) => ({ id: String(p.id), patch: p.patch ?? {} })))
+    csync.commentsPatched(root, before, after).catch(() => undefined)
+    return after
+  })
+  handle('comments:remove', async (_e, id: string) => {
+    if (!project) return []
+    const root = project.root
+    const gone = (await readComments(root)).find((c) => c.id === String(id))
+    const list = await removeComment(root, String(id))
+    if (gone) csync.commentRemoved(root, gone).catch(() => undefined)
+    return list
+  })
+  handle('comments:syncState', () => (project ? csync.syncState(project.root) : null))
+  handle('comments:sync', () => (project ? csync.pull(project.root) : null))
+  handle('comments:share', (_e, keep: boolean) => onRepo((root) => (keep ? csync.keepLocal(root) : csync.shareAll(root))))
+  handle('comments:reply', (_e, id: string, body: string) => onRepo((root) => csync.reply(root, String(id), String(body ?? ''))))
   // ---------- version history (#14) ----------
   handle('history:list', () => (project ? history.listSnapshots(project.root) : []))
   handle('history:snapshot', async (_e, reason: Snapshot['reason'], name?: string) => {
@@ -1312,6 +1342,8 @@ function registerIpc() {
   handle('git:commit', (_e, message: string) => withUser((root, user) => gitops.commitAll(root, String(message ?? ''), user)))
   handle('git:sync', async () => {
     const r = await withUser((root, user) => gitops.sync(root, user))
+    // Sync also brings collaborators' comments (GitHub issues).
+    if (r.ok && project) csync.pull(project.root).catch(() => undefined)
     return r
   })
   /** Runs a source-control action on the open project; errors come back as text. */

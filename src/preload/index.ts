@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
-import type { Artboard, Comment, ComponentInfo, DesignToken, EditOp, ExportFormat, ExportJob, FramePreset, Guides, Page, Project, ProjectStatus, RecentProject, Reference, Selection, Snapshot, TemplateInfo, Token, UpdateState, GitHubUser, DeviceCode, GitState, GitCommit, SyncResult, RepoInfo } from '../shared/types'
+import type { Artboard, Comment, ComponentInfo, DesignToken, EditOp, ExportFormat, ExportJob, FramePreset, Guides, Page, Project, ProjectStatus, RecentProject, Reference, Selection, Snapshot, TemplateInfo, Token, UpdateState, GitHubUser, DeviceCode, GitState, GitCommit, SyncResult, RepoInfo, CommentsSyncState } from '../shared/types'
 
 import type { MenuState } from '../shared/links'
 
@@ -160,6 +160,14 @@ const api = {
   addComment: (c: Partial<Comment>): Promise<Comment | null> => ipcRenderer.invoke('comments:add', c),
   updateComments: (patches: { id: string; patch: Partial<Comment> }[]): Promise<Comment[]> => ipcRenderer.invoke('comments:update', patches),
   removeComment: (id: string): Promise<Comment[]> => ipcRenderer.invoke('comments:remove', id),
+  /** Comments ↔ GitHub Issues */
+  commentsSyncState: (): Promise<CommentsSyncState | null> => ipcRenderer.invoke('comments:syncState'),
+  syncComments: (): Promise<Comment[] | null> => ipcRenderer.invoke('comments:sync'),
+  /** keep = false: share every local comment as an issue; true: keep them on this computer */
+  shareComments: (keep: boolean): Promise<{ ok?: Comment[]; error?: string }> => ipcRenderer.invoke('comments:share', keep),
+  replyComment: (id: string, body: string): Promise<{ ok?: Comment[]; error?: string }> => ipcRenderer.invoke('comments:reply', id, body),
+  /** A background sync changed the comments (list) or only its state (list = null) */
+  onCommentsSynced: listener<[Comment[] | null, CommentsSyncState]>('comments:synced'),
   // ---------- version history ----------
   listSnapshots: (): Promise<Snapshot[]> => ipcRenderer.invoke('history:list'),
   /** GitHub account (null when signed out) */

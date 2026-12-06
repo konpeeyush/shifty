@@ -45,6 +45,14 @@ const clean = (c: Partial<Comment>) => ({
   ...(c.sentAt !== undefined ? { sentAt: Number(c.sentAt) || undefined } : {})
 })
 
+/** Rewrites the list in one step (GitHub sync); `fn` returns the new list. */
+export const transformComments = (root: string, fn: (list: Comment[]) => Comment[] | Promise<Comment[]>) =>
+  serial(async () => {
+    const list = await fn(await readComments(root))
+    await writeComments(root, list)
+    return list
+  })
+
 export const addComment = (root: string, c: Partial<Comment>) =>
   serial(async () => {
     const list = await readComments(root)

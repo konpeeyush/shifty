@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { Artboard, Comment } from '../shared/types'
+import type { Artboard, Comment, CommentsSyncState } from '../shared/types'
 import { Icon } from './icons'
-import { Checkbox } from './controls'
 
 const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' })
 export function timeAgo(ms: number) {
@@ -9,6 +8,17 @@ export function timeAgo(ms: number) {
   const units: [Intl.RelativeTimeFormatUnit, number][] = [['day', 86400], ['hour', 3600], ['minute', 60]]
   for (const [u, secs] of units) if (Math.abs(s) >= secs) return rtf.format(Math.round(s / secs), u)
   return 'just now'
+}
+
+/** Author avatar: the GitHub picture, or an initial. */
+function Avatar({ login, url, size = 18 }: { login?: string; url?: string; size?: number }) {
+  return url ? (
+    <img className="comment-avatar" src={url} alt="" width={size} height={size} title={login} />
+  ) : (
+    <span className="comment-avatar initial" style={{ width: size, height: size }} title={login}>
+      {(login ?? '?').charAt(0).toUpperCase()}
+    </span>
+  )
 }
 
 /** Short layer label for a comment: the last two steps of its layer path, or the frame. */
@@ -105,6 +115,7 @@ export function CommentThread({
   onDelete,
   onSend,
   onEdit,
+  onReply,
   onClose
 }: {
   c: Comment
@@ -117,9 +128,19 @@ export function CommentThread({
   onDelete: () => void
   onSend: () => void
   onEdit: (body: string) => void
+  /** Reply as an issue comment (GitHub-linked comments); resolves true when sent */
+  onReply: (body: string) => Promise<boolean>
   onClose: () => void
 }) {
   const [editing, setEditing] = useState(false)
+  const [reply, setReply] = useState('')
+  const [sending, setSending] = useState(false)
+  const sendReply = async () => {
+    if (!reply.trim() || sending) return
+    setSending(true)
+    if (await onReply(reply.trim())) setReply('')
+    setSending(false)
+  }
   const [text, setText] = useState(c.body)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -136,6 +157,11 @@ export function CommentThread({
         <span className="dim comment-where" title={c.path ?? frameName}>
           {frameName} · {layerLabel(c)}
         </span>
+        {c.issue && (
+          <a className="icon-btn tiny" href={c.issue.url} target="_blank" rel="noreferrer" title={`Issue #${c.issue.number} on GitHub`}>
+            <Icon name="github" size={12} />
+          </a>
+        )}
         <button className="icon-btn tiny" title="Close (Esc)" onClick={onClose}>
           <Icon name="close" size={12} />
         </button>
@@ -165,9 +191,49 @@ export function CommentThread({
         </p>
       )}
       <div className="comment-meta dim">
+        {c.author && (
+          <>
+            <Avatar login={c.author.login} url={c.author.avatarUrl} size={20} />
+            <span className="comment-author">{c.author.login}</span>·{' '}
+          </>
+        )}
         {timeAgo(c.createdAt)}
         {c.sentAt ? ` · sent to agent ${timeAgo(c.sentAt)}` : ''}
+        {c.pending && <span className="comment-pending"> · not on GitHub yet</span>}
       </div>
+      {(c.replies?.length ?? 0) > 0 && (
+        <div className="comment-replies">
+          {c.replies!.map((r) => (
+            <div key={r.id} className="comment-reply">
+              <Avatar login={r.author} url={r.avatarUrl} size={22} />
+              <div className="comment-reply-main">
+                <div className="comment-reply-head">
+                  <span className="comment-author">{r.author}</span>
+                  <span className="dim">{timeAgo(r.createdAt)}</span>
+                </div>
+                <p className="comment-body">{r.body}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      {c.issue && (
+        <div className="comment-reply-box">
+          <input
+            placeholder="Reply…"
+            value={reply}
+            disabled={sending}
+            onChange={(e) => setReply(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) (e.preventDefault(), sendReply())
+              e.stopPropagation()
+            }}
+          />
+          <button className="icon-btn tiny" title="Send reply" disabled={!reply.trim() || sending} onClick={sendReply}>
+            <Icon name="send" size={12} />
+          </button>
+        </div>
+      )}
       <div className="comment-pop-actions">
         <button className="icon-btn" title="Delete comment" onClick={onDelete}>
           <Icon name="trash" size={14} />
@@ -199,8 +265,16 @@ export function CommentsPanel({
   onOpen,
   onResolve,
   onSendAll,
-  onClose
+  onClose,
+  sync,
+  onRefresh,
+  onShare
 }: {
+  /** GitHub Issues sync (null / no repo = comments stay on this computer) */
+  sync: CommentsSyncState | null
+  onRefresh: () => void
+  /** keep = false: share local comments as issues; true: keep them here */
+  onShare: (keep: boolean) => void
   comments: Comment[]
   numbers: Map<string, number>
   frames: Artboard[]
@@ -214,7 +288,9 @@ export function CommentsPanel({
   onClose: () => void
 }) {
   const open = comments.filter((c) => !c.resolved)
-  const shown = comments.filter((c) => showResolved || !c.resolved)
+  const resolvedCount = comments.length - open.length
+  // Tabs: Open, or Resolved (which also shows resolved pins on the canvas).
+  const shown = comments.filter((c) => (showResolved ? c.resolved : !c.resolved))
   const onPage = new Set(frames.map((f) => f.file))
   const groups = new Map<string, Comment[]>()
   for (const c of shown) groups.set(c.file, [...(groups.get(c.file) ?? []), c])
@@ -236,11 +312,37 @@ export function CommentsPanel({
           <Icon name="send" size={12} />
           {open.length ? `Send ${open.length} open to ${agentName}` : 'No open comments'}
         </button>
-        <Checkbox checked={showResolved} onChange={onShowResolved} label="Show resolved" />
+        <div className="seg comment-tabs" role="tablist">
+          <button role="tab" aria-selected={!showResolved} className={!showResolved ? 'on' : ''} onClick={() => onShowResolved(false)}>
+            Open
+            <span className="comment-tab-count">{open.length}</span>
+          </button>
+          <button role="tab" aria-selected={showResolved} className={showResolved ? 'on' : ''} onClick={() => onShowResolved(true)}>
+            Resolved
+            <span className="comment-tab-count">{resolvedCount}</span>
+          </button>
+        </div>
       </div>
+      {sync?.repo && sync.unshared > 0 && (
+        <div className="comment-share">
+          <p>
+            {sync.unshared === 1 ? '1 comment is' : `${sync.unshared} comments are`} only on this computer. Share {sync.unshared === 1 ? 'it' : 'them'} as GitHub issues so collaborators see {sync.unshared === 1 ? 'it' : 'them'}?
+          </p>
+          <div className="comment-share-actions">
+            <button className="btn" onClick={() => onShare(true)}>
+              Keep local
+            </button>
+            <button className="btn primary" onClick={() => onShare(false)}>
+              Share
+            </button>
+          </div>
+        </div>
+      )}
       {!shown.length && (
         <div className="side-empty dim">
-          Click anything on the canvas to leave a comment. Write all your feedback, then send it to {agentName} in one go.
+          {showResolved
+            ? 'No resolved comments yet.'
+            : `Click anything on the canvas to leave a comment. Write all your feedback, then send it to ${agentName} in one go.`}
         </div>
       )}
       <div className="side-list">
@@ -261,7 +363,10 @@ export function CommentsPanel({
                 <div className="comment-row-main">
                   <div className="comment-row-body">{c.body}</div>
                   <div className="dim comment-row-meta">
+                    {c.author && <Avatar login={c.author.login} url={c.author.avatarUrl} size={16} />}
+                    {c.author ? `${c.author.login} · ` : ''}
                     {layerLabel(c)} · {timeAgo(c.createdAt)}
+                    {(c.replies?.length ?? 0) > 0 ? ` · ${c.replies!.length} repl${c.replies!.length > 1 ? 'ies' : 'y'}` : ''}
                     {c.sentAt && !c.resolved ? ' · sent' : ''}
                   </div>
                 </div>
@@ -280,6 +385,19 @@ export function CommentsPanel({
           </div>
         ))}
       </div>
+      {sync?.repo && (
+        <div className="comment-sync dim">
+          <Icon name="github" size={12} />
+          <span className="comment-sync-text" title={sync.error ?? `Comments are issues in ${sync.repo}`}>
+            {sync.syncing ? 'Syncing with GitHub issues…' : sync.error ? 'Couldn’t reach GitHub' : `Shared as issues in ${sync.repo}`}
+          </span>
+          <button className="icon-btn tiny" title="Get the latest comments" disabled={sync.syncing} onClick={onRefresh}>
+            <span className={sync.syncing ? 'spin' : ''}>
+              <Icon name="refresh" size={12} />
+            </span>
+          </button>
+        </div>
+      )}
     </aside>
   )
 }
