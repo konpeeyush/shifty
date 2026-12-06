@@ -125,7 +125,12 @@ export function Sidebar({ project, width, collapsed, onCollapsed }: Props) {
             // Several lines (e.g. review comments): a bracketed paste keeps them in one prompt.
             window.api.ptyInput(id, `\x1b[200~${message}\x1b[201~`)
             window.setTimeout(() => window.api.ptyInput(id, '\r'), 150)
-          } else window.api.ptyInput(id, message + '\r')
+          } else {
+            // Enter in the same write reads as part of a paste to agents like Claude Code (a
+            // newline, not a submit): send it on its own.
+            window.api.ptyInput(id, message)
+            window.setTimeout(() => window.api.ptyInput(id, '\r'), 150)
+          }
         }
         // A tab started a moment ago may not be running yet: give the agent time to start.
         const fresh = starting.current.get(current.key)
