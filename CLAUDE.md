@@ -11,4 +11,11 @@ Decisions already made (don't re-litigate):
 - Minimise AI token usage: deterministic work belongs in app code or the `canvas` CLI.
 - The app is named Shifty (renamed from the placeholder "driftcanvas" on 2026-11-29; the repo folder keeps the old name).
 
+Releases:
+- Whenever work is merged into `main`, the next step is always to publish a new release, so the
+  merged work reaches users (apps only update from published releases). Prepare it right away:
+  CHANGELOG.md entry (What's new shows it), version bump in package.json/package-lock.json, tag
+  `vX.Y.Z` (the Release workflow builds a draft), release notes, publish, then mark it done in
+  PLAN.md. As always, show the commit/tag/push plan and wait for approval before running it.
+
 Next task: see the Status checklist in PLAN.md (open items are listed there).

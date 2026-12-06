@@ -527,7 +527,7 @@ selection, collapsible) · agent terminal sidebar.
 - Version history (local snapshots; git only when the user asks).
 - Out of scope: multiplayer, plugin store (the agent covers plugins).
 
-## GitHub collaboration (decided 2026-12-06, branch feat/github-collab)
+## GitHub collaboration (decided 2026-12-06; phases 1, 2 and 4 released in 1.4.0)
 Collaboration goes through the user's GitHub, not a Shifty server: a project can be a GitHub
 repo; collaborators, history, branches and review come from GitHub. No backend, no hosting.
 
@@ -566,7 +566,7 @@ Build order:
 6. "Publish preview" to GitHub Pages for people without Shifty (view only).
 
 Progress:
-- [x] Phase 1 core (2026-12-06, uncommitted on feat/github-collab): `src/main/github.ts` (sign-in
+- [x] Phase 1 core (2026-12-06, PR #30): `src/main/github.ts` (sign-in
   via device flow or the GitHub CLI's token, encrypted token, repo create/list),
   `src/main/git.ts` (status, Save version, Sync with fetch/merge/push, Publish, clone),
   Source tab in the left sidebar (`SourceControl.tsx`). Tested offline against a local git
@@ -576,18 +576,18 @@ Progress:
 - [x] Registered Shifty's GitHub OAuth app (device flow on, tokens don't expire); its client id
   `Ov23liazNvgqT3gSQTXj` is built into `GITHUB_CLIENT_ID` (2026-12-06). `SHIFTY_NO_GH_CLI=1` ignores
   the GitHub CLI's login, to try the sign-in as a new user would.
-- [x] Phase 2 (2026-12-06, uncommitted): New project → Save to "This computer" / "GitHub"
+- [x] Phase 2 (2026-12-06, PR #30): New project → Save to "This computer" / "GitHub"
   (private/public; creates the repo named after the folder and pushes the first version; if
   GitHub refuses, the project stays local with a notice). Home and File menu → "Open from
   GitHub…" (your repos, newest push first, search; downloads into a folder you pick and opens
   it). An empty repo's first version goes to its default branch. The account moved to the
   bottom of a VS Code-style icon rail (sidebar 304px).
-- [x] Source control polish (2026-12-06, uncommitted): sidebar header shows the view's name;
+- [x] Source control polish (2026-12-06, PR #30): sidebar header shows the view's name;
   Changes and Versions are collapsible; file-type icons; click a change to see it (frames side
   by side, last saved vs now, served from `canvas://githead/`; Code tab = line diff); Discard per
   file; branch bar at the bottom with switcher, "New branch…", ahead/behind and a GitHub link.
   Sync fetches every branch. New project's "Save to GitHub" signs in inline (no note below).
-- [x] Phase 4, comments as GitHub Issues (2026-12-06, uncommitted): `src/main/commentsSync.ts`.
+- [x] Phase 4, comments as GitHub Issues (2026-12-06, PR #30): `src/main/commentsSync.ts`.
   In a GitHub-linked project a new comment becomes an issue labelled `shifty-comment` (pin in a
   hidden `<!-- shifty-comment {...} -->` in the body, a readable "On X in Y" line above it);
   Resolve/Reopen close/reopen it, editing updates it, Delete closes it as "not planned"; replies
@@ -597,6 +597,23 @@ Progress:
   `comments.json` stays each person's local copy (git-ignored). Send to agent includes replies
   and the issue number. Tested against an in-memory GitHub (18 checks) and visually.
 - [x] Tried Publish and Sync against real GitHub (user, 2026-12-06).
+- [x] Review fixes (PR #30): comment sync state and running sync per project, one post per
+  comment, offline edits kept as `unsent` and deletes queued in `.canvas/comments-closing.json`
+  until GitHub has them, a comment is only dropped when its issue is certainly gone, issue text
+  read up to Shifty's last footer separator. In-memory test now 26 checks. Also: offline at launch
+  isn't taken for a sign-out, Sync's writes count as the app's own, failed clone keeps an
+  existing empty folder.
+- [x] Also in PR #30: Ask as a centred modal over the blurred canvas (frame preview, tall
+  selections beside the prompt, frames too); Assets with collapsible sections, icon categories,
+  Recent and paging; larger agent logos in the collapsed agent bar.
+- [x] License: AGPL-3.0-only from 1.4.0 (PR #31); 1.3.0 and earlier stay MIT. What's new skips an
+  `## Unreleased` changelog section.
+- [ ] Release 1.4.0 (2026-12-06): PRs #30 and #31 merged into main (rebase). CHANGELOG 1.4.0 entry
+  (also what the What's new modal shows). Tag v1.4.0 runs the Release workflow (draft release);
+  then add the release notes and publish.
+- [ ] Next: phase 3 (node ids on Save version, per-layer diff and merge, conflicts on the canvas),
+  phase 5 (compare branches, open a PR), phase 6 (Pages preview). Issues #28 (vector editing)
+  and #29 (shapes).
 
 ## Session log
 - 2026-11-28 → 29: Steps 1–5 built and committed (see Status). Last commits: 517c108 agent

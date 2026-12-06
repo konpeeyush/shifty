@@ -3,10 +3,21 @@
 What changed in each version of Shifty. Downloads and upgrade notes are on the
 [Releases](https://github.com/konpeeyush/shifty/releases) page.
 
-## Unreleased
+## 1.4.0 (2026-12-06)
+
+### Work together on GitHub
+- **Source control:** a new view in the left sidebar. See what changed since the last version (click a file to compare it, or Discard it), **Save version**, and **Sync** with GitHub. Switch or create branches from the bar at the bottom, and browse earlier versions with their authors.
+- **Sign in with GitHub** from the account button at the bottom of the sidebar: Shifty shows a code to enter on github.com. If you're already signed in with the GitHub CLI, Shifty uses that.
+- **Projects on GitHub:** New project can create a private or public repository for you, and **File → Open from GitHub** downloads one of your repositories and opens it.
+- **Comments as GitHub issues:** in a project on GitHub each comment becomes an issue, so the whole team sees it. Replies, resolving, editing and deleting follow the issue, and teammates' comments show up on the canvas when you open the project, Sync or open Comments. Comments made before linking can be shared or kept on your computer. The panel has Open and Resolved tabs.
+
+### Canvas and panels
+- **Ask** opens in the middle of the canvas, with the rest blurred and a sharp preview of what you selected. Tall selections sit beside the prompt. You can now ask about a whole frame, not only a layer.
+- **Assets:** Components and Icons fold open and closed like Source control. Icons have categories and a Recent list, and **Show more icons** loads the rest.
+- Larger agent logos in the hidden agent panel's floating bar.
 
 ### License
-- **Shifty is now licensed under the GNU AGPL v3.0** (AGPL-3.0-only), from the next release. You can still use it for anything, including commercial work. Anyone who distributes a modified Shifty, or runs one as an online service, has to share its source under the same license. Your designs aren't affected. Versions up to and including 1.3.0 stay available under the MIT License.
+- **Shifty is now licensed under the GNU AGPL v3.0** (AGPL-3.0-only). You can still use it for anything, including commercial work. Anyone who distributes a modified Shifty, or runs one as an online service, has to share its source under the same license. Your designs aren't affected. Versions up to and including 1.3.0 stay available under the MIT License.
 - "Shifty" and the chameleon logo aren't licensed for forks; see the README.
 
 ## 1.3.0 (2026-12-06)
