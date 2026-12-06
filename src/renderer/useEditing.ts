@@ -35,6 +35,10 @@ interface Args {
 }
 
 /** Selected layers grouped by frame file, outermost only, in document order. */
+const stripIds = (html: string) => html.replace(/\s+data-node=(["'])[^"']*\1/gi, '')
+/** One line of a ⌘C node reference: [layer "…" · node n7k2 in design/x.html] */
+const NODE_REF = /^\[layer ".*" · node (n[0-9a-z]{4}) in [^\]]+\]$/
+
 function layersByFile(list: Selection[]) {
   const out = new Map<string, Selection[]>()
   for (const s of list) if (s.node) out.set(s.file, [...(out.get(s.file) ?? []), s])
@@ -352,23 +356,66 @@ export function useEditing({ project, selection, selections, select, selectMany,
     return r.html ?? null
   }
 
-  const copiedRef = useRef('')
-  const copy = useCallback(async () => {
+  /** What ⌘C put on the clipboard (`text`) and the layers' HTML it stands for. */
+  const copiedRef = useRef<{ text: string; html: string }>({ text: '', html: '' })
+  const norm = (s: string) => s.replace(/\r\n/g, '\n').trim()
+
+  /** HTML of the selected layers; a pasted copy is a new layer, so it doesn't keep node ids. */
+  const selectedHtml = async () => {
     const sel = selRef.current
-    if (!sel?.node) return
-    const list = [...layersByFile(allRef.current).values()].flat()
-    const parts = await Promise.all((list.length ? list : [sel]).map(sourceOf))
-    const html = parts.filter(Boolean).join('\n')
+    if (!sel?.node) return { list: [] as Selection[], html: '' }
+    const all = [...layersByFile(allRef.current).values()].flat()
+    const list = all.length ? all : [sel]
+    const parts = await Promise.all(list.map(sourceOf))
+    return { list, html: stripIds(parts.filter(Boolean).join('\n')) }
+  }
+
+  /**
+   * ⌘C copies node references ("[layer "Hero / Title" · node n7k2 in design/x.html]"), so pasting
+   * into the agent's terminal hands it the layer instead of raw HTML. ⌘V on the canvas turns them
+   * back into the layers.
+   */
+  const copy = useCallback(async () => {
+    const { list, html } = await selectedHtml()
+    if (!list.length) return
+    const ids = await window.api.nodeIds(list.map((s) => ({ file: s.file, selector: s.node!.selector }))).catch(() => list.map(() => null))
+    if (ids.some((id) => !id)) {
+      // Couldn't name a layer (the file changed under it): fall back to its HTML.
+      copiedRef.current = { text: html, html }
+      return window.api.clipboardWrite(html)
+    }
+    const text = list.map((s, i) => `[layer "${s.node!.path}" · node ${ids[i]} in ${s.file}]`).join('\n')
+    copiedRef.current = { text, html }
+    await window.api.clipboardWrite(text)
+  }, [])
+
+  /** Copy as → HTML: the layers' source. */
+  const copyHtml = useCallback(async () => {
+    const { html } = await selectedHtml()
     if (!html) return
-    copiedRef.current = html
+    copiedRef.current = { text: html, html }
     await window.api.clipboardWrite(html)
   }, [])
 
   /** Is this clipboard text the layers last copied here? (Windows rewrites line endings.) */
-  const isOwnCopy = useCallback((text: string) => {
-    const norm = (s: string) => s.replace(/\r\n/g, '\n').trim()
-    return !!copiedRef.current && norm(text) === norm(copiedRef.current)
-  }, [])
+  const isOwnCopy = useCallback((text: string) => !!copiedRef.current.text && norm(text) === norm(copiedRef.current.text), [])
+
+  /**
+   * HTML for pasted node references (from ⌘C here, or a bare id from Copy as → Node ID).
+   * null: not references (paste as text). 'missing': references to layers that are gone.
+   */
+  const resolveRefs = async (raw: string): Promise<string | null | 'missing'> => {
+    if (isOwnCopy(raw) && copiedRef.current.html) return copiedRef.current.html
+    const lines = norm(raw).split('\n').map((l) => l.trim()).filter(Boolean)
+    const full = lines.map((l) => NODE_REF.exec(l)?.[1] ?? null)
+    const bare = lines.length === 1 && /^n[0-9a-z]{4}$/.test(lines[0])
+    if (!bare && (!lines.length || full.some((id) => !id))) return null
+    const ids = bare ? [lines[0]] : (full as string[])
+    const parts = await window.api.nodeHtml(ids)
+    // A bare id that names nothing is just a word; a full reference to a deleted layer is not.
+    if (parts.some((p) => !p)) return bare ? null : 'missing'
+    return stripIds(parts.join('\n'))
+  }
 
   const copyAs = useCallback(async (kind: 'css' | 'selector' | 'path') => {
     const sel = selRef.current
@@ -385,8 +432,11 @@ export function useEditing({ project, selection, selections, select, selectMany,
     async (mode: 'after' | 'replace' = 'after', text?: string) => {
       const sel = selRef.current
       if (!sel) return
-      const raw = (text ?? (await window.api.clipboardRead())).trim()
+      let raw = (text ?? (await window.api.clipboardRead())).trim()
       if (!raw) return
+      const resolved = await resolveRefs(raw)
+      if (resolved === 'missing') return fail('The copied layer no longer exists, so there is nothing to paste.')
+      raw = resolved ?? raw
       const html = /^<[a-z]/i.test(raw) ? raw : `<div>${raw.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</div>`
       const tag = /^<([a-z0-9-]+)/i.exec(html)![1].toLowerCase()
       flush(sel.file)
@@ -750,6 +800,7 @@ export function useEditing({ project, selection, selections, select, selectMany,
     editAttrs,
     editAttrLive,
     isOwnCopy,
+    copyHtml,
     addShader,
     removeShader,
     toggleLocked,

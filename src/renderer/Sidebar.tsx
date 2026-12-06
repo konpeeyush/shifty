@@ -36,16 +36,24 @@ interface Session {
 
 const ptyId = (s: Session) => `${s.id}:${s.run}`
 
-/** Reference to the selection the agent can act on (also in .canvas/selection.json). */
-const describeOne = (sel: Selection) =>
-  sel.node
-    ? `[selected: "${sel.node.path}" in ${sel.file} → ${sel.node.selector}]`
-    : `[selected: frame "${sel.artboard}" (${sel.file})]`
-const describe = (list: Selection[]) => {
-  if (list.length === 1) return describeOne(list[0])
-  const files = [...new Set(list.map((s) => s.file))]
-  const what = list.every((s) => !s.node) ? 'frames' : 'layers'
-  return `[selected: ${list.length} ${what} in ${files.join(', ')}; details in .canvas/selection.json]`
+/**
+ * Reference to the selection the agent can act on (also in .canvas/selection.json). Layers go by
+ * node id, which stays on the element when the file changes (`canvas node <id>` has the details);
+ * the positional selector is only the fallback.
+ */
+const layerRef = (sel: Selection, id: string | null) =>
+  id ? `"${sel.node!.path}" · node ${id} in ${sel.file}` : `"${sel.node!.path}" in ${sel.file} → ${sel.node!.selector}`
+async function describe(list: Selection[]) {
+  const layers = list.filter((s) => s.node)
+  const ids = layers.length ? await window.api.nodeIds(layers.map((s) => ({ file: s.file, selector: s.node!.selector }))).catch(() => layers.map(() => null)) : []
+  const idOf = (s: Selection) => ids[layers.indexOf(s)] ?? null
+  const hint = ids.some(Boolean) ? '; `canvas node <id>` for details' : ''
+  if (list.length === 1) {
+    const s = list[0]
+    return s.node ? `[selected: ${layerRef(s, idOf(s))}${hint}]` : `[selected: frame "${s.artboard}" (${s.file})]`
+  }
+  if (!layers.length) return `[selected: ${list.length} frames: ${list.map((s) => `"${s.artboard}" (${s.file})`).join(', ')}]`
+  return `[selected: ${list.length} layers: ${list.map((s) => (s.node ? layerRef(s, idOf(s)) : `frame "${s.artboard}" (${s.file})`)).join('; ')}${hint}]`
 }
 
 interface Props {
@@ -87,12 +95,12 @@ export function Sidebar({ project, width, collapsed, onCollapsed }: Props) {
   const stateRef = useRef({ sessions, active, agents })
   stateRef.current = { sessions, active, agents }
   useEffect(() => {
-    const onAsk = (e: Event) => {
+    const onAsk = async (e: Event) => {
       const detail = (e as CustomEvent<{ text: string; selection: Selection | null; selections?: Selection[]; files?: string[] }>).detail
       const { text, selection, selections } = detail
       const { sessions: ss, active: act, agents: ag } = stateRef.current
       const list = selections?.length ? selections : selection ? [selection] : []
-      const message = list.length ? `${describe(list)} ${text}` : text
+      const message = list.length ? `${await describe(list)} ${text}` : text
       const files = [...new Set([...list.map((s) => s.file), ...(detail.files ?? [])])]
       // Version history: keep how things looked before the agent starts changing them.
       window.api.snapshot('before-agent').catch(() => undefined)

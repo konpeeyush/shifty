@@ -19,7 +19,8 @@ import {
   setMeta,
   ensureScript,
   setStyles,
-  setTitle
+  setTitle,
+  stripNodeIds
 } from './patch'
 import { isComponentFile, markOverride, planSync, tokensFor } from './components'
 
@@ -77,9 +78,9 @@ function apply(html: string, op: EditOp): string {
 function applyOp(html: string, op: EditOp): string {
   switch (op.kind) {
     case 'insertAfter':
-      return insertAfter(html, op.selector, op.html)
+      return insertAfter(html, op.selector, stripNodeIds(op.html))
     case 'append':
-      return appendChild(html, op.selector, op.html)
+      return appendChild(html, op.selector, stripNodeIds(op.html))
     case 'replace':
       return replaceElement(html, op.selector, op.html)
     case 'wrap':
@@ -92,7 +93,7 @@ function applyOp(html: string, op: EditOp): string {
       return r.html
     }
     case 'insertAt': {
-      const r = insertAt(html, op.parent, op.index, op.html)
+      const r = insertAt(html, op.parent, op.index, stripNodeIds(op.html))
       lastSelector = r.selector
       return r.html
     }
@@ -170,6 +171,23 @@ async function applyEditsNow(root: string, file: string, ops: EditOp[]): Promise
   notifyHistory()
   return result
 }
+
+/**
+ * A bookkeeping change that isn't an undo step (e.g. giving a layer a node id). The nearest undo
+ * and redo entries for the file are updated to include it, so the history still matches the file.
+ */
+export const quietEdit = (root: string, file: string, fn: (html: string) => string) =>
+  serial(async () => {
+    const p = abs(root, file)
+    const before = await fs.readFile(p, 'utf8')
+    const after = fn(before)
+    if (after === before) return
+    await fs.writeFile(p, after)
+    // The nearest entry that touches this file is the one whose snapshot must match the disk.
+    const nearest = (stack: Entry[]) => [...stack].reverse().find((e) => e.files.some((f) => f.file === file))
+    for (const f of nearest(undoStack)?.files ?? []) if (f.file === file && f.after === before) f.after = after
+    for (const f of nearest(redoStack)?.files ?? []) if (f.file === file && f.before === before) f.before = after
+  })
 
 /** Runs `fn` in the same queue as edits (for other writers of design files, e.g. instance sync). */
 export const serialized = <T,>(fn: () => Promise<T>) => serial(fn)

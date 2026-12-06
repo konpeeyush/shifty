@@ -1,3 +1,4 @@
+import { stripNodeIds } from './patch'
 import { parseFragment } from 'parse5'
 import type { DefaultTreeAdapterMap } from 'parse5'
 import { parseStyle } from './patch'
@@ -171,7 +172,7 @@ function render(node: Node, indent: string, tailwind: boolean, compact = false):
  */
 export function toReact(source: string, opts: { name?: string; tailwind?: boolean } = {}): string {
   const tailwind = !!opts.tailwind
-  const frag = parseFragment(source)
+  const frag = parseFragment(stripNodeIds(source))
   const roots = frag.childNodes.filter((n) => isElement(n) && !SKIP_TAGS.test(n.tagName)) as Element[]
   const first = roots[0]
   const name = componentName(opts.name ?? first?.attrs.find((a) => a.name === 'layer-name')?.value)

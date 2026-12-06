@@ -1,3 +1,4 @@
+import { stripNodeIds } from './patch'
 import { BrowserWindow } from 'electron'
 import { promises as fs } from 'node:fs'
 import { dirname, extname, join, relative, resolve, sep } from 'node:path'
@@ -229,7 +230,7 @@ export async function renderExport(root: string, job: ExportJob): Promise<Buffer
     }
 
     const html = await standaloneHtml(root, job, layer ? { ...layer, width: box.width, height: box.height } : undefined)
-    if (job.format === 'html') return Buffer.from(html)
+    if (job.format === 'html') return Buffer.from(stripNodeIds(html))
 
     // SVG: well-formed XHTML (parsed and re-serialised by the browser) in a foreignObject.
     const xhtml: string = await win.webContents.executeJavaScript(`(() => {

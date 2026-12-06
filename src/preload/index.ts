@@ -64,6 +64,10 @@ const api = {
   readSource: (file: string, selector: string): Promise<{ html?: string; error?: string }> =>
     ipcRenderer.invoke('edit:source', file, selector),
   clipboardWrite: (text: string): Promise<void> => ipcRenderer.invoke('clipboard:write', text),
+  /** Node ids of layers (adds one where missing), for handing them to the agent */
+  /** Source HTML of layers by node id (null where none has it) */
+  nodeHtml: (ids: string[]): Promise<(string | null)[]> => ipcRenderer.invoke('nodes:html', ids),
+  nodeIds: (items: { file: string; selector: string }[]): Promise<(string | null)[]> => ipcRenderer.invoke('nodes:ensure', items),
   clipboardRead: (): Promise<string> => ipcRenderer.invoke('clipboard:read'),
   duplicateFrame: (file: string): Promise<string | null> => ipcRenderer.invoke('frame:duplicate', file),
   trashFrame: (file: string): Promise<boolean> => ipcRenderer.invoke('frame:trash', file),

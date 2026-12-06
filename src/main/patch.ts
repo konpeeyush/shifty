@@ -140,11 +140,14 @@ export function removeElement(html: string, selector: string): string {
   return html.slice(0, start) + html.slice(loc.endOffset)
 }
 
+/** Node ids (data-node="…") name one element; copies must not carry them. */
+export const stripNodeIds = (html: string) => html.replace(/\s+data-node=(["'])[^"']*\1/gi, '')
+
 /** Inserts a copy of the element right after itself, on its own line with the same indent. */
 export function duplicateElement(html: string, selector: string): string {
   const el = locate(html, selector)
   const loc = el.sourceCodeLocation!
-  const src = html.slice(loc.startOffset, loc.endOffset)
+  const src = stripNodeIds(html.slice(loc.startOffset, loc.endOffset))
   let lineStart = loc.startOffset
   while (lineStart > 0 && /[ \t]/.test(html[lineStart - 1])) lineStart--
   const indent = html.slice(lineStart, loc.startOffset)

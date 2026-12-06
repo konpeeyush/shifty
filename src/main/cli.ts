@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import { join } from 'node:path'
 import { DEFAULT_SET, iconSets, iconSvg, searchIcons } from './icons'
+import { findNode, formatNode } from './nodes'
 
 /**
  * The `canvas` command the agent runs in Shifty's terminals (instead of MCP tools). A tiny
@@ -25,6 +26,9 @@ const USAGE = `canvas: Shifty's helper for agents (works in Shifty's terminals)
       Search icon names, e.g. \`canvas icons arrow right\`.
   canvas sets
       List the icon sets.
+  canvas node <id> [--html | --css]
+      A layer by its node id (data-node="…", as in "[selected: … · node n7k2 …]"):
+      file, layer path, current selector, tokens it uses, inline CSS and HTML.
 `
 
 const SH = `#!/bin/sh
@@ -41,6 +45,9 @@ rem Shifty "canvas" command (written by the app; talks to the running Shifty win
 curl -sS -X POST --data-binary "%*" -H "X-Shifty-Token: %SHIFTY_TOKEN%" -H "X-Shifty-Split: space" "%SHIFTY_URL%/cli"
 `
 
+/** Flags that take no value (`canvas node --html n7k2`). */
+const SWITCHES = new Set(['html', 'css'])
+
 /** Reads `--key value` flags; the rest are positional words. */
 function parse(args: string[]) {
   const flags: Record<string, string> = {}
@@ -49,7 +56,7 @@ function parse(args: string[]) {
     const a = args[i]
     if (a.startsWith('--')) {
       const [k, v] = a.slice(2).split('=')
-      flags[k] = v ?? args[++i] ?? ''
+      flags[k] = v ?? (SWITCHES.has(k) ? '' : (args[++i] ?? ''))
     } else words.push(a)
   }
   return { flags, words }
@@ -78,6 +85,14 @@ async function run(args: string[], projectRoot: () => string | null): Promise<{ 
     case 'icons': {
       const names = searchIcons(set, words.join(' '), 60)
       return { status: 200, body: names.length ? names.join('\n') : `(no icons match "${words.join(' ')}")` }
+    }
+    case 'node': {
+      const id = words[0]
+      if (!id) return { status: 400, body: 'canvas: usage: canvas node <id> [--html | --css]' }
+      if (!root) return { status: 400, body: 'canvas: no project is open in Shifty' }
+      const found = await findNode(root, id)
+      const part = 'html' in flags ? 'html' : 'css' in flags ? 'css' : undefined
+      return { status: found.length ? 200 : 404, body: formatNode(id, found, part) }
     }
     case 'sets':
       return { status: 200, body: Object.values(iconSets()).map((s) => `${s.id}${s.id === projectSet ? ' (project)' : ''} — ${s.label}, ${s.names.length} icons`).join('\n') }

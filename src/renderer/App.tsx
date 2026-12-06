@@ -552,16 +552,25 @@ export function App() {
   const patchComments = async (patches: { id: string; patch: Partial<Comment> }[]) => setComments(await window.api.updateComments(patches))
 
   /** Types the comments into the agent's terminal as one task. */
-  const sendComments = (list: Comment[]) => {
+  const sendComments = async (list: Comment[]) => {
     if (!list.length) return
     const frameName = (f: string) => allFrames.find((x) => x.file === f)?.name ?? f
+    // Commented layers go by node id, which survives the agent's edits to the file.
+    const pinned = list.filter((c) => c.selector)
+    const ids = pinned.length ? await window.api.nodeIds(pinned.map((c) => ({ file: c.file, selector: c.selector! }))).catch(() => pinned.map(() => null)) : []
     const lines = list.map((c) => {
-      const where = c.selector ? `${c.file} → ${c.selector} ("${c.path ?? layerLabel(c)}")` : `${c.file} (whole frame "${frameName(c.file)}")`
+      const id = c.selector ? ids[pinned.indexOf(c)] : null
+      const where = !c.selector
+        ? `${c.file} (whole frame "${frameName(c.file)}")`
+        : id
+          ? `${c.file} · node ${id} ("${c.path ?? layerLabel(c)}")`
+          : `${c.file} → ${c.selector} ("${c.path ?? layerLabel(c)}")`
       return `${commentNumbers.get(c.id)}. ${where}: ${c.body.replace(/\s*\n+\s*/g, ' ')}`
     })
     const text =
       (list.length === 1 ? 'Please address this review comment:\n' : `Please address these ${list.length} review comments:\n`) +
       lines.join('\n') +
+      (ids.some(Boolean) ? '\n`canvas node <id>` shows a layer\'s file, path, CSS and HTML.' : '') +
       '\nKeep each change small and only touch what the comment is about. Reply with one line per number.'
     window.dispatchEvent(new CustomEvent('shifty:ask', { detail: { text, selection: null, selections: [], files: [...new Set(list.map((c) => c.file))] } }))
     patchComments(list.map((c) => ({ id: c.id, patch: { sentAt: Date.now() } })))
@@ -983,7 +992,19 @@ export function App() {
       {
         label: 'Copy as',
         submenu: [
-          { label: 'HTML', onClick: editing.copy },
+          {
+            label: 'Node ID',
+            onClick: async () => {
+              const s = selectionRef.current
+              if (!s?.node) return
+              const [id] = await window.api.nodeIds([{ file: s.file, selector: s.node.selector }]).catch(() => [null])
+              if (!id) return notify('Couldn’t give this layer an id; the file changed. Select it again.')
+              await window.api.clipboardWrite(id)
+              notify(`Copied node id ${id}`)
+            }
+          },
+          'separator',
+          { label: 'HTML', onClick: editing.copyHtml },
           { label: 'CSS', onClick: () => editing.copyAs('css') },
           { label: 'Selector', onClick: () => editing.copyAs('selector') },
           { label: 'Layer path', onClick: () => editing.copyAs('path') },

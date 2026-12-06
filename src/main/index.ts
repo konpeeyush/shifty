@@ -18,10 +18,11 @@ import { INSPECTOR_JS } from './inspector'
 import { projectStatus, scaffoldProject } from './scaffold'
 import { checkForUpdatesFromMenu, setupUpdater } from './updater'
 import { buildMenu, updateMenuState } from './menu'
+import { ensureNodeIds, findNode } from './nodes'
 import type { MenuState } from '../shared/links'
 import { exportName, FORMATS, renderExport, type ExportFormat, type ExportJob } from './export'
 import { toReact } from './jsx'
-import { getOuterHTML } from './patch'
+import { getOuterHTML, stripNodeIds } from './patch'
 import { SHADERS_JS } from './shaders'
 import { readIconSet, startCli, writeIconSet, type CliEnv } from './cli'
 import { iconSets, iconSvg, searchIcons } from './icons'
@@ -472,7 +473,8 @@ async function duplicateFrame(file: string): Promise<string | null> {
   let name = `${String(n).padStart(2, '0')}-${base}.html`
   for (let i = 2; existing.includes(name); i++) name = `${String(n).padStart(2, '0')}-${base}-${i}.html`
   const html = await fs.readFile(src, 'utf8')
-  const out = html.replace(/<title>([^<]*)<\/title>/i, (_m, t) => `<title>${t} copy</title>`)
+  // A copy is new layers: it doesn't keep the original's node ids.
+  const out = stripNodeIds(html).replace(/<title>([^<]*)<\/title>/i, (_m, t) => `<title>${t} copy</title>`)
   await fs.writeFile(join(dir, name), out, { flag: 'wx' })
   return relative(project.root, join(dir, name)).split(sep).join('/')
 }
@@ -759,6 +761,9 @@ async function trashFrame(file: string): Promise<boolean> {
  * Writes .canvas/selection.json for the agent; removes it when nothing is selected.
  * One layer: its fields at the top level. Several: `{ count, items: [...] }`.
  */
+/** The node id on an element's start tag, if it has one. */
+const nodeIdIn = (html?: string) => (html ? /^<[^>]*\sdata-node=["']([^"']+)/i.exec(html)?.[1] : undefined)
+
 async function writeSelection(sel: Selection | Selection[] | null) {
   if (!project) return
   const p = join(project.root, '.canvas', 'selection.json')
@@ -776,6 +781,7 @@ async function writeSelection(sel: Selection | Selection[] | null) {
           selector: n.selector,
           layerPath: n.path,
           tag: n.tag,
+          ...(nodeIdIn(n.html) ? { node: nodeIdIn(n.html) } : {}),
           size: `${Math.round(n.rect.width)}x${Math.round(n.rect.height)}`,
           children: n.childCount,
           ...(n.locked ? { locked: true } : {}),
@@ -1028,7 +1034,7 @@ function detectAgents(): Promise<string[]> {
 
 /** Until when file changes count as the app's own writes (see the IPC wrapper below). */
 let appWriteUntil = 0
-const MUTATING = /^(fonts:install|edit:(apply|undo|redo)|artboard:create|frame:|page:|design:(setToken|deleteToken|renameToken|writeMd|createMd)|project:(create|scaffold)|assets:|refs:|components:(create|detach|reset)|history:restore)/
+const MUTATING = /^(fonts:install|edit:(apply|undo|redo)|artboard:create|frame:|page:|design:(setToken|deleteToken|renameToken|writeMd|createMd)|project:(create|scaffold)|assets:|refs:|components:(create|detach|reset)|history:restore|nodes:ensure)/
 
 /** The repo's star count, fetched once per launch (null when offline or rate-limited). */
 let starsPromise: Promise<number | null> | null = null
@@ -1196,6 +1202,9 @@ function registerIpc() {
     const a = await clipboardImageToAsset('references')
     return a ? inProject((root) => design.listReferences(root))() : { ok: null }
   })
+  // Node ids for layers handed to the agent (see nodes.ts).
+  handle('nodes:html', async (_e, ids: string[]) => (project ? Promise.all(ids.map(async (id) => (await findNode(project!.root, id))[0]?.html ?? null)) : ids.map(() => null)))
+  handle('nodes:ensure', async (_e, items: { file: string; selector: string }[]) => (project ? ensureNodeIds(project.root, items) : items.map(() => null)))
   handle('edit:apply', async (_e, file: string, ops: EditOp[]) => {
     if (!project) return { error: 'No project open' }
     try {

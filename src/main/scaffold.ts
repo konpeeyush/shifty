@@ -115,6 +115,8 @@ saved changes appear instantly.
 - Work cheaply: don't screenshot, run servers or builds, or re-read a file to check your edit.
 - "this" / "selected" / "here" = \`.canvas/selection.json\` (file, CSS selector, HTML snippet;
   an \`items\` list when several are selected). Read it first and edit only those elements.
+- "node n7k2" = the element with \`data-node="n7k2"\`: \`canvas node n7k2\` prints its file, layer
+  path, tokens, CSS and HTML. Keep \`data-node\` attributes when you edit; don't add or copy them.
 - Leave layers marked \`data-locked\` (and their contents) unchanged unless the user asks.
 - Before your first new screen in a session, read \`.canvas/agent-guide.md\` (conventions,
   template, tips) and \`DESIGN.md\`. Don't re-read them for small edits.

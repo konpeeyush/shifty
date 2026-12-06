@@ -3,7 +3,7 @@ import { basename, join } from 'node:path'
 import { parse, parseFragment } from 'parse5'
 import type { DefaultTreeAdapterMap } from 'parse5'
 import type { ComponentInfo } from '../shared/types'
-import { indentAt, locate, parseStyle, reindent, serializeStyle } from './patch'
+import { indentAt, locate, parseStyle, reindent, serializeStyle, stripNodeIds } from './patch'
 
 /**
  * Components (#8). A main component is `components/<name>.html`: a frame-like document whose
@@ -94,7 +94,8 @@ function findBody(n: Node): Element | null {
  * overrides (or a fresh instance when `old` is null), with links rebased for a file `depth` deep.
  */
 export function buildInstance(main: string, name: string, old: string | null, depth: number): string {
-  const src = rebaseLinks(main.trim(), 1, depth)
+  // Node ids belong to the main's layers; instances are copies, so they don't carry them.
+  const src = rebaseLinks(stripNodeIds(main.trim()), 1, depth)
   const nf = parseFragment(src, { sourceCodeLocationInfo: true })
   const nroot = kids(nf as unknown as Element)[0]
   if (!nroot) return src
