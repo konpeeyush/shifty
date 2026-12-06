@@ -504,9 +504,21 @@ export const INSPECTOR_JS = String.raw`
       new Promise((r) => setTimeout(r, 2500))
     ]);
   };
+  // A screen Present loads ahead (warm=1) stays hidden until it is shown: its delay triggers
+  // start on "show" instead of on load.
+  const WARM = /[?&]warm=1(&|$)/.test(location.search);
+  let delaysStarted = false;
+  const startDelays = () => {
+    if (delaysStarted || !window.__shiftyDelays) return;
+    delaysStarted = true;
+    window.__shiftyDelays();
+  };
+  addEventListener('message', (e) => {
+    if (e.source === parent && e.data && e.data.dc === 'show') startDelays();
+  });
   const ready = () => (PRESENT ? loaded() : Promise.resolve()).then(() => {
     parent.postMessage({ dc: 'ready' }, '*');
-    if (window.__shiftyDelays) window.__shiftyDelays();
+    if (!WARM) startDelays();
   });
   if (document.readyState === 'complete') ready();
   else addEventListener('load', ready);

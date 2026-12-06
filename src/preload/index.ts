@@ -1,6 +1,8 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
 import type { Artboard, Comment, ComponentInfo, DesignToken, EditOp, ExportFormat, ExportJob, FramePreset, Guides, Page, Project, ProjectStatus, RecentProject, Reference, Selection, Snapshot, TemplateInfo, Token, UpdateState } from '../shared/types'
 
+import type { MenuState } from '../shared/links'
+
 type Result<T> = { ok?: T; error?: string }
 
 type Asset = { path: string; width: number; height: number }
@@ -89,6 +91,10 @@ const api = {
   /** Changed project paths; `app` = written by Shifty itself (not the agent). */
   onProjectChanged: listener<[{ path: string; app: boolean }[]?]>('project:changed'),
   onMenu: (name: 'undo' | 'redo', cb: () => void) => listener<[]>(`menu:${name}`)(cb),
+  /** App-menu items other than undo/redo (see src/main/menu.ts) */
+  onMenuCommand: listener<[string]>('menu:command'),
+  /** Toggles and enablement shown in the app menu */
+  menuState: (state: Partial<MenuState>) => ipcRenderer.send('menu:state', state),
   /** Undo/redo stack sizes, sent whenever they change. */
   onHistory: listener<[{ undo: number; redo: number }]>('edit:history'),
   githubStars: (): Promise<number | null> => ipcRenderer.invoke('github:stars'),

@@ -19,7 +19,7 @@ import { LayersPanel } from './LayersPanel'
 import { Sidebar } from './Sidebar'
 import { Toolbar, type Tool } from './Toolbar'
 import { Inspector } from './Inspector'
-import { useEditing } from './useEditing'
+import { useEditing, type AlignKind } from './useEditing'
 import { ContextMenu, type MenuItem } from './ContextMenu'
 import { Home } from './Home'
 import { DesignNav, DesignView, type DesignSection } from './DesignView'
@@ -28,7 +28,10 @@ import { setFrameTheme } from './bridge'
 import { Icon } from './icons'
 import { ConfirmDialog } from './controls'
 import { UpdateNotice } from './UpdateNotice'
-import { SponsorButton, StarButton } from './StarButton'
+import mark from './assets/mark.svg?raw'
+import { StarButton } from './StarButton'
+import { SupportDialog } from './SupportDialog'
+import { WhatsNewButton, WhatsNewDialog, whatsNewUnseen } from './WhatsNew'
 import { useFrameAgents } from './agentActivity'
 import { placeAt, isContainer } from './placement'
 import { looksLikeSvg, svgToLayers } from './svgImport'
@@ -92,6 +95,10 @@ export function App() {
   const [presenting, setPresenting] = useState<string | null>(null)
   const [historyOpen, setHistoryOpen] = useState(false)
   const [newProject, setNewProject] = useState(false)
+  // Opens by itself once after each update, then from the title-bar button.
+  const [whatsNew, setWhatsNew] = useState(whatsNewUnseen)
+  // Star / coffee ask on every launch, after What's new if that opened too.
+  const [support, setSupport] = useState(true)
   // Comments (#10)
   const [comments, setComments] = useState<Comment[]>([])
   const [activeComment, setActiveComment] = useState<string | null>(null)
@@ -739,6 +746,90 @@ export function App() {
 
   const showLinksRef = useRef(showLinks)
   showLinksRef.current = showLinks
+
+  // ---------- app menu (src/main/menu.ts) ----------
+
+  // A menu command that follows a key the app already handled is that same key press (macOS
+  // can pass a handled shortcut on to the menu too), so it is dropped.
+  const lastHandledKey = useRef(0)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) =>
+      setTimeout(() => {
+        if (e.defaultPrevented) lastHandledKey.current = performance.now()
+      })
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [])
+
+  const runMenu = useRef<(id: string) => void>(() => {})
+  runMenu.current = (id: string) => {
+    // Always available
+    if (id === 'whatsNew') return setWhatsNew(true)
+    if (id === 'newProject') return setNewProject(true)
+    if (id === 'openProject') return window.api.openProject()
+    if (!project) return
+    if (id === 'closeProject') return window.api.closeProject()
+    if (id === 'leftSidebar') return setLeftCollapsed(!leftCollapsed)
+    if (id === 'agentPanel') return setCollapsed(!agentsCollapsed)
+    if (id === 'history') return setHistoryOpen(!historyOpen)
+    // The rest act on the canvas, and not while typing (the key may have come from a text field).
+    // On macOS, keys a frame doesn't handle (typing into a text layer, or in Present) still reach the
+    // menu, and the app can't see them: nothing acts while focus is inside a frame or Present is open.
+    if (home || stageModeRef.current !== 'canvas' || isTyping(document.activeElement)) return
+    if (presenting || document.activeElement?.tagName === 'IFRAME') return
+    if (['rulers', 'grids', 'zoomIn', 'zoomOut', 'zoomFit', 'zoom100'].includes(id)) {
+      return void window.dispatchEvent(new CustomEvent('shifty:canvas-command', { detail: id }))
+    }
+    if (id.startsWith('tool:')) return setTool(id.slice(5) as Tool)
+    if (id.startsWith('align:')) return editing.align(id.slice(6) as AlignKind)
+    const run: Record<string, () => unknown> = {
+      export: () => exportSelection(),
+      exportAll: () => exportAllFrames(),
+      present: () => present(),
+      links: () => setShowLinks(!showLinksRef.current),
+      duplicate: act.duplicate,
+      rename: act.rename,
+      delete: act.del,
+      copyStyles: editing.copyStyles,
+      pasteStyles: editing.pasteStyles,
+      placeImage: pickImage,
+      wrap: editing.wrapSelected,
+      unwrap: editing.unwrapSelected,
+      autoLayout: act.toggleFlex,
+      createComponent,
+      detach: () => detachInstance(),
+      bringToFront: () => editing.moveSelected('front'),
+      bringForward: () => editing.moveSelected('forward'),
+      sendBackward: () => editing.moveSelected('backward'),
+      sendToBack: () => editing.moveSelected('back'),
+      lock: () => editing.toggleLocked(),
+      hide: editing.toggleHidden
+    }
+    run[id]?.()
+  }
+  useEffect(
+    () =>
+      window.api.onMenuCommand((id) => {
+        // Give the key handlers a moment to mark the key as handled.
+        setTimeout(() => {
+          if (performance.now() - lastHandledKey.current < 250) return
+          runMenu.current(id)
+        }, 30)
+      }),
+    []
+  )
+  // Checkmarks and greyed-out items in the menu follow the app.
+  useEffect(() => {
+    window.api.menuState({
+      project: !!project,
+      canvas: !!project && !home && stageMode === 'canvas',
+      leftSidebar: !leftCollapsed,
+      agentPanel: !agentsCollapsed,
+      history: historyOpen,
+      links: showLinks,
+      tool
+    })
+  }, [project, home, stageMode, leftCollapsed, agentsCollapsed, historyOpen, showLinks, tool])
   const toolRef = useRef(tool)
   toolRef.current = tool
   const draftRef = useRef(draft)
@@ -984,7 +1075,7 @@ export function App() {
           )}
         </div>
         <span className="spacer" />
-        <SponsorButton />
+        <WhatsNewButton onClick={() => setWhatsNew(true)} />
         <StarButton />
       </header>
       <Home
@@ -998,6 +1089,8 @@ export function App() {
         }}
       />
       {notice && <div className="toast app-toast">{notice}</div>}
+      {whatsNew && <WhatsNewDialog onClose={() => setWhatsNew(false)} />}
+      {support && !whatsNew && <SupportDialog onClose={() => setSupport(false)} />}
       {newProject && (
         <NewProjectDialog
           onCancel={() => setNewProject(false)}
@@ -1018,13 +1111,6 @@ export function App() {
       )}
       <UpdateNotice />
       <main className="workspace" style={{ display: home ? 'none' : undefined }}>
-        {project && leftCollapsed && (
-          <div className="left-rail">
-            <button className="rail-btn" title="Show sidebar" onClick={() => setLeftCollapsed(false)}>
-              <Icon name="sidebarLeftOpen" size={18} />
-            </button>
-          </div>
-        )}
         {project && (
           <div className={`left-wrap${leftCollapsed ? ' collapsed' : ''}`} aria-hidden={leftCollapsed}>
           <LayersPanel
@@ -1087,6 +1173,14 @@ export function App() {
           />
         )}
         <section className="stage">
+          {project && leftCollapsed && (
+            <div className="left-float">
+              <span className="left-float-mark" aria-hidden dangerouslySetInnerHTML={{ __html: mark }} />
+              <button className="icon-btn" title="Show sidebar" onClick={() => setLeftCollapsed(false)}>
+                <Icon name="sidebarLeftOpen" size={18} />
+              </button>
+            </div>
+          )}
           {project && (
             <div className="stage-switch seg" role="tablist">
               <button role="tab" className={stageMode === 'canvas' ? 'on' : ''} onClick={() => setStageMode('canvas')}>

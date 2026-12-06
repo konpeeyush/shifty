@@ -421,6 +421,48 @@ Electron `capturePage` for screenshots.
   commits keep their SHAs); CHANGELOG.md added (1.0.0 → 1.2.0). Tag v1.2.0 runs the Release workflow
   (draft release); then add the release notes and publish. Open: #19 (signing, skipped for now) and
   the #24 follow-up issue (drafted, not created yet).
+- [x] What's new, support modal, app menu (2026-12-06, uncommitted)
+  - What's new (`src/renderer/WhatsNew.tsx`): title-bar button (replaces Sponsor) + modal built
+    from CHANGELOG.md (`?raw`, split on `## `); opens once per new top changelog version
+    (localStorage `shifty.whatsNewSeen`). Hero art `assets/whats-new.jpg` (generated with Codex).
+  - Support modal (`src/renderer/SupportDialog.tsx`): every launch, after What's new if both;
+    Star on GitHub + Buy Me a Coffee in BMC brand style (#FFDD00, `assets/bmc-cup.svg` from Simple
+    Icons, Cookie font `assets/cookie.woff2`). Links in `src/shared/links.ts`
+    (BMC page: buymeacoffee.com/konpeeyush).
+  - Collapsed left sidebar: floating pill (logo + show button) on the stage instead of the rail.
+  - App menu (`src/main/menu.ts`): File, Edit, View (toggles with checkmarks), Tools (radio),
+    Object (incl. Align), Help. Items send `menu:command`; App's `runMenu` runs the same code as
+    the shortcut (Canvas gets zoom/rulers/grids via `shifty:canvas-command`). Renderer reports
+    `menu:state` (checks + enabled). Shortcuts the renderer handles use `registerAccelerator:
+    false` (Win/Linux); on macOS a menu command within 250ms of a handled key is dropped.
+    Verified via System Events: menus, click → toggle, ⇧R/⇧P toggle exactly once.
+  - Present loads ahead (Present.tsx): after a screen is shown, the screens it links to (not
+    overlays) and the Back target load as hidden "warm" layers (max 4, src `&warm=1`), parked
+    out of view so they don't draw (shaders included) until shown. Navigating to one reuses it in
+    place; layers stack by `z` + z-index (DOM order never changes, so iframes never reload). Warm
+    frames start delay triggers on `{dc:'show'}` (inspector.ts). Measured on the mobile-app
+    template: a fresh screen took 2.9–3.9 s to be ready; a pre-loaded one starts its transition
+    within 100 ms. Present bar: no previous-screen button (Backspace still goes back).
+  - Node ids (`src/main/nodes.ts`): `data-node="n7k2"` is added to a layer only when it is handed
+    to the agent (Ask bar, Send comments, Copy → Node ID); not an undo step (`edits.quietEdit`
+    keeps the newest undo/redo entries in step). Chat reference: `[selected: "<path>" · node n7k2
+    in <file>; \`canvas node <id>\` for details]`; selection.json has `node` when present.
+    `canvas node <id> [--html|--css]` prints file, layer path, current selector, tokens used (with
+    values), inline CSS, HTML. Duplicate/paste/insert drop the id (`patch.stripNodeIds`), as do
+    Copy HTML, Copy as React and HTML export. Agent rules mention it. Known gap: undoing the
+    edit before the id was added also removes the id.
+  - ⌘C on layers copies node references (`[layer "<path>" · node n7k2 in <file>]`, one per line)
+    so pasting into the agent's terminal hands over the layer, not raw HTML. ⌘V on the canvas
+    resolves them (own copy from memory; otherwise `nodes:html` looks the ids up, so a bare id
+    from Copy as → Node ID pastes too); anything else pastes as before. Copy as → HTML keeps raw HTML.
+  - Agent panel redesign (Refero research; Superset "terminals with stage lighting" as lead):
+    several sessions per agent (tabs keyed per session, "Claude Code 2"), "+" menu to open any
+    agent or a terminal, middle-click closes, rail right-click = new session / close all.
+    Flat mono tabs; the open one joins the terminal and is lit in its agent's colour. No right
+    rail: the panel header has a hide button (like the left sidebar); collapsed, a floating pill
+    at the canvas's top-right (mirrors .left-float) shows the agents (idle grey, running in
+    colour with a dot or count badge) and a show-panel button. Ask pill names the agent it goes to (agents.tsx `useAgentTarget`: the open
+    agent tab, else the last one, else the default) with its mark and a `/` key hint.
 
 ## App spec — Figma-style editor (Refero research, 2026-11-28)
 References: Figma UI3 file view (left Pages + Layers, bottom floating toolbar, right

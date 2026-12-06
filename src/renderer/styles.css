@@ -2089,16 +2089,29 @@ span.swatch { cursor: inherit; }
 .left-wrap.collapsed { width: 0; }
 .left-wrap .layers { flex-shrink: 0; transition: opacity var(--t-panel) var(--ease-out); }
 .left-wrap.collapsed .layers { opacity: 0; }
-.left-rail {
-  width: 44px;
-  flex-shrink: 0;
+.left-float {
+  position: absolute;
+  z-index: 5;
+  top: 12px;
+  left: 12px;
+  height: 38px;
   display: flex;
-  flex-direction: column;
   align-items: center;
-  padding: 8px 0;
-  border-right: 1px solid var(--border);
+  gap: 6px;
+  padding: 0 4px 0 11px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
   background: var(--panel);
+  box-shadow: 0 6px 20px #00000066, inset 0 1px 0 #ffffff0d;
+  animation: fade-in 160ms var(--ease-out);
 }
+.left-float-mark { display: flex; height: 22px; color: var(--text); }
+.left-float-mark svg { height: 100%; width: auto; }
+/* Hairline between the logo and the button. */
+.left-float-mark::after { content: ''; width: 1px; height: 18px; margin: 2px 0 0 10px; background: var(--border); }
+.left-float .icon-btn { width: 30px; height: 30px; border-radius: 7px; color: var(--dim); transition: background-color var(--t-fast) ease, color var(--t-fast) ease; }
+.left-float .icon-btn:hover { background: var(--hover); color: var(--text); }
+.stage:has(.ruler) .left-float { top: 32px; left: 32px; }
 .left-head {
   height: 44px;
   flex-shrink: 0;
@@ -2645,7 +2658,10 @@ span.swatch { cursor: inherit; }
 .present-devices button { width: 32px; flex: none; }
 .present-zoom button { padding: 0 10px; flex: none; white-space: nowrap; }
 .present-size { min-width: 84px; text-align: center; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.present-view { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+/* isolate: screens stack by z-index inside the view, never over the bar. */
+.present-view { position: relative; flex: 1; min-height: 0; overflow: hidden; isolation: isolate; }
+/* Device screens stack inside this box, so the overlay backdrop and the island stay on top. */
+.present-panes { position: absolute; inset: 0; isolation: isolate; }
 .present-layer {
   position: absolute; inset: 0; display: flex; overflow: auto; padding: 32px;
   background: radial-gradient(120% 90% at 50% 40%, #1d1d1f 0%, #121213 55%, #0b0b0c 100%);
@@ -2809,3 +2825,107 @@ span.swatch { cursor: inherit; }
 .tpl-name { padding: 0 4px; font-weight: 600; font-size: 12px; }
 .tpl-desc { padding: 0 4px; line-height: 1.4; }
 .artboard-label.component { color: #b78bff; align-items: center; gap: 4px; }
+
+/* ---------- what's new + changelog ---------- */
+.whats-new-btn { margin-right: 6px; padding-right: 8px; background: transparent; font: inherit; }
+.whats-new-btn svg { color: #f5c518; }
+.dialog.whats-new {
+  width: min(560px, calc(100vw - 80px));
+  max-height: calc(100vh - 80px);
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.wn-head { flex-shrink: 0; display: flex; flex-direction: column; gap: 2px; padding: 18px 24px 4px; }
+.dialog.whats-new h3 { margin: 0; font-size: 22px; line-height: 1.2; letter-spacing: -0.01em; }
+.wn-date { font-size: 12px; color: var(--dim); }
+
+.wn-body { flex: 1; min-height: 0; overflow-y: auto; padding: 0 24px; }
+.wn-content { padding: 8px 0 16px; }
+.wn-body .markdown { font-size: 12.5px; line-height: 1.6; }
+.wn-body .markdown h3 { font-size: 12px; margin: 16px 0 4px; color: var(--text); }
+.wn-body .markdown h3:first-child { margin-top: 4px; }
+.wn-body .markdown ul { padding-left: 18px; margin-bottom: 8px; }
+.wn-body .markdown li { margin: 4px 0; }
+.wn-body .markdown strong { color: var(--text); }
+.wn-older { margin-top: 20px; padding-top: 12px; border-top: 1px solid var(--border); }
+.wn-older h4 { margin: 0 0 6px; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--dim); }
+.wn-older details { border-radius: 6px; }
+.wn-older summary { display: flex; gap: 10px; align-items: baseline; padding: 6px 8px; margin: 0 -8px; border-radius: 6px; font-size: 12.5px; cursor: pointer; list-style: none; }
+.wn-older summary::-webkit-details-marker { display: none; }
+.wn-older summary::before { content: '›'; width: 8px; color: var(--dim); transition: rotate var(--t-fast) ease; }
+.wn-older details[open] summary::before { rotate: 90deg; }
+.wn-older summary:hover { background: var(--hover); }
+.wn-older details .markdown { padding: 4px 0 8px 18px; }
+.wn-footer { flex-shrink: 0; display: flex; align-items: center; gap: 8px; padding: 12px 24px; border-top: 1px solid var(--border); }
+.wn-footer .btn { height: 30px; padding: 0 14px; text-decoration: none; }
+.wn-footer a.btn { border-color: var(--border); color: var(--text); }
+.wn-footer .sp-coffee.small { height: 30px; gap: 7px; padding: 0 12px; border-radius: 6px; text-decoration: none; }
+.sp-coffee.small .sp-cup { width: 16px; height: 16px; }
+.sp-coffee.small .sp-coffee-label { font-size: 21px; }
+
+/* ---------- support (star + coffee), shown on launch ---------- */
+@font-face {
+  font-family: 'Cookie';
+  font-display: block;
+  src: url('./assets/cookie.woff2') format('woff2');
+}
+.dialog.support { width: min(400px, calc(100vw - 80px)); padding: 0; overflow: hidden; }
+.sp-body { padding: 20px 28px 16px; text-align: center; }
+.dialog.support h3 { margin: 0 0 8px; font-size: 20px; line-height: 1.2; letter-spacing: -0.01em; }
+.sp-body p { margin: 0 auto 20px; max-width: 300px; color: var(--dim); font-size: 12.5px; line-height: 1.55; text-wrap: balance; }
+.sp-actions { display: flex; flex-direction: column; gap: 10px; }
+.sp-btn {
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color var(--t-fast) ease, filter var(--t-fast) ease, scale var(--t-fast) ease;
+}
+.sp-btn:active { scale: 0.98; }
+.sp-star { border: 1px solid var(--border); background: #ffffff0d; color: var(--text); }
+.sp-star:hover { background: #ffffff1a; }
+.sp-count { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 7px; border-radius: 6px; background: #ffffff14; font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.sp-count svg { color: #f5c518; }
+/* Buy Me a Coffee brand: #FFDD00, black cup and Cookie lettering. */
+.sp-coffee { background: #ffdd00; color: #000000; }
+.sp-coffee:hover { filter: brightness(1.06); }
+.sp-cup { display: flex; width: 22px; height: 22px; }
+.sp-cup svg { width: 100%; height: 100%; }
+.sp-coffee-label { font-family: 'Cookie', cursive; font-size: 26px; font-weight: 400; line-height: 1; translate: 0 1px; }
+.sp-later { margin-top: 10px; padding: 4px 8px; border: 0; background: none; color: var(--dim); font: inherit; font-size: 12px; cursor: pointer; }
+.sp-later:hover { color: var(--text); }
+
+/* ---------- header of the What's new and support modals ---------- */
+.modal-hero {
+  position: relative;
+  flex-shrink: 0;
+  height: 184px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* The sky from the Welcome to Shifty! CTA: clouds along the bottom. */
+  background: #1166d6 url('./assets/sky.jpg') center bottom / cover no-repeat;
+}
+.modal-hero.sp-hero { height: 164px; }
+/* Glass tile around the icon. */
+.modal-hero-tile {
+  padding: 12px;
+  border-radius: 34px;
+  background: #ffffff38;
+  border: 1px solid #ffffff59;
+  box-shadow: 0 10px 30px #0a3a8a59, inset 0 1px 0 #ffffff66;
+  backdrop-filter: blur(6px);
+}
+.modal-hero-tile img { display: block; width: 92px; height: 92px; border-radius: 22px; user-select: none; }
+.modal-hero.sp-hero .modal-hero-tile img { width: 80px; height: 80px; border-radius: 19px; }
+.modal-hero-tile { animation: pop-in 260ms var(--ease-out); }
+.modal-hero-close { position: absolute; top: 12px; right: 12px; width: 30px; height: 30px; border-radius: 8px; color: #ffffffd9; background: #ffffff1f; }
+.modal-hero-close:hover { color: #ffffff; background: #ffffff38; }

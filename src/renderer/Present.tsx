@@ -35,9 +35,20 @@ interface Props {
 interface Layer extends Pane {
   key: number
   file: string
+  /** Stacking order: later screens sit higher (DOM order never changes, so iframes never reload) */
+  z: number
   /** Shown under the current screen, which then moves away (Back after "move in") */
   under?: number
+  /** Loaded ahead, hidden, for a screen the current one links to (or Back goes to) */
+  warm?: boolean
+  /** Loaded ahead: its delay triggers wait for "show" */
+  pre?: boolean
+  /** Its fonts, images and shaders are in */
+  ready?: boolean
 }
+
+/** How many screens are loaded ahead at most. */
+const MAX_WARM = 4
 
 interface Overlay {
   key: number
@@ -80,7 +91,7 @@ const PAD = 32
  * <meta name="flow-start"> are listed as flows to start from.
  */
 export function Present({ start, frames, order, onClose }: Props) {
-  const [layers, setLayers] = useState<Layer[]>([{ key: 0, file: start, spec: INSTANT, shown: false }])
+  const [layers, setLayers] = useState<Layer[]>([{ key: 0, file: start, spec: INSTANT, shown: false, z: 0 }])
   const [overlays, setOverlays] = useState<Overlay[]>([])
   const [prefs, setPrefs] = useState<Prefs>(loadPrefs)
   const [view, setView] = useState({ w: window.innerWidth, h: window.innerHeight - 40 })
@@ -94,6 +105,9 @@ export function Present({ start, frames, order, onClose }: Props) {
   const frameEls = useRef(new Map<number, HTMLIFrameElement>())
   const replies = useRef(new Map<number, (data: unknown) => void>())
   const seq = useRef(0)
+  const zSeq = useRef(0)
+  /** Screens whose reveal has started */
+  const revealing = useRef(new Set<number>())
   /** The screen in charge (its links work); overlays take over while open */
   const baseKey = useRef(0)
   const overlaysRef = useRef(overlays)
@@ -133,15 +147,25 @@ export function Present({ start, frames, order, onClose }: Props) {
       if (!byFile(file)) return say(`Link target not found: ${file}`)
       if (opts.push !== false) stack.current.push({ file, spec })
       const s = motionSafe(spec)
-      const key = ++seq.current
       const cover = baseKey.current
+      const ls = layersRef.current
+      const coverZ = ls.find((l) => l.key === cover)?.z ?? 0
+      const z = opts.under ? coverZ - 0.5 : ++zSeq.current
+      const under = opts.under ? cover : undefined
+      // A screen loaded ahead is shown as it is; otherwise load it now.
+      const warm = ls.find((l) => l.warm && l.file === file)
+      const key = warm ? warm.key : ++seq.current
       baseKey.current = key
-      setLayers((ls) => {
-        const layer: Layer = { key, file, spec: s, shown: false, under: opts.under ? cover : undefined }
-        if (!opts.under) return [...ls, layer]
-        const i = ls.findIndex((l) => l.key === cover)
-        return i === -1 ? [...ls, layer] : [...ls.slice(0, i), layer, ...ls.slice(i)]
-      })
+      // Update from the current state, not the ref: a 'ready' or prefetch update queued in the same
+      // tick must not be lost (a warm screen that has just loaded keeps its ready flag).
+      const apply = (cur: Layer[]) => {
+        const had = warm && cur.find((l) => l.key === key)
+        return had
+          ? cur.map((l) => (l.key === key ? { ...l, warm: false, spec: s, shown: false, z, under } : l))
+          : [...cur, { key, file, spec: s, shown: false, z, under } as Layer]
+      }
+      layersRef.current = apply(layersRef.current)
+      setLayers(apply)
     },
     [frames]
   )
@@ -220,18 +244,24 @@ export function Present({ start, frames, order, onClose }: Props) {
   const actRef = useRef(act)
   actRef.current = act
 
-  // A newly loaded screen plays its animation; the screens under it go once it has finished.
+  // A screen that is ready and in charge plays its animation; the screens under it go once it has finished.
   const reveal = async (key: number) => {
     const ls = layersRef.current
     const l = ls.find((x) => x.key === key)
-    if (!l || l.shown) return
-    const done = (keep: (x: Layer) => boolean, after: number) => window.setTimeout(() => setLayers((cur) => cur.filter(keep)), after + 60)
+    if (!l || l.shown || l.warm) return
+    const done = (keep: (x: Layer) => boolean, after: number) =>
+      window.setTimeout(() => {
+        setLayers((cur) => cur.filter((x) => x.warm || keep(x)))
+        if (baseKey.current === key) prefetch(key)
+      }, after + 60)
+    const show = () => frameEls.current.get(key)?.contentWindow?.postMessage({ dc: 'show' }, '*')
     if (l.under !== undefined) {
-      const cover = l.under
-      setLayers((cur) => cur.map((x) => (x.key === key ? { ...x, shown: true } : x.key === cover ? { ...x, out: { to: l.spec.direction, spec: l.spec } } : x)))
-      return done((x) => x.key === key || x.key > cover, l.spec.duration)
+      const cover = ls.find((x) => x.key === l.under)
+      setLayers((cur) => cur.map((x) => (x.key === key ? { ...x, shown: true } : x.key === l.under ? { ...x, out: { to: l.spec.direction, spec: l.spec } } : x)))
+      show()
+      return done((x) => x.key === key || (!!cover && x.z > cover.z), l.spec.duration)
     }
-    const below = ls.filter((x) => x.key < key)
+    const below = ls.filter((x) => !x.warm && x.z < l.z).sort((p, q) => p.z - q.z)
     const prev = below[below.length - 1]
     if (l.spec.transition === 'smart' && prev) {
       const from = await ask(prev.key, { dc: 'layout' })
@@ -240,7 +270,43 @@ export function Present({ start, frames, order, onClose }: Props) {
     setLayers((cur) =>
       cur.map((x) => (x.key === key ? { ...x, shown: true } : l.spec.transition === 'push' && prev && x.key === prev.key ? { ...x, out: { to: OPPOSITE[l.spec.direction], spec: l.spec } } : x))
     )
-    done((x) => x.key >= key, l.spec.duration)
+    show()
+    done((x) => x.z >= l.z, l.spec.duration)
+  }
+  // Reveal a screen once it is ready, after a frame has painted its starting position.
+  useEffect(() => {
+    for (const l of layers) {
+      if (l.warm || l.shown || !l.ready || revealing.current.has(l.key)) continue
+      revealing.current.add(l.key)
+      // Two frames so the start position is painted; the timer covers a window that isn't drawing.
+      let started = false
+      const run = () => {
+        if (started) return
+        started = true
+        revealRef.current(l.key)
+      }
+      requestAnimationFrame(() => requestAnimationFrame(run))
+      window.setTimeout(run, 50)
+    }
+  }, [layers])
+
+  /** Load ahead, hidden, the screens this one links to and the one Back goes to. */
+  const prefetch = async (key: number) => {
+    const links = (await ask(key, { dc: 'links' })) as { to: string; overlay?: boolean }[] | null
+    if (baseKey.current !== key) return
+    const here = layersRef.current.find((l) => l.key === key)?.file
+    const backTo = stack.current.length > 1 ? stack.current[stack.current.length - 2].file : null
+    const want: string[] = []
+    for (const f of [...(links ?? []).filter((x) => !x.overlay).map((x) => x.to), backTo]) {
+      if (f && f !== here && byFile(f) && !want.includes(f)) want.push(f)
+    }
+    want.splice(MAX_WARM)
+    setLayers((ls) => {
+      const kept = ls.filter((l) => !l.warm || want.includes(l.file))
+      const have = new Set(kept.filter((l) => l.warm).map((l) => l.file))
+      const add: Layer[] = want.filter((f) => !have.has(f)).map((file) => ({ key: ++seq.current, file, spec: INSTANT, shown: false, z: -1, warm: true, pre: true }))
+      return add.length || kept.length !== ls.length ? [...kept, ...add] : ls
+    })
   }
   const revealRef = useRef(reveal)
   revealRef.current = reveal
@@ -260,7 +326,7 @@ export function Present({ start, frames, order, onClose }: Props) {
         if (m.dc === 'ready') {
           el.contentWindow?.postMessage({ dc: 'hotspots', on: hotRef.current }, '*')
           if (ov) setOverlays((os) => os.map((o) => (o.key === key ? { ...o, shown: true } : o)))
-          else revealRef.current(key)
+          else setLayers((ls) => ls.map((l) => (l.key === key ? { ...l, ready: true } : l)))
         }
         const os = overlaysRef.current.filter((o) => !o.leaving)
         const inCharge = os.length ? os[os.length - 1].key : baseKey.current
@@ -392,7 +458,7 @@ export function Present({ start, frames, order, onClose }: Props) {
       </>
     )
 
-  const baseLayer = layers.find((l) => l.key === baseKey.current) ?? layers[layers.length - 1]
+  const baseLayer = layers.find((l) => l.key === baseKey.current) ?? layers.filter((l) => !l.warm).pop() ?? layers[0]
   const baseFrame = byFile(baseLayer.file)
   const curDevice = baseFrame ? viewOf(baseFrame).d : null
   const isBezel = (l: Layer) => {
@@ -414,13 +480,13 @@ export function Present({ start, frames, order, onClose }: Props) {
         <div
           key={l.key}
           className={`present-layer${isBase && overlays.length ? ' locked' : ''}`}
-          style={paneStyle(l)}
+          style={styleOf(l)}
           onScroll={isBase ? (e) => setScrollTop(e.currentTarget.scrollTop) : undefined}
         >
           <div className="present-slot" style={{ width: f.width * k, height: f.height * k }}>
             <div className="present-device bare" style={{ width: f.width, height: f.height, transform: `scale(${k})` }}>
               <div className="present-screen" style={{ width: f.width, height: f.height }}>
-                <iframe ref={ref(l.key)} title={f.name} src={`canvas://project/${f.file}?present=1&k=${l.key}`} width={f.width} height={f.height} />
+                <iframe ref={ref(l.key)} title={f.name} src={`canvas://project/${f.file}?present=1&k=${l.key}${l.pre ? '&warm=1' : ''}`} width={f.width} height={f.height} />
                 {isBase && overlayLayer(f.width, visTop, visH)}
               </div>
             </div>
@@ -431,8 +497,17 @@ export function Present({ start, frames, order, onClose }: Props) {
 
   // Phone and tablet: the device stays put and only the screens inside it move.
   const bezelLayers = layers.filter(isBezel)
+  const live = layers.filter((l) => !l.warm).sort((p, q) => p.z - q.z)
+  /** z-index: screens on show by stacking order; screens loaded ahead stay at the bottom, hidden */
+  const rank = (l: Layer) => (l.warm ? 0 : live.indexOf(l) + 1)
+  /**
+   * Screens loaded ahead are parked outside the visible box: clipped out of view, the browser
+   * doesn't draw them (shaders included) until they're shown, but their files still load.
+   */
+  const styleOf = (l: Layer): React.CSSProperties =>
+    l.warm ? { transform: 'translateX(300%)', visibility: 'hidden', pointerEvents: 'none', transition: 'none', zIndex: 0 } : { ...paneStyle(l), zIndex: rank(l) }
   const stage = (() => {
-    const shellLayer = baseLayer && isBezel(baseLayer) ? baseLayer : bezelLayers[bezelLayers.length - 1]
+    const shellLayer = baseLayer && isBezel(baseLayer) ? baseLayer : bezelLayers.filter((l) => !l.warm).pop()
     const shellFrame = shellLayer && byFile(shellLayer.file)
     if (!shellFrame) return null
     const { w, h, d: device } = viewOf(shellFrame)
@@ -447,14 +522,16 @@ export function Present({ start, frames, order, onClose }: Props) {
             style={{ width: w + b * 2, height: h + b * 2, padding: b, borderRadius: device.radius, transform: `scale(${k})` }}
           >
             <div className="present-screen" style={{ width: w, height: h, borderRadius: device.radius - b }}>
+              <div className="present-panes">
               {panes.map((l) => {
                 const f = byFile(l.file)!
                 return (
-                  <div key={l.key} className="present-pane" style={paneStyle(l)}>
-                    <iframe ref={ref(l.key)} title={f.name} src={`canvas://project/${f.file}?present=1&k=${l.key}`} width={w} height={viewOf(f).h} />
+                  <div key={l.key} className="present-pane" style={styleOf(l)}>
+                    <iframe ref={ref(l.key)} title={f.name} src={`canvas://project/${f.file}?present=1&k=${l.key}${l.pre ? '&warm=1' : ''}`} width={w} height={viewOf(f).h} />
                   </div>
                 )
               })}
+              </div>
               {panes.some((l) => l.key === baseKey.current) && overlayLayer(w, 0, h)}
               {device.id === 'phone' && <span className="present-island" aria-hidden />}
             </div>
@@ -472,9 +549,6 @@ export function Present({ start, frames, order, onClose }: Props) {
           Back to canvas
         </button>
         <span className="present-sep" />
-        <button className="icon-btn" title="Previous screen (⌫)" disabled={stack.current.length < 2 && !overlays.length} onClick={back}>
-          <Icon name="back" size={15} />
-        </button>
         <span className="present-name" title={current?.file}>
           {current?.name}
         </span>

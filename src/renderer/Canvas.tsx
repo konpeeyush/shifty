@@ -423,6 +423,22 @@ export function Canvas(props: Props) {
     })
   }, [])
 
+  // App menu: View → Rulers, Layout Grids and zoom (see App's runMenu).
+  useEffect(() => {
+    const on = (e: Event) => {
+      const id = (e as CustomEvent<string>).detail
+      if (id === 'rulers') toggleRulers()
+      else if (id === 'grids') toggleGrids()
+      else if (id === 'zoomIn') zoomAt(1.25, undefined, undefined, true)
+      else if (id === 'zoomOut') zoomAt(0.8, undefined, undefined, true)
+      else if (id === 'zoomFit') fit()
+      else if (id === 'zoom100') zoomAt(1 / viewRef.current.zoom, undefined, undefined, true)
+    }
+    window.addEventListener('shifty:canvas-command', on)
+    return () => window.removeEventListener('shifty:canvas-command', on)
+  }, [toggleRulers, toggleGrids, zoomAt, fit])
+  useEffect(() => window.api.menuState({ rulers: showRulers, grids: showGrids }), [showRulers, showGrids])
+
   // ---------- input: wheel, keys ----------
 
   useEffect(() => {

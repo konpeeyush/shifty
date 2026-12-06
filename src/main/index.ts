@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, net, protocol, shell } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, net, protocol, shell } from 'electron'
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path'
 import { existsSync, promises as fs, renameSync, rmSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -17,6 +17,8 @@ import * as design from './design'
 import { INSPECTOR_JS } from './inspector'
 import { projectStatus, scaffoldProject } from './scaffold'
 import { checkForUpdatesFromMenu, setupUpdater } from './updater'
+import { buildMenu, updateMenuState } from './menu'
+import type { MenuState } from '../shared/links'
 import { exportName, FORMATS, renderExport, type ExportFormat, type ExportJob } from './export'
 import { toReact } from './jsx'
 import { getOuterHTML } from './patch'
@@ -26,7 +28,6 @@ import { iconSets, iconSvg, searchIcons } from './icons'
 import { googleFonts, installGoogleFont, previewFont, projectFonts } from './fonts'
 import { SHADER_SCRIPT } from '../shared/shaders'
 
-const openSponsors = () => shell.openExternal('https://github.com/sponsors/konpeeyush')
 
 // Design files are served from the project folder via canvas://project/<relative path>,
 // so relative links like ../tokens.css resolve the same way they do on disk.
@@ -1290,68 +1291,7 @@ function registerIpc() {
 
 // ---------- window ----------
 
-function buildMenu() {
-  // Custom menu without the default zoom roles, so Cmd +/-/0 zoom the canvas, not the UI.
-  const isMac = process.platform === 'darwin'
-  Menu.setApplicationMenu(
-    Menu.buildFromTemplate([
-      ...(isMac
-        ? [
-            {
-              label: app.name,
-              submenu: [
-                { role: 'about' as const },
-                { label: 'Check for Updates…', click: checkForUpdatesFromMenu },
-                { label: 'Sponsor Shifty…', click: openSponsors },
-                { type: 'separator' as const },
-                { role: 'services' as const },
-                { type: 'separator' as const },
-                { role: 'hide' as const },
-                { role: 'hideOthers' as const },
-                { role: 'unhide' as const },
-                { type: 'separator' as const },
-                { role: 'quit' as const }
-              ]
-            }
-          ]
-        : []),
-      { role: 'fileMenu' },
-      {
-        // Undo/redo go to the renderer, which decides between canvas history and text fields.
-        label: 'Edit',
-        submenu: [
-          { label: 'Undo', accelerator: 'CmdOrCtrl+Z', click: () => win?.webContents.send('menu:undo') },
-          { label: 'Redo', accelerator: 'Shift+CmdOrCtrl+Z', click: () => win?.webContents.send('menu:redo') },
-          { type: 'separator' },
-          { role: 'cut' },
-          { role: 'copy' },
-          { role: 'paste' },
-          { role: 'selectAll' }
-        ]
-      },
-      {
-        label: 'View',
-        // ⌘R is Rename on the canvas, so reload gets a less likely shortcut.
-        submenu: [
-          { role: 'reload', accelerator: 'CmdOrCtrl+Alt+Shift+R' },
-          { role: 'toggleDevTools' },
-          { type: 'separator' },
-          { role: 'togglefullscreen' }
-        ]
-      },
-      { role: 'windowMenu' },
-      ...(isMac ? [] : [
-            {
-              label: 'Help',
-              submenu: [
-                { label: 'Check for Updates', click: checkForUpdatesFromMenu },
-                { label: 'Sponsor Shifty', click: openSponsors }
-              ]
-            }
-          ])
-    ])
-  )
-}
+const rebuildMenu = () => buildMenu(() => win, checkForUpdatesFromMenu)
 
 // Packaged builds take the icon from build/icon.icns; in dev, point the dock/window at the PNG.
 const DEV_ICON = join(__dirname, '../../build/icon.png')
@@ -1400,7 +1340,8 @@ app.whenReady().then(async () => {
   onHistory((h) => win?.webContents.send('edit:history', h))
   cli = await startCli(join(app.getPath('userData'), 'bin'), () => project?.root ?? null).catch(() => null)
   setupUpdater(() => win)
-  buildMenu()
+  rebuildMenu()
+  ipcMain.on('menu:state', (_e, next: Partial<MenuState>) => updateMenuState(next, rebuildMenu))
   const root = await initialProject()
   if (root) await setProject(root)
   createWindow()
