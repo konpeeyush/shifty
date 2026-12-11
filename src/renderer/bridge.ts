@@ -101,6 +101,12 @@ export function onFrameReady(cb: (file: string) => void) {
   }
 }
 
+/**
+ * The file changed on disk: the frame re-fetches it and patches its DOM in place (shaders, scroll
+ * and state survive), then says "ready". false = it couldn't (reload the iframe instead).
+ */
+export const refreshFrame = (file: string, what: { html: boolean; tokens: boolean }) => ask<boolean>(file, { dc: 'refresh', ...what }).then((ok) => !!ok)
+
 /** Parent selector, or null if the selector is already a top-level element. */
 export function parentSelector(selector: string): string | null {
   const i = selector.lastIndexOf(' > ')
