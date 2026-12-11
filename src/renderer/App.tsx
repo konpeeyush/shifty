@@ -14,7 +14,7 @@ import {
   type ExportFormat,
   type CommentsSyncState
 } from '../shared/types'
-import { childLayout, framePins, onFrameReady, parentSelector, queryNode, refreshFrame, setFramesAnimate, setFramesHidden } from './bridge'
+import { childLayout, formatText, framePins, onFrameReady, parentSelector, queryNode, refreshFrame, setFramesAnimate, setFramesHidden } from './bridge'
 import { Canvas } from './Canvas'
 import { LayersPanel } from './LayersPanel'
 import { Sidebar } from './Sidebar'
@@ -712,11 +712,24 @@ export function App() {
       if (cmd && e.altKey && e.key === 'Enter') return run(() => present())
       if (cmd && code === 'BracketRight') return run(() => editing.moveSelected('forward'))
       if (cmd && code === 'BracketLeft') return run(() => editing.moveSelected('backward'))
-      if (cmd || e.altKey) return
       const arrows: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
+      // ⌘-arrows resize the selected layers (⇧ by 10).
+      if (cmd && !e.altKey && arrows[e.key] && selectionsRef.current.some((s) => s.node)) {
+        const k = e.shiftKey ? 10 : 1
+        return run(() => editing.resizeBy(arrows[e.key][0] * k, arrows[e.key][1] * k))
+      }
+      if (cmd || e.altKey) return
       if (arrows[e.key] && selectionsRef.current.some((s) => s.node?.absolute)) {
         const k = e.shiftKey ? 10 : 1
         return run(() => editing.nudge(arrows[e.key][0] * k, arrows[e.key][1] * k))
+      }
+      // Arrows on a flow layer move it among its siblings, along the parent's axis (⇧: to the end).
+      if (arrows[e.key] && selectionRef.current?.node && !selectionRef.current.node.locked) {
+        const row = /flex/.test(editing.styles?.parent.display ?? '') && (editing.styles?.parent.flexDirection ?? '').startsWith('row')
+        const [dx, dy] = arrows[e.key]
+        const along = row ? dx : dy
+        if (!along) return
+        return run(() => editing.reorderSelected(along < 0 ? 'prev' : 'next', e.shiftKey))
       }
       if (code === 'BracketRight') return run(() => editing.moveSelected('front'))
       if (code === 'BracketLeft') return run(() => editing.moveSelected('back'))
@@ -1238,7 +1251,11 @@ export function App() {
             renamingPage={renamingPage}
             onRenamingPage={setRenamingPage}
             onRenamePage={renamePage}
-            onMoveNode={editing.moveNodeTo}
+            onMoveNodes={editing.moveNodes}
+            onRenameLayer={editing.renameLayer}
+            onRenameFrame={editing.renameFrame}
+            onSetHidden={(targets) => editing.setHidden(targets)}
+            comments={comments}
           />
           </div>
         )}
@@ -1322,7 +1339,13 @@ export function App() {
             onCreateFrame={createFrame}
             editingText={editing.editingText?.file ?? null}
             onEditText={editing.beginTextEdit}
+            styles={editing.styles}
+            tokens={editing.tokens}
             onResizeNode={editing.resizeNode}
+            onRotateNode={editing.rotateNode}
+            onStyle={editing.editStyle}
+            onStyles={editing.editStyles}
+            onMoveNodes={editing.moveNodes}
             onResizeFrame={editing.resizeFrame}
             onContextMenu={openMenu}
             onAddFrame={createFrame}
@@ -1339,7 +1362,13 @@ export function App() {
             }}
             onReorder={editing.moveNodesTo}
             onMoveAbsolute={(moves) =>
-              editing.editStyles(moves.map((m) => ({ file: m.file, selector: m.selector, changes: { left: `${m.left}px`, top: `${m.top}px` } })))
+              editing.editStyles(
+                moves.map((m) => ({
+                  file: m.file,
+                  selector: m.selector,
+                  changes: { ...(m.right !== undefined ? { right: `${m.right}px` } : { left: `${m.left}px` }), ...(m.bottom !== undefined ? { bottom: `${m.bottom}px` } : { top: `${m.top}px` }) }
+                }))
+              )
             }
             agentName={agentName}
             onAsk={ask}
@@ -1522,6 +1551,19 @@ export function App() {
               onGoToMain={(name) => goToFile(`components/${name}.html`)}
               onDetachInstance={detachInstance}
               onResetInstance={resetInstance}
+              onStylePer={editing.editStylePer}
+              onRetag={editing.retagSelected}
+              onAttrs={editing.editAttrs}
+              readSource={editing.sourceOfSelected}
+              onReplaceHtml={editing.replaceSelected}
+              onPickImages={() => window.api.pickImages()}
+              onCreateToken={async (name, value) => {
+                const r = await window.api.setToken(name, value, 'light')
+                if (r.error) notify(r.error)
+                return !r.error
+              }}
+              editingText={!!editing.editingText}
+              onFormat={(cmd, value) => editing.editingText && formatText(editing.editingText.file, cmd, value)}
             />
           )}
         </div>

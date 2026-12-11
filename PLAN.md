@@ -621,7 +621,8 @@ Progress:
   drag into any container / frame, arrow keys for flow layers, padding / gap / radius handles);
   #35 Layers panel (drag between frames, inline rename, eye toggle, keyboard, search);
   #36 inspector coverage (gradient / image fills, image source and fit, attributes, text
-  options, min / max, constraints, tag, code view, mixed values). Work on them comes later.
+  options, min / max, constraints, tag, code view, mixed values). #34–#36 done on branch
+  `editing-issues` (entries below), not yet merged.
 - [~] #33 shader performance (2026-12-11): runtime (`src/runtime/shaders.ts`) updates a running shader's
   uniforms on data-colors / data-speed changes (rebuild only on preset change, changes coalesced),
   pauses on `{dc:'view'}` from the canvas (off-screen, zoom < 12 %, Home / Design / Present via
@@ -641,6 +642,79 @@ Progress:
   Present crashed on desktop frames (`styleOf` used before its declaration). Pre-existing, not fixed:
   exporting a frame that has a shader fails with UnknownVizError (the GPU process exits; the hidden
   1440×4596 window at 1×), same on the code before this work; exports without shaders work.
+- [x] #34 direct manipulation (2026-12-11, branch `editing-issues`): 8 resize handles (edge bars + corners;
+  Shift keeps proportions, Alt from the centre, ⌘ no snapping; only dragged edges snap; a text layer
+  gets a height only from its top / bottom edge; flex `flex`/`flex-grow` cleared on the parent's main
+  axis only; frames resize from every edge, w / n edges move them), rotation grips outside the corners
+  (`rotate: Ndeg`, Shift = 15°), padding / gap / radius handles on the selection (snap to space- /
+  radius-named px tokens, ⌘ free; Alt on a radius = one corner; padding written as the side's
+  longhand unless the layer has a `padding` shorthand), group resize scales every member, Esc cancels
+  any drag (capture-phase listener). Absolute layers anchored with right / bottom keep them (inspector
+  reports `anchors`). Flow layers drag into any container or frame: the inspector's `drop` message
+  picks the deepest container under the pointer, except within 25 % (max 24 px) of a nested
+  container's edge along its parent's flow (then beside it); `indexFromPoint` handles wrapped rows
+  and the drop line sits beside the neighbour on the pointer's line; Alt copies; another frame =
+  `edit:moveAcross` (one undo step over both files, links rebased). Arrows reorder a flow layer
+  along its parent's axis (Shift = to the end), ⌘-arrows resize (Shift ×10). Also: the Ask pill
+  keeps 24 px from a single layer's corners (rotation grips); reselect after an edit re-queries on
+  every frame `ready` for 4 s (a stale ready from an earlier refresh could select the neighbour);
+  a handle drag measures the live layer first (back-to-back drags lost the first one). Verified over
+  CDP on a scratch copy (each handle, Esc, rotation + Shift back to 0, token snapping, drop into a
+  column / across frames / Alt copy / beside a chip in a wrapped row, undo across files, arrow
+  reorder, ⌘-arrows, group, frame edges, right / bottom anchors). Spacing handles reworked after
+  feedback (Figma-like): nothing shows until the pointer is over the selected layer's padding (only
+  sides with padding > 0, shaded, handle on the inner edge) or a gap. The gap handle needs a flex
+  container (not a text layer) with a gap > 0 that `justify-content: space-*` doesn't override
+  (inspector reports `layout.spread`), and two children side by side on one line (wrapped lines are
+  spaced by the other gap); a drag changes only the gap along the flow (keeps "row column" values /
+  the other longhand). The zone clears when the selection changes. Checked on a dedicated test screen
+  (`03-test-bench.html` in the scratch project: gap / no-gap column, space-between row, wrapping row,
+  one-sided padding, flex text label). Test-harness notes: CDP input acks
+  stall for minutes while the window is hidden (`Page.bringToFront` + focus emulation first); menu
+  accelerators (⌘Z) can't be sent over CDP, use the toolbar buttons.
+- [x] #35 Layers panel (2026-12-11, branch `editing-issues`): the list is built from flattened rows
+  (frames + layers) and is a focus area: ↑/↓ walk the rows (⇧ adds to the selection), ← collapses or
+  goes to the parent, → expands or goes to the first child, Enter renames, Tab / ⇧Tab sibling; other
+  keys (Delete, ⌘D, ⌘Z…) still reach App's handler. Double-click renames a layer (`layer-name`, empty
+  removes it) or a frame (`<title>`), Esc cancels. Eye + lock on hover (always when on); ⌥-click on
+  the eye solos the layer among its siblings (one undo step; `setHidden` takes a hide flag per
+  target). Rows drag anywhere: multi-selection, other frames (via `moveNodes` → `moveAcross`),
+  onto a frame row (its single root, else body), ⌥ copies; a closed container / frame opens after
+  600 ms of hovering, the list scrolls near its edges. Search box filters by name, named text's
+  content (`content` in the tree), tag or component; ↓/↑ walk the matches, Enter picks, Esc clears.
+  Every frame's tree loads up front and refreshes on `ready`; selecting a layer opens its collapsed
+  ancestors and scrolls its row into view; ⌥-click a chevron = all levels; Collapse all button.
+  Row icons: auto-layout row / column glyph, badges for absolute, fixed / sticky, clipped, prototype
+  link, shader, open comment count. `moveNodes` across files now inserts each layer right before the
+  previous one (order kept for a drop "inside"), and a mixed selection's same-file layers move
+  instead of being copied. Not done: reordering frames in the list (frames are listed by file name,
+  so it would mean renaming files) and dragging a frame onto another page (moving the file needs
+  every link, comment, layout position and flow pointing at it rewritten); Rename in the context
+  menu still focuses the inspector's name field. Verified over CDP (keyboard walk, rename + Esc,
+  eye, solo + undo, search by name / text, row drag reorder, multi-select into another frame,
+  ⌥ copy, frame rename, row scrolled into view).
+- [x] #36 inspector coverage (2026-12-11, branch `editing-issues`): Fill is a list (gradient
+  linear / radial / conic with stops, angle, reverse; image with fit cover / contain / tile /
+  stretch and position; then the colour) written as `background-color` + `background-image` (+ size /
+  position / repeat lists), read from the authored CSS so tokens survive (`fills.ts`). Stroke (width
+  per side, style, colour as longhands), a Shadows list (drop / inner), Filters (blur, brightness,
+  contrast, saturate, grayscale, background blur). Layout: aspect-ratio lock, flip H / V (`scale`),
+  min / max W / H; Constraints for absolute layers (left / right / both / centre `calc(50% ± Npx)` /
+  scale %, z-index). Text: italic, underline, strike, case, truncate (ellipsis or N-line clamp), no
+  wrap; while editing text on the canvas, B / I / U / S and colour for the selected words
+  (`execCommand`, also ⌘B / ⌘I / ⌘U / ⇧⌘X). Image section for `<img>` (src + Choose…, alt, fit,
+  position). Element section: tag (`retag` op; not for img / input / svg / canvas / video /
+  instances), link + new tab, input type / placeholder, tooltip, aria-label, cursor, user-select.
+  Code: Edit HTML (the layer's source from the file, Apply / ⌘↵ = `replace` op, one undo step).
+  Several layers: fields that differ show "Mixed"; padding / radius / stroke are built per layer. A
+  "+" on a colour or size field creates a token in tokens.css. Agent guide gained semantic tags,
+  several fills and constraints. Fixed on the way: `retagElement` patched the end tag at a shifted
+  offset (corrupted the file when the tag length changed). Verified over CDP on the test screen
+  (constraints incl. read-back, flip, min / max, image fit / position / alt, link + new tab, input
+  type / placeholder, cursor, retag + reselect, aspect lock / unlock, gradient keeps the colour
+  token, Edit HTML + Apply + undo). Not done: gradient handles on the canvas, a link inside text
+  while editing (Electron has no prompt; needs an inline field), text shadow, keeping a centre /
+  scale constraint when the layer is dragged on the canvas (a drag writes px left / top).
 
 ## Session log
 - 2026-11-28 → 29: Steps 1–5 built and committed (see Status). Last commits: 517c108 agent

@@ -3,10 +3,10 @@
  * hit-test, measure and outline elements inside the cross-origin artboard iframe via
  * postMessage, while the iframe itself keeps pointer-events: none.
  *
- * Messages in:  { dc: 'hit', id, x, y } | { dc: 'query', id, selector } | { dc: 'tree', id }
+ * Messages in:  { dc: 'format', id, cmd, value } (while editing text) | { dc: 'hit', id, x, y } | { dc: 'query', id, selector } | { dc: 'tree', id }
  *               | { dc: 'styles', id, selector } | { dc: 'preview', id, selector, changes }
  *               | { dc: 'editText', id, selector } | { dc: 'marquee', id, rect }
- *               | { dc: 'links', id } | { dc: 'pins', id, items }
+ *               | { dc: 'links', id } | { dc: 'pins', id, items } | { dc: 'drop', id, x, y, exclude } (where a dragged layer lands)
  *               | { dc: 'layout', id } | { dc: 'smart', id, from, duration, easing } (Smart Animate)
  *               | { dc: 'hotspots', id, on } (Present: outline what's clickable)
  *               | { dc: 'refresh', id, html, tokens } (the file changed: patch the DOM in place)
@@ -129,19 +129,48 @@ export const INSPECTOR_JS = String.raw`
     };
   };
 
+  // Rotation from the rotate property (what the inspector writes); other transforms are left alone.
+  const rotationOf = (cs) => {
+    const m = /^(-?[\d.]+)(deg|turn|rad|grad)$/.exec((cs.rotate || 'none').trim());
+    if (!m) return 0;
+    const v = parseFloat(m[1]);
+    return m[2] === 'turn' ? v * 360 : m[2] === 'rad' ? (v * 180) / Math.PI : m[2] === 'grad' ? v * 0.9 : v;
+  };
+  // The border box before rotation: the rotated box is centred on it (transform-origin: center).
+  const boxOf = (el, r, rotation) => {
+    const rect = { x: r.left + scrollX, y: r.top + scrollY, width: r.width, height: r.height };
+    if (!rotation) return rect;
+    const w = el.offsetWidth || r.width, h = el.offsetHeight || r.height;
+    return { x: rect.x + rect.width / 2 - w / 2, y: rect.y + rect.height / 2 - h / 2, width: w, height: h };
+  };
+  const layoutOf = (el, cs) => {
+    if (!/flex/.test(cs.display)) return null;
+    const row = cs.flexDirection.indexOf('row') === 0;
+    const n = (v) => parseFloat(v) || 0;
+    return {
+      direction: row ? 'row' : 'column',
+      padding: [n(cs.paddingTop), n(cs.paddingRight), n(cs.paddingBottom), n(cs.paddingLeft)],
+      gap: n(row ? cs.columnGap : cs.rowGap),
+      spread: /space-(between|around|evenly)/.test(cs.justifyContent)
+    };
+  };
+
   const info = (el) => {
     if (!el) return null;
     const r = el.getBoundingClientRect();
+    const cs = getComputedStyle(el);
     const html = el.outerHTML;
     const parent = el.parentElement && el.parentElement !== document.body ? el.parentElement : null;
     const inst = el.closest('[data-component]');
+    const rotation = rotationOf(cs);
+    const set = (v) => !!v && v !== 'auto';
     return {
       instance: inst ? { name: inst.getAttribute('data-component'), selector: selectorOf(inst) } : null,
       link: linkOf(el),
       fixed: pick(el.getAttribute('data-fixed'), ['top', 'bottom'], null),
       parentRect: parent ? rectOf(parent) : null,
       isText: isText(el),
-      absolute: /^(absolute|fixed)$/.test(getComputedStyle(el).position),
+      absolute: /^(absolute|fixed)$/.test(cs.position),
       locked: isLocked(el),
       sizing: { width: sizing(el, 'width'), height: sizing(el, 'height') },
       selector: selectorOf(el),
@@ -149,8 +178,58 @@ export const INSPECTOR_JS = String.raw`
       name: nameOf(el),
       tag: el.tagName.toLowerCase(),
       rect: { x: r.left + scrollX, y: r.top + scrollY, width: r.width, height: r.height },
+      rotation,
+      box: boxOf(el, r, rotation),
+      anchors: { right: set(el.style.right) && !set(el.style.left), bottom: set(el.style.bottom) && !set(el.style.top) },
+      layout: layoutOf(el, cs),
       html: html.length > HTML_LIMIT ? html.slice(0, HTML_LIMIT) + '…' : html,
       childCount: el.tagName.toLowerCase() === 'svg' ? 0 : Array.prototype.filter.call(el.children, (c) => !c.hasAttribute('data-shifty')).length
+    };
+  };
+
+  // Where a dragged layer would land at a point: the deepest container under it that is not one of
+  // the dragged layers (or inside one), except near a nested container's edge (then its parent).
+  // On the frame's background: its single root layer, else <body>.
+  const LEAF = /^(img|svg|input|textarea|select|br|hr|video|canvas|iframe)$/;
+  const isContainer = (el) => !isText(el) && !LEAF.test(el.tagName.toLowerCase());
+  const childrenOf = (box) => Array.prototype.filter.call(box.children, (c) => selectable(c) === c).map((c) => ({ selector: selectorOf(c), rect: rectOf(c) }));
+  const dropTarget = (x, y, exclude) => {
+    const skip = (el) => exclude.some((s) => { const e = find(s); return e && (e === el || e.contains(el)); });
+    let target = null;
+    for (const raw of document.elementsFromPoint(x, y)) {
+      const el = selectable(raw);
+      if (!el || skip(el) || !isContainer(el)) continue;
+      if (getComputedStyle(el).display === 'none') continue;
+      target = el;
+      break;
+    }
+    // Near the edge of a nested container (along its parent's flow) the layer goes beside it, not into
+    // it: only the middle of a child row or card accepts children, so siblings stay easy to reorder.
+    while (target) {
+      const p = target.parentElement && selectable(target.parentElement);
+      if (!p || p === target || p === document.body || skip(p) || !isContainer(p)) break;
+      const pcs = getComputedStyle(p);
+      if (!/flex|grid/.test(pcs.display)) break;
+      const row = /flex/.test(pcs.display) && pcs.flexDirection.indexOf('row') === 0;
+      const b = target.getBoundingClientRect();
+      const size = row ? b.width : b.height;
+      const off = row ? x - b.left : y - b.top;
+      const band = Math.min(size * 0.25, 24);
+      if (off > band && off < size - band) break;
+      target = p;
+    }
+    if (!target) {
+      const roots = Array.prototype.filter.call(document.body.children, (c) => selectable(c) === c && !skip(c));
+      target = roots.length === 1 && isContainer(roots[0]) ? roots[0] : document.body;
+    }
+    const cs = getComputedStyle(target);
+    const r = target === document.body ? { x: 0, y: 0, width: innerWidth, height: Math.max(innerHeight, document.documentElement.scrollHeight) } : rectOf(target);
+    return {
+      parent: target === document.body ? 'body' : selectorOf(target),
+      rect: r,
+      flex: /flex/.test(cs.display),
+      direction: /flex/.test(cs.display) && cs.flexDirection.indexOf('row') === 0 ? 'row' : 'column',
+      items: childrenOf(target)
     };
   };
 
@@ -162,7 +241,20 @@ export const INSPECTOR_JS = String.raw`
         if (selectable(c) === c) kids.push(tree(c, depth + 1));
       }
     }
-    return { selector: selectorOf(el), name: nameOf(el), tag: el.tagName.toLowerCase(), text, hidden: getComputedStyle(el).display === 'none', locked: el.hasAttribute('data-locked'), component: el.getAttribute('data-component') || undefined, children: kids };
+    const cs = getComputedStyle(el);
+    const flex = /flex/.test(cs.display);
+    return {
+      selector: selectorOf(el), name: nameOf(el), tag: el.tagName.toLowerCase(), text, hidden: cs.display === 'none',
+      locked: el.hasAttribute('data-locked'), component: el.getAttribute('data-component') || undefined,
+      layout: flex && !text ? (cs.flexDirection.indexOf('row') === 0 ? 'row' : 'column') : undefined,
+      absolute: cs.position === 'absolute' || undefined,
+      fixed: cs.position === 'fixed' || cs.position === 'sticky' || undefined,
+      clipped: (cs.overflow !== 'visible' && el.tagName.toLowerCase() !== 'svg') || undefined,
+      link: el.hasAttribute('data-link') || undefined,
+      shader: Array.prototype.some.call(el.children, (c) => c.tagName.toLowerCase() === 'canvas' && c.hasAttribute('data-shader')) || undefined,
+      content: text && el.hasAttribute('layer-name') ? (el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 120) : undefined,
+      children: kids
+    };
   };
 
   // Drag-to-select inside a frame: the layers the box touches, at the shallowest level with
@@ -193,7 +285,12 @@ export const INSPECTOR_JS = String.raw`
     'opacity', 'mix-blend-mode', 'background-color', 'background-image', 'outline-width', 'outline-style', 'outline-color',
     'outline-offset', 'border-top-width', 'border-right-width', 'border-bottom-width', 'border-left-width', 'border-top-style',
     'border-top-color', 'box-shadow', 'filter', 'backdrop-filter', 'color', 'font-family', 'font-size', 'font-weight',
-    'line-height', 'letter-spacing', 'text-align', 'rotate', 'transform', 'flex-grow', 'align-self', 'z-index'];
+    'line-height', 'letter-spacing', 'text-align', 'rotate', 'transform', 'flex-grow', 'align-self', 'z-index',
+    'background-size', 'background-position', 'background-repeat', 'min-width', 'max-width', 'min-height', 'max-height',
+    'aspect-ratio', 'right', 'bottom', 'scale', 'border-right-color', 'text-decoration-line', 'text-transform', 'font-style',
+    'white-space', 'text-overflow', '-webkit-line-clamp', 'text-shadow', 'object-fit', 'object-position', 'cursor', 'user-select'];
+  // Attributes the Element and Image sections edit.
+  const ATTRS = ['href', 'target', 'rel', 'src', 'alt', 'title', 'placeholder', 'type', 'aria-label', 'value', 'name'];
 
   const styles = (el) => {
     if (!el) return null;
@@ -229,9 +326,11 @@ export const INSPECTOR_JS = String.raw`
     walk(el, { count: 0 });
     const data = {};
     for (const a of el.attributes) if (a.name.indexOf('data-') === 0) data[a.name.slice(5)] = a.value;
+    const attrs = {};
+    ATTRS.forEach((n) => { if (el.hasAttribute(n)) attrs[n] = el.getAttribute(n); });
     const shader = Array.prototype.find.call(el.children, (c) => c.tagName.toLowerCase() === 'canvas' && c.hasAttribute('data-shader'));
     return {
-      data, shaderChild: shader ? selectorOf(shader) : null,
+      data, attrs, shaderChild: shader ? selectorOf(shader) : null,
       inline, computed, isText: isText(el), colors: Array.from(seen).slice(0, 12),
       parent: { display: ps ? ps.display : 'block', flexDirection: ps ? ps.flexDirection : 'row', rect: p && p !== document.body ? rectOf(p) : null }
     };
@@ -276,10 +375,27 @@ export const INSPECTOR_JS = String.raw`
     const onKey = (e) => {
       if (e.key === 'Escape') { e.preventDefault(); finish(false); }
       else if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); finish(true); }
+      else if ((e.metaKey || e.ctrlKey) && !e.altKey) {
+        // Restyle the selected words: B / I / U, and shift-X for strikethrough.
+        const cmd = e.code === 'KeyB' ? 'bold' : e.code === 'KeyI' ? 'italic' : e.code === 'KeyU' ? 'underline' : e.shiftKey && e.code === 'KeyX' ? 'strikeThrough' : null;
+        if (cmd) { e.preventDefault(); formatText(cmd); }
+      }
     };
     const onBlur = () => finish(true);
     el.addEventListener('keydown', onKey);
     el.addEventListener('blur', onBlur);
+    return true;
+  };
+
+  // Formatting inside the text being edited (spans: bold, italic, underline, strike, colour, link).
+  // Inline styles, not <b>/<font>, so the result reads like the rest of the design.
+  const formatText = (cmd, value) => {
+    if (!editing) return false;
+    document.execCommand('styleWithCSS', false, cmd !== 'bold' && cmd !== 'italic');
+    if (cmd === 'link') {
+      if (value) document.execCommand('createLink', false, value);
+      else document.execCommand('unlink', false);
+    } else document.execCommand(cmd, false, value || undefined);
     return true;
   };
 
@@ -565,7 +681,9 @@ export const INSPECTOR_JS = String.raw`
         };
       }
     }
+    else if (m.dc === 'drop') data = dropTarget(m.x - scrollX, m.y - scrollY, Array.isArray(m.exclude) ? m.exclude : []);
     else if (m.dc === 'editText') data = editText(find(m.selector), m.selector);
+    else if (m.dc === 'format') data = formatText(m.cmd, m.value);
     else if (m.dc === 'links') data = Array.prototype.map.call(document.querySelectorAll('[data-link]'), (el) => {
       const l = linkOf(el);
       return { selector: selectorOf(el), rect: rectOf(el), to: l.to, transition: l.transition, trigger: l.trigger, delay: l.delay, overlay: l.overlay };

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { FRAME_PRESETS, type Artboard, type Comment, type FramePreset, type Guides, type LinkInfo, type Project, type Rect, type Selection, type SizeMode } from '../shared/types'
+import { FRAME_PRESETS, type Artboard, type Comment, type DropTarget, type FramePreset, type Guides, type LinkInfo, type NodeStyles, type Project, type Rect, type Selection, type SizeMode, type Token } from '../shared/types'
 import { gridLines } from '../shared/grid'
-import { childLayout, frameLinks, framePins, hitTest, marqueeNodes, onFrameReady, parentSelector, registerFrame, setFrameView, setFramesMoving, type PinResult } from './bridge'
+import { childLayout, dropTarget as findDropTarget, frameLinks, framePins, hitTest, marqueeNodes, onFrameReady, parentSelector, queryNode, registerFrame, setFrameView, setFramesMoving, type PinResult } from './bridge'
 import { indexFromPoint } from './placement'
 import { measure, snapBox, union, type GuideLine, type Measure } from './snapping'
+import { cornerChanges, nearestToken, paddingChanges, pxTokens, radiusChanges, radiusCorners, splitTop, type Changes } from './cssBox'
 import { AskBar } from './AskBar'
 import { DotLogo } from './DotLogo'
 import type { ChildLayout, NodeInfo } from '../shared/types'
@@ -21,6 +22,8 @@ const FIT_PADDING = 64
 const CLICK_SLOP = 4
 /** Snap distance in screen pixels */
 const SNAP_PX = 6
+/** Screen distance of a radius handle from its corner when the radius is 0 */
+const RADIUS_INSET = 10
 const RULER = 20
 
 interface View {
@@ -55,6 +58,23 @@ export interface AbsoluteMove {
   selector: string
   left: number
   top: number
+  /** Set instead of left / top for a layer anchored to the right / bottom edge */
+  right?: number
+  bottom?: number
+}
+
+/** Where dragged layers are dropped: a container in any frame, at a child index. */
+export interface DropPlace {
+  file: string
+  parent: string
+  index: number
+}
+
+export interface ResizeChange {
+  width?: number
+  height?: number
+  left?: number
+  top?: number
 }
 
 interface Props {
@@ -80,7 +100,16 @@ interface Props {
   /** File whose frame is in inline text editing (receives pointer events) */
   editingText: string | null
   onEditText: () => void
-  onResizeNode: (width: number, height: number) => void
+  /** Styles of the primary layer (inline values for padding / radius handles and for cancelling a drag) */
+  styles: NodeStyles | null
+  tokens: Token[]
+  /** Resize from a handle: only the dragged axes are given (absolute layers also get a position) */
+  onResizeNode: (change: ResizeChange) => void
+  onRotateNode: (deg: number) => void
+  /** Style change on the primary layer (padding, gap and radius handles) */
+  onStyle: (changes: Changes) => void
+  /** Style changes on several layers (group resize, cancelling a drag) */
+  onStyles: (items: { file: string; selector: string; changes: Changes }[]) => void
   onResizeFrame: (file: string, width: number, height: number) => void
   onContextMenu: (target: Selection | null, x: number, y: number) => void
   /** Saved frame positions (.canvas/layout.json); frames without one are auto-placed */
@@ -94,6 +123,8 @@ interface Props {
   onDropHtml: (html: string, file: string, node: NodeInfo | null, x: number, y: number) => void
   /** Drag of selected flow layers (siblings) to a new position in their parent */
   onReorder: (file: string, items: { selector: string; tag: string }[], parent: string, index: number, siblingCount: number) => void
+  /** Drag of layers into another container or frame (`copy` with ⌥) */
+  onMoveNodes: (items: { file: string; selector: string }[], to: DropPlace, copy: boolean) => void
   /** Drag of selected absolutely positioned layers (new left/top for each) */
   onMoveAbsolute: (moves: AbsoluteMove[]) => void
   agentName: string
@@ -129,8 +160,29 @@ interface Props {
   renderOverlay?: (api: { toScreen: (wx: number, wy: number) => { x: number; y: number }; pins: Record<string, { x: number; y: number }> }) => React.ReactNode
 }
 
-type Handle = 'nw' | 'ne' | 'sw' | 'se'
-const HANDLES: Handle[] = ['nw', 'ne', 'sw', 'se']
+type Handle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w'
+const CORNER_HANDLES: Handle[] = ['nw', 'ne', 'sw', 'se']
+const EDGE_HANDLES: Handle[] = ['n', 'e', 's', 'w']
+/** Which way a handle pulls each axis: 1 = right / bottom edge, -1 = left / top edge, 0 = not that axis */
+const pull = (h: Handle) => ({ x: h.includes('e') ? 1 : h.includes('w') ? -1 : 0, y: h.includes('s') ? 1 : h.includes('n') ? -1 : 0 })
+/** Cursor for a handle on a layer rotated by `deg` (the handle turns with it). */
+const CURSORS = ['ns-resize', 'nesw-resize', 'ew-resize', 'nwse-resize']
+const handleCursor = (h: Handle, deg: number) => {
+  const base = h === 'n' || h === 's' ? 0 : h === 'ne' || h === 'sw' ? 1 : h === 'e' || h === 'w' ? 2 : 3
+  return CURSORS[(((base + Math.round(deg / 45)) % 4) + 4) % 4]
+}
+const rad = (deg: number) => (deg * Math.PI) / 180
+/** Rotates a vector by `deg`. */
+const rot = (x: number, y: number, deg: number) => {
+  const c = Math.cos(rad(deg))
+  const s = Math.sin(rad(deg))
+  return { x: x * c - y * s, y: x * s + y * c }
+}
+const normDeg = (d: number) => {
+  let v = ((d % 360) + 540) % 360 - 180
+  if (v === -180) v = 180
+  return v
+}
 
 const sizeLabel = (n: number, mode?: SizeMode) =>
   mode === 'fit' ? `Fit ${round(n)}` : mode === 'fill' ? `Fill ${round(n)}` : `${round(n)}`
@@ -144,12 +196,25 @@ function tickStep(zoom: number) {
 export function Canvas(props: Props) {
   const { project, page, artboards, loaded, selection, selections, hover, tool, reveal } = props
   const { onSelect, onToggleSelect, onSelectMany, onHover, onCreateFrame, editingText, onEditText, onResizeNode, onResizeFrame, onContextMenu } = props
-  const { positions, onMoveFrames, onPlace, onDropFiles, onReorder, onMoveAbsolute, agentName, onAsk, frameAgents } = props
+  const { positions, onMoveFrames, onPlace, onDropFiles, onReorder, onMoveAbsolute, onMoveNodes, agentName, onAsk, frameAgents, styles, tokens } = props
+  const { onRotateNode, onStyle, onStyles } = props
   /** Frames being dragged and by how much (world units) */
   const [drag, setDrag] = useState<{ files: string[]; dx: number; dy: number } | null>(null)
   /** Insertion line while reordering by drag (world coordinates) */
   const [dropLine, setDropLine] = useState<{ x: number; y: number; w: number; h: number } | null>(null)
+  /** Container that would receive the dragged layers (world rect), and whether ⌥ copies them */
+  const [dropBox, setDropBox] = useState<{ rect: Rect; copy: boolean } | null>(null)
   const [nodeDragging, setNodeDragging] = useState(false)
+  /** Value shown beside a handle while it is dragged (rotation, padding, gap, radius), world position */
+  const [tip, setTip] = useState<{ x: number; y: number; text: string } | null>(null)
+  /** Layout of the selected flex container's children (gap handle) */
+  const [kids, setKids] = useState<{ selector: string; rect: Rect }[]>([])
+  /**
+   * Which spacing handles the pointer is near on the selected layer ("p0,p2" = top / bottom
+   * padding, "g" = gap): they only show there, so a big layer isn't covered in handles.
+   */
+  const [padZone, setPadZone] = useState('')
+  const padZoneRef = useRef('')
   /** Drag-select box (world coordinates) */
   const [marquee, setMarquee] = useState<Rect | null>(null)
   /** Smart guides shown while moving / resizing (world coordinates) */
@@ -203,7 +268,31 @@ export function Canvas(props: Props) {
     marquee?: { file?: string; wx: number; wy: number }
   } | null>(null)
   const hoverReq = useRef(0)
-  const resizing = useRef<{ handle: Handle; px: number; py: number; w: number; h: number } | null>(null)
+  const resizing = useRef<{
+    handle: Handle
+    px: number
+    py: number
+    /** Box at pointer down: frame-local (layers) or world (frames); untransformed for rotated layers */
+    box: Rect
+    rotation: number
+    /** Frame being resized (no node) */
+    frame?: Placed
+    /** Group resize: every selected layer with its frame-local box */
+    members?: { file: string; selector: string; absolute: boolean; box: Rect; left: number; top: number }[]
+    /** Inline values at pointer down, to put back when Esc cancels */
+    before: Changes
+    /** Waiting for the live box (moves wait too, so none is counted from a stale box) */
+    pending?: boolean
+  } | null>(null)
+  const rotating = useRef<{ cx: number; cy: number; a0: number; r0: number } | null>(null)
+  /** Padding / gap / radius handle being dragged */
+  const spacing = useRef<{ kind: 'pad' | 'gap' | 'radius'; index: number; px: number; py: number; v0: number; before: Changes; alt?: boolean } | null>(null)
+  /** Drop place found for the layers being dragged (flow layers, any container) */
+  const dropRef = useRef<{ file: string; target: DropTarget; index: number; alt: boolean } | null>(null)
+  const dropBusy = useRef(false)
+  const dropAt = useRef<{ clientX: number; clientY: number; alt: boolean } | null>(null)
+  /** Escape pressed during a drag: the pointer-up does nothing */
+  const cancelled = useRef(false)
 
   // Fit the frames when a project or page opens (a page's frames load after it's picked).
   useEffect(() => {
@@ -491,6 +580,13 @@ export function Canvas(props: Props) {
   useEffect(() => {
     const typing = (t: EventTarget | null) =>
       !!(t as HTMLElement | null)?.closest?.('.sidebar, input, textarea, select, [contenteditable="true"]')
+    // Esc while dragging cancels the drag (before the app's own Esc, which selects the parent).
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && cancelRef.current()) {
+        e.preventDefault()
+        e.stopImmediatePropagation()
+      }
+    }
     const onDown = (e: KeyboardEvent) => {
       if (e.key === 'Alt') setAltHeld(true)
       if (typing(e.target) || !project || document.querySelector('.context-menu')) return
@@ -522,15 +618,93 @@ export function Canvas(props: Props) {
       if (e.key === 'Alt') setAltHeld(false)
     }
     const onBlur = () => setAltHeld(false)
+    window.addEventListener('keydown', onEsc, true)
     window.addEventListener('keydown', onDown)
     window.addEventListener('keyup', onUp)
     window.addEventListener('blur', onBlur)
     return () => {
+      window.removeEventListener('keydown', onEsc, true)
       window.removeEventListener('keydown', onDown)
       window.removeEventListener('keyup', onUp)
       window.removeEventListener('blur', onBlur)
     }
   }, [fit, zoomAt, project, toggleRulers, toggleGrids])
+
+  /** New positions of dragged absolute layers; one anchored to the right / bottom keeps that anchor. */
+  const absoluteMoves = (nodes: NonNullable<NonNullable<typeof pointer.current>['nodes']>, dx: number, dy: number): AbsoluteMove[] =>
+    nodes.map((n) => {
+      const sel = selections.find((s) => s.file === n.file && s.node?.selector === n.selector)?.node
+      const pr = sel?.parentRect
+      const move: AbsoluteMove = { file: n.file, selector: n.selector, left: Math.round(n.left + dx), top: Math.round(n.top + dy) }
+      if (sel?.anchors.right && pr) move.right = Math.round(pr.x + pr.width - (n.rect.x + n.rect.width + dx))
+      if (sel?.anchors.bottom && pr) move.bottom = Math.round(pr.y + pr.height - (n.rect.y + n.rect.height + dy))
+      return move
+    })
+
+  // ---------- cancelling a drag (Esc) ----------
+
+  /** Puts back what a resize, rotation, handle or move drag changed; true when a drag was running. */
+  const cancelRef = useRef<() => boolean>(() => false)
+  cancelRef.current = () => {
+    const sel = selection
+    const rz = resizing.current
+    if (rz) {
+      resizing.current = null
+      cancelled.current = true
+      setSnapLines([])
+      if (rz.frame) {
+        setDrag(null)
+        onResizeFrame(rz.frame.file, rz.frame.width, rz.frame.height)
+      } else if (rz.members) {
+        // Back to the sizes (and places) they had; Fit / Fill members come back as Fixed.
+        onStyles(
+          rz.members.map((m) => ({
+            file: m.file,
+            selector: m.selector,
+            changes: { width: `${Math.round(m.box.width)}px`, height: `${Math.round(m.box.height)}px`, ...(m.absolute ? { left: `${Math.round(m.left)}px`, top: `${Math.round(m.top)}px` } : {}) }
+          }))
+        )
+      } else if (sel?.node) onStyles([{ file: sel.file, selector: sel.node.selector, changes: rz.before }])
+      return true
+    }
+    const ro = rotating.current
+    if (ro) {
+      rotating.current = null
+      cancelled.current = true
+      setTip(null)
+      onRotateNode(ro.r0)
+      return true
+    }
+    const sp = spacing.current
+    if (sp && sel?.node) {
+      spacing.current = null
+      cancelled.current = true
+      setTip(null)
+      onStyles([{ file: sel.file, selector: sel.node.selector, changes: sp.before }])
+      return true
+    }
+    const p = pointer.current
+    if (p?.nodes && nodeDragging) {
+      pointer.current = null
+      cancelled.current = true
+      setNodeDragging(false)
+      setDropLine(null)
+      setDropBox(null)
+      setSnapLines([])
+      dropRef.current = null
+      dropAt.current = null
+      if (p.nodes.every((n) => n.absolute)) onMoveAbsolute(absoluteMoves(p.nodes, 0, 0))
+      return true
+    }
+    if (drag) {
+      pointer.current = null
+      cancelled.current = true
+      setDrag(null)
+      setSnapLines([])
+      return true
+    }
+    return false
+  }
 
   // ---------- coordinates ----------
 
@@ -617,21 +791,70 @@ export function Canvas(props: Props) {
 
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if ((e.target as HTMLElement).closest('.canvas-controls, .canvas-empty')) return
-    const handle = (e.target as HTMLElement).closest<HTMLElement>('.handle')?.dataset.handle as Handle | undefined
-    if (handle && selBox && e.button === 0) {
+    const target = e.target as HTMLElement
+    cancelled.current = false
+    const inlineNow = (): Changes => {
+      const inl = styles?.inline ?? {}
+      const keep: Changes = {}
+      for (const k of ['width', 'height', 'left', 'top', 'right', 'bottom', 'flex', 'flex-grow', 'rotate', 'padding', 'padding-top', 'padding-right', 'padding-bottom', 'padding-left', 'gap', 'row-gap', 'column-gap', 'border-radius', 'border-top-left-radius', 'border-top-right-radius', 'border-bottom-right-radius', 'border-bottom-left-radius']) keep[k] = inl[k] ?? null
+      return keep
+    }
+    const handle = target.closest<HTMLElement>('.handle')?.dataset.handle as Handle | undefined
+    const sel = selection
+    if (handle && e.button === 0 && (selBox || groupBox)) {
       e.stopPropagation()
       e.currentTarget.setPointerCapture(e.pointerId)
-      resizing.current = { handle, px: e.clientX, py: e.clientY, w: selBox.width, h: selBox.height }
-      snapTargets.current = null
-      const sn = selection?.node
-      if (sn && selection) {
-        const parent = parentSelector(sn.selector) ?? 'body'
-        childLayout(selection.file, parent).then((l) => {
-          if (!resizing.current) return
-          const others = (l?.items ?? []).filter((it) => it.selector !== sn.selector).map((it) => it.rect)
-          snapTargets.current = sn.parentRect ? [...others, sn.parentRect] : others
+      const a = sel ? byFile.get(sel.file) : undefined
+      if (groupBox && multi) {
+        const members = selectedNodes.filter((s) => !s.node!.locked).map((s) => {
+          const n = s.node!
+          return { file: s.file, selector: n.selector, absolute: n.absolute, box: n.box, left: n.box.x - (n.parentRect?.x ?? 0), top: n.box.y - (n.parentRect?.y ?? 0) }
         })
+        resizing.current = { handle, px: e.clientX, py: e.clientY, box: groupBox, rotation: 0, members, before: {} }
+        return
       }
+      if (!sel || !a) return
+      if (!sel.node) {
+        resizing.current = { handle, px: e.clientX, py: e.clientY, box: { x: a.left, y: a.top, width: a.width, height: a.height }, rotation: 0, frame: a, before: {} }
+        return
+      }
+      const sn = sel.node
+      const rz = { handle, px: e.clientX, py: e.clientY, box: sn.box, rotation: sn.rotation, before: inlineNow(), pending: true }
+      resizing.current = rz
+      // The selection can lag a just-finished drag (its write and refresh are in flight): measure the
+      // live layer, which already shows that drag, so this one starts from where it really is.
+      // Moves wait for the answer (a few ms) so none of them is counted twice.
+      queryNode(sel.file, sn.selector).then(
+        (live) => Object.assign(rz, live ? { box: live.box, rotation: live.rotation, pending: false } : { pending: false }),
+        () => (rz.pending = false)
+      )
+      snapTargets.current = null
+      const parent = parentSelector(sn.selector) ?? 'body'
+      childLayout(sel.file, parent).then((l) => {
+        if (!resizing.current) return
+        const others = (l?.items ?? []).filter((it) => it.selector !== sn.selector).map((it) => it.rect)
+        snapTargets.current = sn.parentRect ? [...others, sn.parentRect] : others
+      })
+      return
+    }
+    if (target.closest('.rot-handle') && sel?.node && selBox && e.button === 0) {
+      e.stopPropagation()
+      e.currentTarget.setPointerCapture(e.pointerId)
+      const w = toWorld(e.clientX, e.clientY)
+      const cx = selBox.x + selBox.width / 2
+      const cy = selBox.y + selBox.height / 2
+      rotating.current = { cx, cy, a0: Math.atan2(w.y - cy, w.x - cx), r0: sel.node.rotation }
+      return
+    }
+    const sp = target.closest<HTMLElement>('.pad-handle, .gap-handle, .radius-handle')
+    if (sp && sel?.node && e.button === 0) {
+      e.stopPropagation()
+      e.currentTarget.setPointerCapture(e.pointerId)
+      const kind = sp.classList.contains('pad-handle') ? 'pad' : sp.classList.contains('gap-handle') ? 'gap' : 'radius'
+      const index = Number(sp.dataset.index ?? 0)
+      const lay = sel.node.layout
+      const v0 = kind === 'pad' ? (lay?.padding[index] ?? 0) : kind === 'gap' ? (lay?.gap ?? 0) : radiusCorners(styles?.inline ?? {}, styles?.computed ?? {})[index].value
+      spacing.current = { kind, index, px: e.clientX, py: e.clientY, v0, before: inlineNow(), alt: e.altKey }
       return
     }
     if (e.button !== 0 && e.button !== 1) return
@@ -702,32 +925,214 @@ export function Canvas(props: Props) {
     if (pan) setPanning(true)
   }
 
+  /** The spacing handles to show for a pointer position (see padZone). */
+  const zoneOf = (clientX: number, clientY: number) => {
+    const n = selection?.node
+    const lay = n?.layout
+    const a = selection ? byFile.get(selection.file) : undefined
+    if (!n || !lay || !a || selections.length > 1) return ''
+    const w = toWorld(clientX, clientY)
+    const W = n.box.width
+    const H = n.box.height
+    let lx = w.x - a.left - n.box.x
+    let ly = w.y - a.top - n.box.y
+    if (n.rotation) {
+      const d = rot(lx - W / 2, ly - H / 2, -n.rotation)
+      lx = d.x + W / 2
+      ly = d.y + H / 2
+    }
+    if (lx < 0 || ly < 0 || lx > W || ly > H) return ''
+    // A side's handle shows while the pointer is over that side's padding (sides without any have none).
+    const pads = [ly, W - lx, H - ly, lx].flatMap((dist, i) => (lay.padding[i] > 0 && dist <= lay.padding[i] ? [`p${i}`] : []))
+    if (pads.length) return pads.join(',')
+    // The gap handle shows only on a container whose gap is set (and not overruled by space-between etc.),
+    // in the space between two of its children (at least 8 screen px to aim at).
+    if (n.isText || !(lay.gap > 0) || lay.spread) return ''
+    const j = gapBands(n, lay.direction).findIndex((b) => lx >= b.x && lx <= b.x + b.width && ly >= b.y && ly <= b.y + b.height)
+    return j >= 0 ? `g${j}` : ''
+  }
+  /** The spaces between consecutive children on one line, in the selected layer's own coordinates. */
+  const gapBands = (n: { box: Rect }, direction: 'row' | 'column') => {
+    const zm = viewRef.current.zoom
+    const min = 8 / zm
+    const out: Rect[] = []
+    for (let j = 0; j + 1 < kids.length; j++) {
+      const a = kids[j].rect
+      const b = kids[j + 1].rect
+      // Only two children side by side on one line: wrapped lines are spaced by the other gap.
+      if (direction === 'row') {
+        if (b.x < a.x + a.width - 0.5 || b.y >= a.y + a.height || a.y >= b.y + b.height) continue
+        const x1 = a.x + a.width
+        const w = Math.max(b.x - x1, min)
+        const y1 = Math.min(a.y, b.y)
+        out.push({ x: (x1 + b.x) / 2 - w / 2 - n.box.x, y: y1 - n.box.y, width: w, height: Math.max(a.y + a.height, b.y + b.height) - y1 })
+      } else {
+        if (b.y < a.y + a.height - 0.5 || b.x >= a.x + a.width || a.x >= b.x + b.width) continue
+        const y1 = a.y + a.height
+        const h = Math.max(b.y - y1, min)
+        const x1 = Math.min(a.x, b.x)
+        out.push({ x: x1 - n.box.x, y: (y1 + b.y) / 2 - h / 2 - n.box.y, width: Math.max(a.x + a.width, b.x + b.width) - x1, height: h })
+      }
+    }
+    return out
+  }
+  const setZone = (zn: string) => {
+    if (zn === padZoneRef.current) return
+    padZoneRef.current = zn
+    setPadZone(zn)
+  }
+
   const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.altKey !== altHeld) setAltHeld(e.altKey)
     const z = viewRef.current.zoom
+    if (cancelled.current) return
+    // Keep the handle being dragged; otherwise follow the pointer.
+    if (!spacing.current && !resizing.current && !rotating.current) setZone(zoneOf(e.clientX, e.clientY))
     const rz = resizing.current
     if (rz && selection) {
-      const dx = (e.clientX - rz.px) / z
-      const dy = (e.clientY - rz.py) / z
-      let w = rz.w + (rz.handle.includes('e') ? dx : -dx)
-      let h = rz.h + (rz.handle.includes('s') ? dy : -dy)
+      const a = byFile.get(selection.file)
+      if (!a || rz.pending) return
+      // Pointer movement along the layer's own axes (a rotated layer resizes along its sides).
+      const raw = { x: (e.clientX - rz.px) / z, y: (e.clientY - rz.py) / z }
+      const d = rz.rotation ? rot(raw.x, raw.y, -rz.rotation) : raw
+      const p = pull(rz.handle)
+      const alt = e.altKey
+      const b = rz.box
+      let w = b.width + p.x * d.x * (alt ? 2 : 1)
+      let h = b.height + p.y * d.y * (alt ? 2 : 1)
+      if (e.shiftKey && p.x && p.y && b.width && b.height) {
+        // Keep the proportions: follow the axis that moved more.
+        const ratio = b.width / b.height
+        if (Math.abs(w / b.width - 1) >= Math.abs(h / b.height - 1)) h = w / ratio
+        else w = h * ratio
+      }
+      w = Math.max(1, w)
+      h = Math.max(1, h)
+      // The edge that isn't dragged stays put (⌥: the centre stays).
+      let nx = alt ? b.x + (b.width - w) / 2 : p.x < 0 ? b.x + b.width - w : b.x
+      let ny = alt ? b.y + (b.height - h) / 2 : p.y < 0 ? b.y + b.height - h : b.y
+      // The dragged edges snap to siblings, the parent, grids and guides (⌘ skips it).
+      const edgesX = alt || !p.x ? [] : [p.x > 0 ? 2 : 0]
+      const edgesY = alt || !p.y ? [] : [p.y > 0 ? 2 : 0]
+      const snapOk = !e.metaKey && !rz.rotation && !(e.shiftKey && p.x && p.y) && (edgesX.length || edgesY.length)
+      if (rz.frame) {
+        if (snapOk) {
+          const others = layout.filter((o) => o.file !== a.file).map((o) => ({ x: o.left, y: o.top, width: o.width, height: o.height }))
+          const s = snapBox({ x: nx, y: ny, width: w, height: h }, others, SNAP_PX / z, showRulers ? guides : {}, { x: edgesX, y: edgesY })
+          if (p.x > 0) w += s.dx
+          else if (p.x < 0) (nx += s.dx), (w -= s.dx)
+          if (p.y > 0) h += s.dy
+          else if (p.y < 0) (ny += s.dy), (h -= s.dy)
+          setSnapLines(s.lines)
+        } else setSnapLines([])
+        onResizeFrame(selection.file, w, h)
+        const dxF = Math.round(nx - rz.frame.left)
+        const dyF = Math.round(ny - rz.frame.top)
+        setDrag(dxF || dyF ? { files: [rz.frame.file], dx: dxF, dy: dyF } : null)
+        return
+      }
+      if (rz.members) {
+        // Group: scale every layer's box inside the group's box; flow layers only change size.
+        const sx = w / b.width
+        const sy = h / b.height
+        onStyles(
+          rz.members.map((m) => {
+            const fa = byFile.get(m.file)
+            const off = fa ? { x: fa.left, y: fa.top } : { x: 0, y: 0 }
+            const mw = Math.max(1, m.box.width * sx)
+            const mh = Math.max(1, m.box.height * sy)
+            const changes: Changes = { width: `${Math.round(mw)}px`, height: `${Math.round(mh)}px` }
+            if (m.absolute) {
+              const gx = nx + (m.box.x + off.x - b.x) * sx - off.x
+              const gy = ny + (m.box.y + off.y - b.y) * sy - off.y
+              changes.left = `${Math.round(m.left + gx - m.box.x)}px`
+              changes.top = `${Math.round(m.top + gy - m.box.y)}px`
+            }
+            return { file: m.file, selector: m.selector, changes }
+          })
+        )
+        return
+      }
+      const n = selection.node!
+      if (snapOk) {
+        const s = snapBox({ x: nx, y: ny, width: w, height: h }, snapTargets.current ?? [], SNAP_PX / z, frameLines(a), { x: edgesX, y: edgesY })
+        if (p.x > 0) w += s.dx
+        else if (p.x < 0) (nx += s.dx), (w -= s.dx)
+        if (p.y > 0) h += s.dy
+        else if (p.y < 0) (ny += s.dy), (h -= s.dy)
+        setSnapLines(toWorldLines(s.lines, a))
+      } else setSnapLines([])
+      // Text keeps hugging its height unless the top / bottom edge itself is dragged.
+      const change: ResizeChange = {}
+      if (p.x) change.width = w
+      if (p.y && !(n.isText && p.x)) change.height = h
+      if (n.absolute) {
+        // The box's centre moves in the layer's own axes; turn that back into frame axes.
+        const dc = rot(nx + w / 2 - (b.x + b.width / 2), ny + h / 2 - (b.y + b.height / 2), rz.rotation)
+        const cx = b.x + b.width / 2 + dc.x
+        const cy = b.y + b.height / 2 + dc.y
+        const pr = n.parentRect ?? { x: 0, y: 0 }
+        const fw = change.width ?? b.width
+        const fh = change.height ?? b.height
+        if (p.x || alt) change.left = cx - fw / 2 - pr.x
+        if (p.y || alt) change.top = cy - fh / 2 - pr.y
+      }
+      onResizeNode(change)
+      return
+    }
+    const ro = rotating.current
+    if (ro && selection?.node) {
+      const w = toWorld(e.clientX, e.clientY)
+      const ang = Math.atan2(w.y - ro.cy, w.x - ro.cx)
+      let deg = ro.r0 + ((ang - ro.a0) * 180) / Math.PI
+      if (e.shiftKey) deg = Math.round(deg / 15) * 15
+      deg = normDeg(Math.round(deg))
+      onRotateNode(deg)
+      setTip({ x: w.x, y: w.y, text: `${deg}°` })
+      return
+    }
+    const sp = spacing.current
+    if (sp && selection?.node && styles) {
       const a = byFile.get(selection.file)
       if (!a) return
-      // Snap the right / bottom edges (the ones that move) to nearby edges.
-      if (selection.node) {
-        const r = selection.node.rect
-        const s = snapBox({ ...r, width: w, height: h }, snapTargets.current ?? [], SNAP_PX / z, frameLines(a), { x: [2], y: [2] })
-        w += s.dx
-        h += s.dy
-        setSnapLines(toWorldLines(s.lines, a))
-        onResizeNode(w, h)
+      const n = selection.node
+      const dx = (e.clientX - sp.px) / z
+      const dy = (e.clientY - sp.py) / z
+      const snapTo = pxTokens(tokens, sp.kind === 'radius' ? /radius|round|corner/i : /space|spacing|gap|pad|inset/i)
+      const wp = toWorld(e.clientX, e.clientY)
+      if (sp.kind === 'pad') {
+        // 0 top, 1 right, 2 bottom, 3 left: dragging a side inwards grows its padding.
+        const along = sp.index === 0 ? dy : sp.index === 1 ? -dx : sp.index === 2 ? -dy : dx
+        let v = Math.max(0, Math.round(sp.v0 + along))
+        const tok = e.metaKey ? null : nearestToken(snapTo, v, 4 / z)
+        if (tok) v = tok.px
+        onStyle(paddingChanges(styles.inline, styles.computed, sp.index, tok ? `var(${tok.name})` : `${v}px`))
+        setTip({ x: wp.x, y: wp.y, text: tok ? `${tok.name.replace(/^--/, '')} · ${v}` : `${v}` })
+      } else if (sp.kind === 'gap') {
+        const along = n.layout?.direction === 'row' ? dx : dy
+        let v = Math.max(0, Math.round(sp.v0 + along))
+        const tok = e.metaKey ? null : nearestToken(snapTo, v, 4 / z)
+        if (tok) v = tok.px
+        const val = tok ? `var(${tok.name})` : `${v}px`
+        // Only the gap along the flow changes: a "row column" gap or a separate row-gap / column-gap keeps the other.
+        const row = n.layout?.direction === 'row'
+        const inl = styles?.inline ?? {}
+        const parts = splitTop(inl.gap ?? '').filter(Boolean)
+        if (parts.length === 2) onStyle({ gap: row ? `${parts[0]} ${val}` : `${val} ${parts[1]}` })
+        else if (inl['row-gap'] || inl['column-gap']) onStyle({ [row ? 'column-gap' : 'row-gap']: val })
+        else onStyle({ gap: val, 'row-gap': null, 'column-gap': null })
+        setTip({ x: wp.x, y: wp.y, text: tok ? `${tok.name.replace(/^--/, '')} · ${v}` : `${v}` })
       } else {
-        const others = layout.filter((o) => o.file !== a.file).map((o) => ({ x: o.left, y: o.top, width: o.width, height: o.height }))
-        const s = snapBox({ x: a.left, y: a.top, width: w, height: h }, others, SNAP_PX / z, showRulers ? guides : {}, { x: [2], y: [2] })
-        w += s.dx
-        h += s.dy
-        setSnapLines(s.lines)
-        onResizeFrame(selection.file, w, h)
+        // Radius: the handle sits on the corner's diagonal; its distance from the corner is the radius.
+        const b = n.box
+        const cx = sp.index === 0 || sp.index === 3 ? a.left + b.x : a.left + b.x + b.width
+        const cy = sp.index < 2 ? a.top + b.y : a.top + b.y + b.height
+        const inset = RADIUS_INSET / z
+        const v = Math.round(Math.max(0, Math.min(Math.min(Math.abs(wp.x - cx), Math.abs(wp.y - cy)) - inset, Math.min(b.width, b.height) / 2)))
+        const tok = e.metaKey ? null : nearestToken(snapTo, v, 4 / z)
+        const css = tok ? `var(${tok.name})` : `${v}px`
+        onStyle(sp.alt ? cornerChanges(styles.inline, styles.computed, sp.index, css) : radiusChanges(v === 0 && !tok ? null : css))
+        setTip({ x: wp.x, y: wp.y, text: tok ? `${tok.name.replace(/^--/, '')} · ${tok.px}` : `${v}` })
       }
       return
     }
@@ -759,31 +1164,55 @@ export function Canvas(props: Props) {
           dy += s.dy
           setSnapLines(toWorldLines(s.lines, a))
         } else setSnapLines([])
-        onMoveAbsolute(nodes.map((n) => ({ file: n.file, selector: n.selector, left: Math.round(n.left + dx), top: Math.round(n.top + dy) })))
+        onMoveAbsolute(absoluteMoves(nodes, dx, dy))
         return
       }
-      // Flow layers: reorder (one layer, or siblings of one parent as a block).
-      const block = nodes.every((n) => !n.absolute && n.file === first.file && n.parent === first.parent)
-      if (!block) return
-      if (!layoutRef.current) {
-        layoutRef.current = { layout: null, index: -1 }
-        childLayout(first.file, first.parent).then((l) => layoutRef.current && (layoutRef.current.layout = l))
+      // Flow layers: find the container under the pointer (in any frame) and the slot in it. One
+      // request at a time; the newest pointer position is used when the answer comes back.
+      dropAt.current = { clientX: e.clientX, clientY: e.clientY, alt: e.altKey }
+      const place = () => {
+        const at = dropAt.current
+        if (!at || !pointer.current?.nodes) return
+        const hit = pick(at.clientX, at.clientY)
+        if (!hit) {
+          dropRef.current = null
+          setDropLine(null)
+          setDropBox(null)
+          return
+        }
+        if (dropBusy.current) return
+        dropBusy.current = true
+        const exclude = nodes.filter((n) => n.file === hit.a.file).map((n) => n.selector)
+        findDropTarget(hit.a.file, hit.x, hit.y, exclude).then((t) => {
+          dropBusy.current = false
+          const now = dropAt.current
+          if (!t || !now || !pointer.current?.nodes) return
+          const skip = new Set(exclude)
+          const others = t.items.filter((it) => !skip.has(it.selector))
+          const h2 = pick(now.clientX, now.clientY)
+          const lx = h2 && h2.a.file === hit.a.file ? h2.x : hit.x
+          const ly = h2 && h2.a.file === hit.a.file ? h2.y : hit.y
+          const index = indexFromPoint({ direction: t.direction, items: others }, lx, ly)
+          dropRef.current = { file: hit.a.file, target: t, index, alt: now.alt }
+          const fa = hit.a
+          const pr = t.rect
+          setDropBox({ rect: { x: fa.left + pr.x, y: fa.top + pr.y, width: pr.width, height: pr.height }, copy: now.alt })
+          if (!t.flex && !others.length) return setDropLine(null)
+          // Draw the line beside the neighbour on the pointer's own line (wrapped layouts have several).
+          const row = t.direction === 'row'
+          const after = others[index]?.rect
+          const before = others[index - 1]?.rect
+          const onLine = (r: Rect) => (row ? ly >= r.y && ly <= r.y + r.height : lx >= r.x && lx <= r.x + r.width)
+          const useAfter = after && (onLine(after) || !before || !onLine(before))
+          const n = useAfter ? after : before
+          if (!n) setDropLine(row ? { x: fa.left + pr.x, y: fa.top + pr.y, w: 0, h: pr.height } : { x: fa.left + pr.x, y: fa.top + pr.y, w: pr.width, h: 0 })
+          else if (row) setDropLine({ x: fa.left + (useAfter ? n.x - 2 : n.x + n.width + 2), y: fa.top + n.y, w: 0, h: n.height })
+          else setDropLine({ x: fa.left + n.x, y: fa.top + (useAfter ? n.y - 2 : n.y + n.height + 2), w: n.width, h: 0 })
+          // The pointer moved on while we asked: ask again for where it is now.
+          if (now.clientX !== at.clientX || now.clientY !== at.clientY) place()
+        })
       }
-      const lr = layoutRef.current
-      const hit = pick(e.clientX, e.clientY)
-      if (!lr.layout || !hit || !a || hit.a.file !== first.file) return setDropLine(null)
-      const skip = new Set(nodes.map((n) => n.selector))
-      const others = lr.layout.items.filter((it) => !skip.has(it.selector))
-      const index = indexFromPoint({ ...lr.layout, items: others }, hit.x, hit.y)
-      lr.index = index
-      const pr = selection?.node?.parentRect ?? { x: 0, y: 0, width: a.width, height: a.height }
-      if (lr.layout.direction === 'row') {
-        const x = index < others.length ? others[index].rect.x - 2 : (others.at(-1) ? others.at(-1)!.rect.x + others.at(-1)!.rect.width + 2 : pr.x)
-        setDropLine({ x: a.left + x, y: a.top + pr.y, w: 0, h: pr.height })
-      } else {
-        const y = index < others.length ? others[index].rect.y - 2 : (others.at(-1) ? others.at(-1)!.rect.y + others.at(-1)!.rect.height + 2 : pr.y)
-        setDropLine({ x: a.left + pr.x, y: a.top + y, w: pr.width, h: 0 })
-      }
+      place()
       return
     }
     if (p?.frames && (drag || moved)) {
@@ -825,8 +1254,25 @@ export function Canvas(props: Props) {
 
   const onPointerUp = async (e: React.PointerEvent<HTMLDivElement>) => {
     setSnapLines([])
+    setTip(null)
+    if (cancelled.current) {
+      cancelled.current = false
+      return
+    }
     if (resizing.current) {
+      const rz = resizing.current
       resizing.current = null
+      if (rz.frame && drag) {
+        // The frame's left / top edge was dragged: keep its new position.
+        const all = Object.fromEntries(layout.map((a) => [a.file, { x: a.left, y: a.top }]))
+        setDrag(null)
+        onMoveFrames(all)
+      }
+      return
+    }
+    if (rotating.current || spacing.current) {
+      rotating.current = null
+      spacing.current = null
       return
     }
     const p = pointer.current
@@ -835,11 +1281,20 @@ export function Canvas(props: Props) {
     if (nodeDragging) {
       setNodeDragging(false)
       setDropLine(null)
-      const lr = layoutRef.current
+      setDropBox(null)
       layoutRef.current = null
+      const d = dropRef.current
+      dropRef.current = null
+      dropAt.current = null
       const nodes = p?.nodes
-      if (nodes && !nodes[0].absolute && lr?.layout && lr.index >= 0) {
-        onReorder(nodes[0].file, nodes.map((n) => ({ selector: n.selector, tag: n.tag })), nodes[0].parent, lr.index, lr.layout.items.length)
+      if (nodes && !nodes[0].absolute && d) {
+        const first = nodes[0]
+        const block = nodes.every((n) => n.file === first.file && n.parent === first.parent)
+        if (block && d.file === first.file && d.target.parent === first.parent && !d.alt) {
+          onReorder(first.file, nodes.map((n) => ({ selector: n.selector, tag: n.tag })), first.parent, d.index, d.target.items.length)
+        } else {
+          onMoveNodes(nodes.map((n) => ({ file: n.file, selector: n.selector })), { file: d.file, parent: d.target.parent, index: d.index }, d.alt)
+        }
       }
       return
     }
@@ -898,6 +1353,7 @@ export function Canvas(props: Props) {
   }
 
   const onPointerLeave = () => {
+    if (!spacing.current) setZone('')
     if (!pointer.current) {
       hoverReq.current++
       onHover(null)
@@ -958,6 +1414,32 @@ export function Canvas(props: Props) {
 
   const multi = selections.length > 1
   const selBox = multi ? null : box(selection)
+  /** The selected layer's box before rotation (world), drawn rotated with its handles. */
+  const selNode = !multi ? selection?.node ?? null : null
+  const selFrame = selection ? byFile.get(selection.file) : undefined
+  const selOuter: Rect | null = selNode && selFrame ? { x: selFrame.left + selNode.box.x, y: selFrame.top + selNode.box.y, width: selNode.box.width, height: selNode.box.height } : selBox
+  const selDeg = selNode?.rotation ?? 0
+  const hoverNode = hover?.node ?? null
+  const hoverFrame = hover ? byFile.get(hover.file) : undefined
+  const hoverOuter: Rect | null = hoverNode && hoverFrame ? { x: hoverFrame.left + hoverNode.box.x, y: hoverFrame.top + hoverNode.box.y, width: hoverNode.box.width, height: hoverNode.box.height } : null
+
+  // A new selection starts without spacing handles until the pointer is over its padding / gaps.
+  const selZoneKey = selection?.node ? `${selection.file}|${selection.node.selector}|${selections.length}` : ''
+  useEffect(() => setZone(''), [selZoneKey])
+
+  // Children of the selected auto-layout container, for the gap handle.
+  const selLayoutKey = selNode?.layout ? `${selection!.file}|${selNode.selector}` : null
+  useEffect(() => {
+    if (!selLayoutKey || !selection?.node) return setKids([])
+    let alive = true
+    const load = () => childLayout(selection.file, selection.node!.selector).then((l) => alive && l && setKids(l.items))
+    load()
+    const off = onFrameReady((f) => f === selection.file && load())
+    return () => {
+      alive = false
+      off()
+    }
+  }, [selLayoutKey, selNode?.layout?.gap, selNode?.rect.width, selNode?.rect.height])
   const allBoxes = selections.map(box).filter((b): b is Rect => !!b)
   const groupBox = multi && allBoxes.length ? union(allBoxes) : null
   const locked = !!selection?.node?.locked
@@ -983,6 +1465,27 @@ export function Canvas(props: Props) {
 
   const lines = snapLines
 
+  /** Corner and edge resize handles, plus rotation grips outside the corners (layers only). */
+  const resizeHandles = (deg: number, rotatable: boolean) => (
+    <>
+      {EDGE_HANDLES.map((h) => (
+        <div
+          key={h}
+          className={`handle edge ${h}`}
+          data-handle={h}
+          style={{ ...(h === 'n' || h === 's' ? { height: 6 / z } : { width: 6 / z }), cursor: handleCursor(h, deg) }}
+        />
+      ))}
+      {CORNER_HANDLES.map((h) => (
+        <div key={h} className={`handle ${h}`} data-handle={h} style={{ width: 8 / z, height: 8 / z, borderWidth: 1.5 / z, cursor: handleCursor(h, deg) }} />
+      ))}
+      {rotatable &&
+        CORNER_HANDLES.map((h) => (
+          <div key={`r${h}`} className={`rot-handle ${h}`} title="Drag to rotate (⇧ 15° steps)" style={{ width: 16 / z, height: 16 / z, margin: `${2 / z}px` }} />
+        ))}
+    </>
+  )
+
   /**
    * Where the Ask pill goes (canvas coordinates, right edge anchored): above the selection's
    * top-right corner, or below it when that would cover the frame's title.
@@ -998,12 +1501,15 @@ export function Canvas(props: Props) {
     const hostW = host?.width ?? 2000
     const hostH = host?.height ?? 2000
     const clampX = (v: number) => Math.min(Math.max(8, v), Math.max(8, hostW - W - 8))
-    let pill = { x: clampX(Math.max(left, right - W)), y: top - 36 }
+    // Rotation grips sit just outside a single layer's corners: keep the pill clear of them.
+    const grips = selections.length === 1 && !!selection?.node
+    const gap = grips ? 24 : 8
+    let pill = { x: clampX(Math.max(left, right - W)), y: top - 28 - gap }
     const label = ref.current?.querySelector<HTMLElement>(`.artboard-label[data-file="${CSS.escape(file)}"]`)?.getBoundingClientRect()
     if (host && label) {
       const l = { x1: label.left - host.left - 4, y1: label.top - host.top - 4, x2: label.right - host.left + 4, y2: label.bottom - host.top + 4 }
       const hits = pill.x < l.x2 && pill.x + W > l.x1 && pill.y < l.y2 && pill.y + 28 > l.y1
-      if (hits || pill.y < 8) pill = { x: pill.x, y: bottom + 8 }
+      if (hits || pill.y < 8) pill = { x: pill.x, y: bottom + gap }
     }
     pill.y = Math.min(Math.max(8, pill.y), hostH - 36)
     // Visible part of the selection, in window coordinates (for the picture in the modal).
@@ -1022,7 +1528,7 @@ export function Canvas(props: Props) {
     return { ...pill, area, preview, label: `${name} · ${frame}` }
   }
 
-  const cursor = panning || drag ? 'grabbing' : nodeDragging ? 'move' : panMode ? 'grab' : tool === 'frame' || tool === 'rect' ? 'crosshair' : tool === 'text' ? 'text' : tool === 'comment' ? 'copy' : 'default'
+  const cursor = panning || drag ? 'grabbing' : nodeDragging ? (dropBox?.copy ? 'copy' : 'move') : panMode ? 'grab' : tool === 'frame' || tool === 'rect' ? 'crosshair' : tool === 'text' ? 'text' : tool === 'comment' ? 'copy' : 'default'
   const gridTip = `Layout grids (${window.api.platform === 'darwin' ? '⌃G' : 'Ctrl+Shift+4'})`
   const askBox = selBox ?? groupBox
   const askFile = selection?.file
@@ -1113,7 +1619,13 @@ export function Canvas(props: Props) {
           </div>
         ))}
 
-        {hoverBox && !(showLinks && onHotspot(hoverBox)) && <div className="overlay hover" style={{ ...pos(hoverBox), borderWidth: 1.5 / z }} />}
+        {hoverBox && !(showLinks && onHotspot(hoverBox)) && (
+          <div
+            className="overlay hover"
+            style={{ ...pos(hoverNode?.rotation && hoverOuter ? hoverOuter : hoverBox), borderWidth: 1.5 / z, transform: hoverNode?.rotation ? `rotate(${hoverNode.rotation}deg)` : undefined }}
+          />
+        )}
+        {dropBox && <div className="overlay drop-target" style={{ ...pos(dropBox.rect), borderWidth: 2 / z }} />}
         {dropLine && (
           <div
             className="drop-line"
@@ -1127,27 +1639,85 @@ export function Canvas(props: Props) {
           allBoxes.map((b, i) => <div key={i} className="overlay selected member" style={{ ...pos(b), borderWidth: 1 / z }} />)}
         {groupBox && !editingText && (
           <div className="overlay selected group" style={{ ...pos(groupBox), borderWidth: 1.5 / z }}>
+            {resizeHandles(0, false)}
             <div className="size-badge" style={{ transform: `translateX(-50%) scale(${1 / z})` }}>
               {round(groupBox.width)} × {round(groupBox.height)}
             </div>
           </div>
         )}
-        {selBox && !editingText && (
-          <div className={`overlay selected${locked ? ' locked' : ''}`} style={{ ...pos(selBox), borderWidth: 1.5 / z }}>
-            {!locked &&
-              HANDLES.map((h) => (
-                <div
-                  key={h}
-                  className={`handle ${h}`}
-                  data-handle={h}
-                  style={{ width: 8 / z, height: 8 / z, borderWidth: 1.5 / z }}
-                />
-              ))}
-            <div className="size-badge" style={{ transform: `translateX(-50%) scale(${1 / z})` }}>
-              {locked && <Icon name="lock" size={10} strokeWidth={2} />}
-              {sizeLabel(selBox.width, selection?.node?.sizing.width)} ×{' '}
-              {sizeLabel(selBox.height, selection?.node?.sizing.height)}
+        {selOuter && !editingText && (() => {
+          const n = selNode
+          const big = selOuter.width * z >= 48 && selOuter.height * z >= 48
+          const quiet = !nodeDragging && !drag && !marquee
+          const lay = n?.layout
+          return (
+            <div
+              className={`overlay selected${locked ? ' locked' : ''}`}
+              style={{ ...pos(selOuter), borderWidth: 1.5 / z, transform: selDeg ? `rotate(${selDeg}deg)` : undefined }}
+            >
+              {!locked && resizeHandles(selDeg, !!n)}
+              {!locked && n && big && quiet && !n.isText && !/^(img|svg|canvas|video|input)$/.test(n.tag) &&
+                radiusCorners(styles?.inline ?? {}, styles?.computed ?? {}).map((c, i) => {
+                  const inset = RADIUS_INSET / z + Math.min(c.value, Math.min(selOuter.width, selOuter.height) / 2)
+                  const left = i === 0 || i === 3 ? inset : selOuter.width - inset
+                  const top = i < 2 ? inset : selOuter.height - inset
+                  return <div key={i} className="radius-handle" data-index={i} title="Drag to round the corners (⌥ one corner)" style={{ left, top, width: 8 / z, height: 8 / z, borderWidth: 1.5 / z }} />
+                })}
+              {!locked && lay && big && quiet && n && (() => {
+                const zone = padZone.split(',')
+                const P = lay.padding
+                const W = selOuter.width
+                const H = selOuter.height
+                // The padding area being pointed at, shaded, with its handle in the middle of the inner edge.
+                const sides = [
+                  { i: 0, band: { left: 0, top: 0, width: W, height: P[0] }, left: W / 2, top: P[0], h: false },
+                  { i: 1, band: { left: W - P[1], top: 0, width: P[1], height: H }, left: W - P[1], top: H / 2, h: true },
+                  { i: 2, band: { left: 0, top: H - P[2], width: W, height: P[2] }, left: W / 2, top: H - P[2], h: false },
+                  { i: 3, band: { left: 0, top: 0, width: P[3], height: H }, left: P[3], top: H / 2, h: true }
+                ].filter((p) => zone.includes(`p${p.i}`))
+                const gj = /^g(\d+)$/.exec(padZone)?.[1]
+                const gap = gj !== undefined ? gapBands(n, lay.direction)[Number(gj)] : undefined
+                const row = lay.direction === 'row'
+                return (
+                  <>
+                    {sides.map((p) => (
+                      <div key={`b${p.i}`} className="spacing-band" style={p.band} />
+                    ))}
+                    {sides.map((p) => (
+                      <div
+                        key={p.i}
+                        className={`pad-handle${p.h ? ' v' : ''}`}
+                        data-index={p.i}
+                        title={`Padding ${['top', 'right', 'bottom', 'left'][p.i]}: ${round(P[p.i])}`}
+                        style={{ left: p.left, top: p.top, width: p.h ? 4 / z : 18 / z, height: p.h ? 18 / z : 4 / z }}
+                      />
+                    ))}
+                    {gap && (
+                      <>
+                        <div className="spacing-band" style={{ left: gap.x, top: gap.y, width: gap.width, height: gap.height }} />
+                        <div
+                          className={`gap-handle${row ? ' v' : ''}`}
+                          data-index={0}
+                          title={`Gap: ${round(lay.gap)}`}
+                          style={{ left: gap.x + gap.width / 2, top: gap.y + gap.height / 2, width: row ? 4 / z : 18 / z, height: row ? 18 / z : 4 / z }}
+                        />
+                      </>
+                    )}
+                  </>
+                )
+              })()}
+              <div className="size-badge" style={{ transform: `translateX(-50%) scale(${1 / z})${selDeg ? ` rotate(${-selDeg}deg)` : ''}` }}>
+                {locked && <Icon name="lock" size={10} strokeWidth={2} />}
+                {sizeLabel(selOuter.width, n?.sizing.width)} ×{' '}
+                {sizeLabel(selOuter.height, n?.sizing.height)}
+                {selDeg ? ` · ${selDeg}°` : ''}
+              </div>
             </div>
+          )
+        })()}
+        {tip && (
+          <div className="value-tip" style={{ left: tip.x, top: tip.y, transform: `translate(14px, 14px) scale(${1 / z})` }}>
+            {tip.text}
           </div>
         )}
         {lines.map((l, i) => (
