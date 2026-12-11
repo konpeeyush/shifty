@@ -9,7 +9,7 @@ export interface Artboard {
   name: string
   width: number
   height: number
-  /** Changes whenever the file or tokens.css changes; used to reload the iframe. */
+  /** "<file mtime>-<tokens.css mtime>". The canvas keeps a frame's loaded version and patches changes in place; a new version in the iframe src reloads it. */
   version: string
   /** Layout grid from <meta name="layout-grid">, if the frame has one */
   grid?: LayoutGrid

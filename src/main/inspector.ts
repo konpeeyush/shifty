@@ -9,7 +9,9 @@
  *               | { dc: 'links', id } | { dc: 'pins', id, items }
  *               | { dc: 'layout', id } | { dc: 'smart', id, from, duration, easing } (Smart Animate)
  *               | { dc: 'hotspots', id, on } (Present: outline what's clickable)
- * Messages out: { dc: 'reply', id, data } | { dc: 'ready' }
+ *               | { dc: 'refresh', id, html, tokens } (the file changed: patch the DOM in place)
+ *               | { dc: 'view', visible, scale, animate, moving } (read by the shader runtime, see runtime/shaders.ts)
+ * Messages out: { dc: 'reply', id, data } | { dc: 'ready' } (loaded, or refreshed in place)
  *               | { dc: 'textCommit', selector, html } | { dc: 'textCancel', selector }
  *               | { dc: 'navigate', ...interaction } (Present mode: a linked layer's trigger fired)
  *               | { dc: 'key', key } (Present mode: Esc / ← / → / Backspace pressed in the frame)
@@ -59,6 +61,8 @@ export const INSPECTOR_JS = String.raw`
   // Elements the user can select: skip html/body, script/style, and SVG internals.
   const selectable = (el) => {
     if (!el || el === document.body || el === document.documentElement) return null;
+    // Our own nodes (the shader runtime's twin canvas) aren't layers.
+    if (el.hasAttribute && el.hasAttribute('data-shifty')) return null;
     const svg = el.closest && el.closest('svg');
     if (svg) el = svg;
     const tag = el.tagName.toLowerCase();
@@ -146,7 +150,7 @@ export const INSPECTOR_JS = String.raw`
       tag: el.tagName.toLowerCase(),
       rect: { x: r.left + scrollX, y: r.top + scrollY, width: r.width, height: r.height },
       html: html.length > HTML_LIMIT ? html.slice(0, HTML_LIMIT) + '…' : html,
-      childCount: el.tagName.toLowerCase() === 'svg' ? 0 : el.children.length
+      childCount: el.tagName.toLowerCase() === 'svg' ? 0 : Array.prototype.filter.call(el.children, (c) => !c.hasAttribute('data-shifty')).length
     };
   };
 
@@ -444,9 +448,97 @@ export const INSPECTOR_JS = String.raw`
     });
   };
 
+  // ---------- refresh: the file changed on disk; patch the DOM instead of reloading the frame ----------
+  // Layers keep their identity (shader fills keep running, scroll and selection survive, no white
+  // flash). Elements with the same data-node id are matched by id, the rest by position and tag.
+  const OURS = (n) => n.nodeType === 1 && (n.hasAttribute('data-shifty') || (n.className && String(n.className).indexOf('__shifty') === 0));
+  const keyOf = (n) => (n.nodeType === 1 && n.getAttribute('data-node')) || null;
+  const alike = (a, b) => a.nodeType === b.nodeType && a.nodeName === b.nodeName;
+  const morphAttrs = (from, to) => {
+    for (const a of Array.prototype.slice.call(from.attributes)) if (!to.hasAttribute(a.name)) from.removeAttribute(a.name);
+    for (const a of Array.prototype.slice.call(to.attributes)) if (from.getAttribute(a.name) !== a.value) from.setAttribute(a.name, a.value);
+  };
+  // A script parsed by DOMParser never runs; a fresh element with the same attributes does.
+  const freshNode = (n) => {
+    if (n.nodeType === 1 && n.nodeName === 'SCRIPT') {
+      const s = document.createElement('script');
+      for (const a of Array.prototype.slice.call(n.attributes)) s.setAttribute(a.name, a.value);
+      s.textContent = n.textContent;
+      return s;
+    }
+    return document.importNode(n, true);
+  };
+  const morphNode = (from, to) => {
+    if (from.nodeType !== 1) { if (from.nodeValue !== to.nodeValue) from.nodeValue = to.nodeValue; return; }
+    if (from.isEqualNode(to)) return;
+    morphAttrs(from, to);
+    if (from.nodeName === 'TEXTAREA' || from.nodeName === 'STYLE' || from.nodeName === 'SCRIPT') {
+      if (from.textContent !== to.textContent) from.textContent = to.textContent;
+      return;
+    }
+    morphChildren(from, to);
+  };
+  const morphChildren = (from, to) => {
+    const olds = Array.prototype.filter.call(from.childNodes, (n) => !OURS(n));
+    const news = Array.prototype.filter.call(to.childNodes, (n) => !OURS(n));
+    const newKeys = new Set(news.map(keyOf).filter(Boolean));
+    const byKey = new Map();
+    olds.forEach((n) => { const k = keyOf(n); if (k && !byKey.has(k)) byKey.set(k, n); });
+    const used = new Set();
+    const result = news.map((nn) => {
+      let match = null;
+      const k = keyOf(nn);
+      if (k) { const o = byKey.get(k); if (o && !used.has(o)) match = o; }
+      else match = olds.find((o) => !used.has(o) && alike(o, nn) && !(keyOf(o) && newKeys.has(keyOf(o)))) || null;
+      if (match) { used.add(match); morphNode(match, nn); return match; }
+      return freshNode(nn);
+    });
+    olds.forEach((o) => { if (!used.has(o)) from.removeChild(o); });
+    // Put everything in the new order, leaving our own nodes (the inspector script, hints) where they are.
+    let prev = null;
+    result.forEach((n) => {
+      let at = prev ? prev.nextSibling : from.firstChild;
+      while (at && OURS(at)) at = at.nextSibling;
+      if (at !== n) from.insertBefore(n, at);
+      prev = n;
+    });
+  };
+  // tokens.css changed: load it again next to the old sheet, then drop the old one (no flash).
+  const restyle = () => {
+    document.querySelectorAll('link[rel="stylesheet"]').forEach((old) => {
+      const fresh = old.cloneNode();
+      const base = old.href.replace(/[?&]__r=\d+/, '');
+      fresh.href = base + (base.indexOf('?') === -1 ? '?' : '&') + '__r=' + Date.now();
+      fresh.addEventListener('load', () => old.remove());
+      fresh.addEventListener('error', () => fresh.remove());
+      old.parentNode.insertBefore(fresh, old.nextSibling);
+    });
+  };
+  const refresh = async (what) => {
+    if (editing || PRESENT) return false;
+    if (what.html !== false) {
+      const res = await fetch(location.pathname + '?__r=' + Date.now(), { cache: 'no-store' });
+      if (!res.ok) return false;
+      const doc = new DOMParser().parseFromString(await res.text(), 'text/html');
+      morphChildren(document.head, doc.head);
+      morphAttrs(document.body, doc.body);
+      morphChildren(document.body, doc.body);
+    }
+    if (what.tokens) restyle();
+    return true;
+  };
+
   addEventListener('message', (e) => {
     const m = e.data;
     if (!m || typeof m !== 'object' || !m.dc || !e.source) return;
+    if (m.dc === 'refresh') {
+      const src = e.source;
+      refresh(m).then((ok) => {
+        src.postMessage({ dc: 'reply', id: m.id, data: ok }, '*');
+        if (ok) parent.postMessage({ dc: 'ready' }, '*');
+      }, () => src.postMessage({ dc: 'reply', id: m.id, data: false }, '*'));
+      return;
+    }
     let data = null;
     if (m.dc === 'hit') data = info(pickAt(m.x - scrollX, m.y - scrollY));
     else if (m.dc === 'marquee') data = marquee(m.rect || { x: 0, y: 0, width: 0, height: 0 });

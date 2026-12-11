@@ -14,7 +14,7 @@ import {
   type ExportFormat,
   type CommentsSyncState
 } from '../shared/types'
-import { childLayout, framePins, onFrameReady, parentSelector, queryNode } from './bridge'
+import { childLayout, framePins, onFrameReady, parentSelector, queryNode, refreshFrame } from './bridge'
 import { Canvas } from './Canvas'
 import { LayersPanel } from './LayersPanel'
 import { Sidebar } from './Sidebar'
@@ -80,6 +80,8 @@ export function App() {
   const [pages, setPages] = useState<Page[]>([])
   const [page, setPage] = useState<string | null>(null)
   const [artboards, setArtboards] = useState<Artboard[]>([])
+  const artboardsRef = useRef(artboards)
+  artboardsRef.current = artboards
   const [loaded, setLoaded] = useState(false)
   /** Everything selected; the last one is the primary (drives the inspector). */
   const [selections, setSelections] = useState<Selection[]>([])
@@ -236,15 +238,27 @@ export function App() {
     if (!project || page === null) return
     localStorage.setItem(`page:${project.root}`, page)
     let alive = true
-    const load = () => {
+    const load = (paths?: { path: string; app: boolean }[]) => {
       window.api.listPages().then((ps) => alive && setPages(ps))
+      const tokens = !!paths?.some((p) => p.path === 'tokens.css')
       window.api.listArtboards(page).then((a) => {
         if (!alive) return
-        // Keep frames we just edited ourselves (already previewed) instead of reloading them.
-        setArtboards((prev) =>
+        const prev = artboardsRef.current
+        setArtboards(
           a.map((x) => {
-            const p = isSelfWrite(x.file) && prev.find((q) => q.file === x.file)
-            return p ? { ...x, version: p.version } : x
+            const p = prev.find((q) => q.file === x.file)
+            if (!p || p.version === x.version) return x
+            // The frame stays as it is instead of reloading: our own edit was previewed already,
+            // and another writer's change (the agent, tokens.css) is patched into the frame's
+            // DOM, so shader fills keep running and nothing flashes. A frame that can't be
+            // patched reloads.
+            if (!isSelfWrite(x.file)) {
+              const html = p.version.split('-')[0] !== x.version.split('-')[0]
+              refreshFrame(x.file, { html, tokens }).then((ok) => {
+                if (!ok && alive) setArtboards((list) => list.map((y) => (y.file === x.file && y.version === p.version ? { ...y, version: x.version } : y)))
+              })
+            }
+            return { ...x, version: p.version }
           })
         )
         setLoaded(true)
