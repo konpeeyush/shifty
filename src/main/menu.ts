@@ -17,6 +17,7 @@ let state: MenuState = {
   rulers: false,
   grids: false,
   links: false,
+  animate: true,
   history: false,
   tool: 'move'
 }
@@ -117,6 +118,7 @@ export function buildMenu(getWin: () => BrowserWindow | null, checkForUpdates: (
         toggle('rulers', 'Rulers', 'Shift+R', state.rulers),
         toggle('grids', 'Layout Grids', isMac ? 'Ctrl+G' : 'Ctrl+Shift+4', state.grids),
         toggle('links', 'Prototype Links', 'Shift+P', state.links),
+        toggle('animate', 'Animated Fills', undefined, state.animate, 'project'),
         sep,
         cmd('zoomIn', 'Zoom In', 'CmdOrCtrl+='),
         cmd('zoomOut', 'Zoom Out', 'CmdOrCtrl+-'),

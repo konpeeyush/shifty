@@ -34,7 +34,7 @@ function TemplatePreview({ t }: { t: TemplateInfo }) {
                 title={f.name}
                 tabIndex={-1}
                 loading="lazy"
-                src={`canvas://template-${t.id}/${f.file}`}
+                src={`canvas://template-${t.id}/${f.file}?still=1`}
                 width={f.width}
                 height={f.height}
                 style={{ transform: `scale(${k})` }}

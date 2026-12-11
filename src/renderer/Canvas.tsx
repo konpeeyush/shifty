@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { FRAME_PRESETS, type Artboard, type Comment, type FramePreset, type Guides, type LinkInfo, type Project, type Rect, type Selection, type SizeMode } from '../shared/types'
 import { gridLines } from '../shared/grid'
-import { childLayout, frameLinks, framePins, hitTest, marqueeNodes, onFrameReady, parentSelector, registerFrame, type PinResult } from './bridge'
+import { childLayout, frameLinks, framePins, hitTest, marqueeNodes, onFrameReady, parentSelector, registerFrame, setFrameView, setFramesMoving, type PinResult } from './bridge'
 import { indexFromPoint } from './placement'
 import { measure, snapBox, union, type GuideLine, type Measure } from './snapping'
 import { AskBar } from './AskBar'
@@ -15,6 +15,8 @@ import { CommentPin } from './Comments'
 const GAP = 120
 const MIN_ZOOM = 0.02
 const MAX_ZOOM = 8
+/** The canvas counts as still once nothing has moved for this long (shaders resume). */
+const MOVE_SETTLE_MS = 150
 const FIT_PADDING = 64
 const CLICK_SLOP = 4
 /** Snap distance in screen pixels */
@@ -172,10 +174,14 @@ export function Canvas(props: Props) {
   const fitted = useRef(false)
   // Below this width the corner controls and the toolbar don't fit in one row.
   const [narrow, setNarrow] = useState(false)
+  const [viewport, setViewport] = useState({ width: 0, height: 0 })
   useEffect(() => {
     const el = ref.current
     if (!el) return
-    const ro = new ResizeObserver(() => setNarrow(el.clientWidth < 720))
+    const ro = new ResizeObserver(() => {
+      setNarrow(el.clientWidth < 720)
+      setViewport({ width: el.clientWidth, height: el.clientHeight })
+    })
     ro.observe(el)
     return () => ro.disconnect()
   }, [])
@@ -243,6 +249,30 @@ export function Canvas(props: Props) {
   }, [artboards, positions, drag])
 
   const byFile = useMemo(() => new Map(layout.map((a) => [a.file, a])), [layout])
+
+  // Each frame learns whether it is on screen and how large it shows, so its shader fills can
+  // pause out of sight and render at the size they are seen (see runtime/shaders.ts). While the
+  // canvas moves (zoom, pan, fit, a frame being dragged) the shaders hold still: a zoom gesture
+  // stays smooth, and the frames get their final view once it has stopped for a moment.
+  const moved = useRef(false)
+  useEffect(() => {
+    if (!viewport.width) return
+    const margin = 200
+    for (const a of layout) {
+      const x = view.x + a.left * view.zoom
+      const y = view.y + a.top * view.zoom
+      const visible = x + a.width * view.zoom > -margin && y + a.height * view.zoom > -margin && x < viewport.width + margin && y < viewport.height + margin
+      setFrameView(a.file, visible, view.zoom)
+    }
+    if (!moved.current) {
+      moved.current = true // the first layout is not a move
+      return
+    }
+    setFramesMoving(true)
+    const t = window.setTimeout(() => setFramesMoving(false), MOVE_SETTLE_MS)
+    return () => clearTimeout(t)
+  }, [view, layout, viewport])
+  useEffect(() => () => setFramesMoving(false), [])
 
   // ---------- comment pins + prototype links (measured inside the frames) ----------
 
@@ -987,7 +1017,7 @@ export function Canvas(props: Props) {
     const rects = selections.map((s) => s.node?.rect ?? (ab ? { x: 0, y: 0, width: ab.width, height: ab.height } : null))
     const preview =
       ab && same && rects.every(Boolean)
-        ? { src: `canvas://project/${ab.file}?v=${encodeURIComponent(ab.version)}`, frameWidth: ab.width, frameHeight: ab.height, rect: union(rects as Rect[]) }
+        ? { src: `canvas://project/${ab.file}?v=${encodeURIComponent(ab.version)}&still=1`, frameWidth: ab.width, frameHeight: ab.height, rect: union(rects as Rect[]) }
         : null
     return { ...pill, area, preview, label: `${name} · ${frame}` }
   }

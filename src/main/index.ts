@@ -905,10 +905,16 @@ async function installShaders(root: string) {
 }
 
 function injectInspector(html: string) {
-  const tag = `<script>${INSPECTOR_JS}</script>`
+  // data-shifty: the frame's own refresh (DOM patch after a file change) leaves this script alone.
+  const tag = `<script data-shifty>${INSPECTOR_JS}</script>`
   const i = html.search(/<\/body>(?![\s\S]*<\/body>)/i)
   return i === -1 ? html + tag : html.slice(0, i) + tag + html.slice(i)
 }
+
+// Chromium doesn't cache responses of this custom scheme (it never sends If-None-Match, checked
+// 2026-12-11), so the 3 MB shader runtime is fetched on every frame load. The fix is loading
+// frames less: a file change patches the frame's DOM instead of reloading it (see `refresh`).
+const scriptResponse = (body: string) => new Response(body, { headers: { 'Content-Type': MIME['.js'], 'Cache-Control': 'no-store' } })
 
 function registerCanvasProtocol() {
   protocol.handle('canvas', async (req) => {
@@ -920,7 +926,8 @@ function registerCanvasProtocol() {
     // canvas://template-<id>/… = New project previews (bundled template files).
     const tpl = /^template-([a-z0-9-]+)$/.exec(url.hostname)
     if (tpl) {
-      const body = templateFile(tpl[1], rel) ?? (rel === SHADER_SCRIPT ? SHADERS_JS : null)
+      if (rel === SHADER_SCRIPT) return scriptResponse(SHADERS_JS)
+      const body = templateFile(tpl[1], rel)
       if (body === null) return new Response('Not found', { status: 404 })
       return new Response(typeof body === 'string' ? body : new Uint8Array(body), { headers: { 'Content-Type': typeOf(rel), 'Cache-Control': 'no-store' } })
     }
@@ -946,9 +953,7 @@ function registerCanvasProtocol() {
     }
     // A frame that uses shader fills before the runtime was written (e.g. the agent added one):
     // serve the app's copy so it still renders.
-    if (rel === SHADER_SCRIPT && !existsSync(abs)) {
-      return new Response(SHADERS_JS, { headers: { 'Content-Type': MIME['.js'], 'Cache-Control': 'no-store' } })
-    }
+    if (rel === SHADER_SCRIPT) return scriptResponse(existsSync(abs) ? await fs.readFile(abs, 'utf8').catch(() => SHADERS_JS) : SHADERS_JS)
     try {
       const raw = await fs.readFile(abs)
       const body: BodyInit = !recent && !hist && url.hostname !== 'githead' && /^(design\/.+|components\/[^/]+)\.html?$/i.test(rel)

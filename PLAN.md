@@ -614,6 +614,33 @@ Progress:
 - [ ] Next: phase 3 (node ids on Save version, per-layer diff and merge, conflicts on the canvas),
   phase 5 (compare branches, open a PR), phase 6 (Pages preview), tracked together in issue #32.
   Also issues #28 (vector editing) and #29 (shapes).
+- [ ] Editing and performance issues filed 2026-12-11 (from testing shaders in the example project):
+  #33 shader fills hang the app (frames reload on every file change, live colour edits recreate
+  the shader per pointer move, one WebGPU device per iframe incl. previews, full-resolution
+  rendering at any zoom); #34 direct manipulation (edge handles, Shift/Alt, rotate handle,
+  drag into any container / frame, arrow keys for flow layers, padding / gap / radius handles);
+  #35 Layers panel (drag between frames, inline rename, eye toggle, keyboard, search);
+  #36 inspector coverage (gradient / image fills, image source and fit, attributes, text
+  options, min / max, constraints, tag, code view, mixed values). Work on them comes later.
+- [~] #33 shader performance (2026-12-11): runtime (`src/runtime/shaders.ts`) updates a running shader's
+  uniforms on data-colors / data-speed changes (rebuild only on preset change, changes coalesced),
+  pauses on `{dc:'view'}` from the canvas (off-screen, zoom < 12 %, Home / Design / Present via
+  `setFramesHidden`, View → Animated Fills via `setFramesAnimate`, while the canvas zooms / pans via
+  `setFramesMoving`, still after 150 ms), on a hidden window, and after one frame when loaded with
+  `?still=1` (all preview iframes) or `?preview=1`; waits up to 250 ms for the first view so it starts
+  at the right pixel ratio (devicePixelRatio override in 0.25 steps; the engine samples it once per
+  shader, so a zoom across a step rebuilds the shader on a twin canvas once the canvas is still; a
+  rebuild mid-gesture made zooming stutter, measured on Shifty-design/launch-video). Frames no longer reload on
+  file changes: `App.load` keeps the loaded version and asks the frame to `refresh` (inspector script
+  fetches the file and morphs the DOM, keyed by data-node; tokens.css = stylesheet swap; falls back to a
+  reload while editing text or on failure) and the frame posts `ready` after. Findings: Chromium does not
+  cache `canvas://` responses (no If-None-Match), so ETag caching of the 3 MB runtime is pointless; the
+  Shaders engine already shares one WebGPU device per page. Verified over CDP on a scratch copy of the
+  example (same instance after 30 colour changes, disk edit / tokens edit / in-app delete patch in place,
+  previews still, pause off-screen and on Home, ratio rebuild on zoom, Present). Also fixed on the way:
+  Present crashed on desktop frames (`styleOf` used before its declaration). Pre-existing, not fixed:
+  exporting a frame that has a shader fails with UnknownVizError (the GPU process exits; the hidden
+  1440×4596 window at 1×), same on the code before this work; exports without shaders work.
 
 ## Session log
 - 2026-11-28 → 29: Steps 1–5 built and committed (see Status). Last commits: 517c108 agent

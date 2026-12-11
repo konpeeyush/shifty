@@ -13,6 +13,8 @@ export type MenuState = {
   rulers: boolean
   grids: boolean
   links: boolean
+  /** Shader fills animate (View → Animated Fills) */
+  animate: boolean
   history: boolean
   tool: string
 }
