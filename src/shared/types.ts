@@ -85,6 +85,26 @@ export interface NodeInfo {
   link?: Interaction | null
   /** Stays put while the frame scrolls in Present (data-fixed) */
   fixed?: 'top' | 'bottom' | null
+  /** Rotation in degrees (the `rotate` property); 0 when none */
+  rotation: number
+  /** The layer's box before its rotation (same as rect when not rotated) */
+  box: Rect
+  /** An absolute layer positioned from the right / bottom edge keeps that anchoring when moved */
+  anchors: { right: boolean; bottom: boolean }
+  /** Auto layout of this layer's children (flex container): padding per side and gap along the axis */
+  /** Flex containers only. spread: justify-content spaces the children out, so the gap is not what sets the space. */
+  layout: { direction: 'row' | 'column'; padding: [number, number, number, number]; gap: number; spread?: boolean } | null
+}
+
+/** Where a dragged layer would land for a point in a frame (see the inspector script's dropTarget). */
+export interface DropTarget {
+  /** The container that would receive it ('body' for the frame itself) */
+  parent: string
+  rect: Rect
+  /** The container lays its children out with flex (a drop line shows the position) */
+  flex: boolean
+  direction: 'row' | 'column'
+  items: { selector: string; rect: Rect }[]
 }
 
 /**
@@ -248,6 +268,20 @@ export interface LayerNode {
   locked: boolean
   /** Component instance root (its data-component name) */
   component?: string
+  /** Auto layout (flex) direction, for the row's icon */
+  layout?: 'row' | 'column'
+  /** position: absolute */
+  absolute?: boolean
+  /** position: fixed or sticky */
+  fixed?: boolean
+  /** Clips its content (overflow other than visible) */
+  clipped?: boolean
+  /** Prototype link (data-link) */
+  link?: boolean
+  /** Has a shader fill */
+  shader?: boolean
+  /** A named text layer's text (for search) */
+  content?: string
   children: LayerNode[]
 }
 
@@ -295,6 +329,19 @@ export type EditOp =
   | { kind: 'meta'; name: string; content: string | null }
   /** Makes sure <head> loads `<script src defer>` (e.g. the shader runtime) */
   | { kind: 'script'; src: string }
+  /** Changes the element's tag (e.g. div → button), keeping attributes and content */
+  | { kind: 'retag'; selector: string; tag: string }
+
+/** A layer moved (or copied) from one frame file into another, as one undo step. */
+export interface MoveAcross {
+  from: string
+  selector: string
+  to: string
+  parent: string
+  index: number
+  /** Leave the original in place (⌥-drag) */
+  copy?: boolean
+}
 
 /** A container's children as laid out in the frame (for drop positions). */
 export interface ChildLayout {
@@ -322,6 +369,10 @@ export interface NodeStyles {
   data: Record<string, string>
   /** Selector of a direct child <canvas data-shader> (the element's shader fill), if any */
   shaderChild: string | null
+  /** Element attributes the inspector edits (href, src, alt, title, placeholder, type, aria-label…) */
+  attrs: Record<string, string>
+  /** Multi-selection: style properties (computed or authored) whose values differ between the layers */
+  mixed?: string[]
 }
 
 /** A project shown on the Home screen (from the recents list in settings). */
