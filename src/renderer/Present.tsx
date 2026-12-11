@@ -466,6 +466,16 @@ export function Present({ start, frames, order, onClose }: Props) {
     return !!f && !!viewOf(f).d.bezel
   }
 
+  const live = layers.filter((l) => !l.warm).sort((p, q) => p.z - q.z)
+  /** z-index: screens on show by stacking order; screens loaded ahead stay at the bottom, hidden */
+  const rank = (l: Layer) => (l.warm ? 0 : live.indexOf(l) + 1)
+  /**
+   * Screens loaded ahead are parked outside the visible box: clipped out of view, the browser
+   * doesn't draw them (shaders included) until they're shown, but their files still load.
+   */
+  const styleOf = (l: Layer): React.CSSProperties =>
+    l.warm ? { transform: 'translateX(300%)', visibility: 'hidden', pointerEvents: 'none', transition: 'none', zIndex: 0 } : { ...paneStyle(l), zIndex: rank(l) }
+
   // Desktop: the window is the screen, so each screen is a layer of its own that scrolls.
   const desktopLayers = layers
     .filter((l) => !isBezel(l))
@@ -497,15 +507,6 @@ export function Present({ start, frames, order, onClose }: Props) {
 
   // Phone and tablet: the device stays put and only the screens inside it move.
   const bezelLayers = layers.filter(isBezel)
-  const live = layers.filter((l) => !l.warm).sort((p, q) => p.z - q.z)
-  /** z-index: screens on show by stacking order; screens loaded ahead stay at the bottom, hidden */
-  const rank = (l: Layer) => (l.warm ? 0 : live.indexOf(l) + 1)
-  /**
-   * Screens loaded ahead are parked outside the visible box: clipped out of view, the browser
-   * doesn't draw them (shaders included) until they're shown, but their files still load.
-   */
-  const styleOf = (l: Layer): React.CSSProperties =>
-    l.warm ? { transform: 'translateX(300%)', visibility: 'hidden', pointerEvents: 'none', transition: 'none', zIndex: 0 } : { ...paneStyle(l), zIndex: rank(l) }
   const stage = (() => {
     const shellLayer = baseLayer && isBezel(baseLayer) ? baseLayer : bezelLayers.filter((l) => !l.warm).pop()
     const shellFrame = shellLayer && byFile(shellLayer.file)
