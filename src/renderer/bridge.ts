@@ -34,6 +34,8 @@ window.addEventListener('message', (e) => {
 export function registerFrame(file: string, el: HTMLIFrameElement | null) {
   if (el) frames.set(file, el)
   else frames.delete(file)
+  // The view a frame was last told stays in `views`: React re-registers a frame (null, then the
+  // element) on every render, and a frame that reloads asks for its view again with "ready".
 }
 
 function ask<T>(file: string, msg: Record<string, unknown>): Promise<T | null> {
@@ -106,6 +108,51 @@ export function onFrameReady(cb: (file: string) => void) {
  * and state survive), then says "ready". false = it couldn't (reload the iframe instead).
  */
 export const refreshFrame = (file: string, what: { html: boolean; tokens: boolean }) => ask<boolean>(file, { dc: 'refresh', ...what }).then((ok) => !!ok)
+
+// ---------- what each frame can see (shaders pause when they can't be seen, see runtime/shaders.ts) ----------
+
+type FrameView = { visible: boolean; scale: number }
+const views = new Map<string, FrameView>()
+/** The whole canvas is out of sight (Home, Design mode, Present over it). */
+let framesHidden = false
+/** Animated fills wanted at all (View → Animated Fills). */
+let framesAnimate = true
+/** The canvas is zooming or panning: shaders hold still until it stops. */
+let framesMoving = false
+
+const postView = (file: string) => {
+  const win = frames.get(file)?.contentWindow
+  const v = views.get(file)
+  if (!win) return
+  win.postMessage({ dc: 'view', visible: !framesHidden && (v?.visible ?? true), scale: v?.scale ?? 1, animate: framesAnimate, moving: framesMoving }, '*')
+}
+
+/** Tells a frame whether it is on screen and at what scale it shows (only sends changes; while the canvas moves, once it stops). */
+export function setFrameView(file: string, visible: boolean, scale: number) {
+  const prev = views.get(file)
+  const s = Math.round(scale * 100) / 100
+  if (prev && prev.visible === visible && prev.scale === s) return
+  views.set(file, { visible, scale: s })
+  if (!framesMoving) postView(file)
+}
+/** The canvas started or stopped moving (zoom, pan, fit); stopping sends every frame its final view. */
+export function setFramesMoving(moving: boolean) {
+  if (framesMoving === moving) return
+  framesMoving = moving
+  for (const file of frames.keys()) postView(file)
+}
+export function setFramesHidden(hidden: boolean) {
+  if (framesHidden === hidden) return
+  framesHidden = hidden
+  for (const file of frames.keys()) postView(file)
+}
+export function setFramesAnimate(on: boolean) {
+  if (framesAnimate === on) return
+  framesAnimate = on
+  for (const file of frames.keys()) postView(file)
+}
+// A frame that (re)loads starts with defaults: tell it what we know.
+readyListeners.add(postView)
 
 /** Parent selector, or null if the selector is already a top-level element. */
 export function parentSelector(selector: string): string | null {

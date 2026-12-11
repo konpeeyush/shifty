@@ -34,7 +34,7 @@ function ComponentThumb({ c }: { c: ComponentInfo }) {
         title={c.title}
         tabIndex={-1}
         loading="lazy"
-        src={`canvas://project/${c.file}?v=${c.version}`}
+        src={`canvas://project/${c.file}?v=${c.version}&still=1`}
         width={c.width}
         height={c.height}
         style={{ transform: `scale(${k})`, left: (W - c.width * k) / 2, top: (H - c.height * k) / 2 }}

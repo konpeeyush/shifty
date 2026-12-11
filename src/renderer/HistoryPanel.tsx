@@ -290,7 +290,7 @@ function HistoryPreview({ id, file, name, size, onRestore, onClose }: { id: stri
           <iframe
             key={w}
             title={`${name} (${w})`}
-            src={w === 'then' ? `canvas://history-${id}/${file}` : `canvas://project/${file}?v=${stamp}`}
+            src={w === 'then' ? `canvas://history-${id}/${file}?still=1` : `canvas://project/${file}?v=${stamp}&still=1`}
             width={size.width}
             height={size.height}
             style={{ transform: `scale(${k})`, visibility: which === w ? 'visible' : 'hidden' }}
