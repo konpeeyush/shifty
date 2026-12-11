@@ -14,7 +14,7 @@ import {
   type ExportFormat,
   type CommentsSyncState
 } from '../shared/types'
-import { childLayout, framePins, onFrameReady, parentSelector, queryNode, refreshFrame } from './bridge'
+import { childLayout, framePins, onFrameReady, parentSelector, queryNode, refreshFrame, setFramesAnimate, setFramesHidden } from './bridge'
 import { Canvas } from './Canvas'
 import { LayersPanel } from './LayersPanel'
 import { Sidebar } from './Sidebar'
@@ -100,6 +100,8 @@ export function App() {
     localStorage.setItem('protoLinks', v ? '1' : '0')
   }
   const [presenting, setPresenting] = useState<string | null>(null)
+  /** View → Animated Fills: whether shader fills animate on the canvas */
+  const [animate, setAnimate] = useState(() => localStorage.getItem('animateFills') !== '0')
   const [historyOpen, setHistoryOpen] = useState(false)
   const [newProject, setNewProject] = useState(false)
   const [gitHubOpen, setGitHubOpen] = useState(false)
@@ -822,6 +824,7 @@ export function App() {
     if (id === 'leftSidebar') return setLeftCollapsed(!leftCollapsed)
     if (id === 'agentPanel') return setCollapsed(!agentsCollapsed)
     if (id === 'history') return setHistoryOpen(!historyOpen)
+    if (id === 'animate') return setAnimate((on) => !on)
     // The rest act on the canvas.
     if (home || stageModeRef.current !== 'canvas') return
     // A shortcut (not a click) may come from a key meant for something else. On macOS, keys nothing
@@ -883,9 +886,16 @@ export function App() {
       agentPanel: !agentsCollapsed,
       history: historyOpen,
       links: showLinks,
+      animate,
       tool
     })
-  }, [project, home, stageMode, leftCollapsed, agentsCollapsed, historyOpen, showLinks, tool])
+  }, [project, home, stageMode, leftCollapsed, agentsCollapsed, historyOpen, showLinks, animate, tool])
+  // Shader fills pause while the canvas can't be seen, and when animated fills are turned off.
+  useEffect(() => setFramesHidden(home || stageMode !== 'canvas' || !!presenting), [home, stageMode, presenting])
+  useEffect(() => {
+    localStorage.setItem('animateFills', animate ? '1' : '0')
+    setFramesAnimate(animate)
+  }, [animate])
   const toolRef = useRef(tool)
   toolRef.current = tool
   const draftRef = useRef(draft)

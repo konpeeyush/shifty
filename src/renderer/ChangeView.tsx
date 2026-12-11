@@ -164,7 +164,7 @@ export function ChangeView({ change, onClose, onDiscard }: { change: GitChange; 
                     <div key={s} className={`change-frame ${s}`} style={{ width: size.width * k, height: size.height * k }}>
                       <iframe
                         title={`${name} (${s})`}
-                        src={s === 'before' ? `canvas://githead/${change.path}?v=${stamp}` : `canvas://project/${change.path}?v=${stamp}`}
+                        src={s === 'before' ? `canvas://githead/${change.path}?v=${stamp}&still=1` : `canvas://project/${change.path}?v=${stamp}&still=1`}
                         width={size.width}
                         height={size.height}
                         tabIndex={-1}

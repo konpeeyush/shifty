@@ -85,7 +85,7 @@ function Preview({ p }: { p: RecentProject }) {
               title={f.name}
               loading="lazy"
               tabIndex={-1}
-              src={`canvas://${p.host}/${f.file}?v=${encodeURIComponent(f.version)}`}
+              src={`canvas://${p.host}/${f.file}?v=${encodeURIComponent(f.version)}&still=1`}
               width={f.width}
               height={f.height}
               style={{ transform: `scale(${k})` }}
