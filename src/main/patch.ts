@@ -283,6 +283,23 @@ export function unwrapElement(html: string, selector: string): string {
   return html.slice(0, loc.startOffset) + reindent(inner, firstChildIndent, indent) + html.slice(loc.endOffset)
 }
 
+/** Changes the element's tag name (div → button, …), keeping its attributes and contents. */
+export function retagElement(html: string, selector: string, tag: string): string {
+  const t = tag.trim().toLowerCase()
+  if (!/^[a-z][a-z0-9-]*$/.test(t)) throw new Error(`Not a tag name: ${tag}`)
+  const el = locate(html, selector)
+  const loc = el.sourceCodeLocation!
+  if (el.tagName === t) return html
+  const start = loc.startTag!
+  let out = html
+  // The end tag first: renaming the start tag would shift its offsets.
+  if (loc.endTag) {
+    const end = loc.endTag
+    out = out.slice(0, end.startOffset + 2) + t + out.slice(end.startOffset + 2 + el.tagName.length)
+  }
+  return out.slice(0, start.startOffset + 1) + t + out.slice(start.startOffset + 1 + el.tagName.length)
+}
+
 export type MoveTo = 'front' | 'back' | 'forward' | 'backward'
 
 /**
