@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
-import type { Artboard, Comment, ComponentInfo, DesignToken, EditOp, ExportFormat, ExportJob, FramePreset, Guides, Page, Project, ProjectStatus, RecentProject, Reference, Selection, Snapshot, TemplateInfo, Token, UpdateState, GitHubUser, DeviceCode, GitState, GitCommit, SyncResult, RepoInfo, CommentsSyncState } from '../shared/types'
+import type { Artboard, Comment, ComponentInfo, DesignToken, EditOp, MoveAcross, ExportFormat, ExportJob, FramePreset, Guides, Page, Project, ProjectStatus, RecentProject, Reference, Selection, Snapshot, TemplateInfo, Token, UpdateState, GitHubUser, DeviceCode, GitState, GitCommit, SyncResult, RepoInfo, CommentsSyncState } from '../shared/types'
 
 import type { MenuState } from '../shared/links'
 
@@ -70,6 +70,8 @@ const api = {
     ipcRenderer.invoke('edit:apply', file, ops),
   readSource: (file: string, selector: string): Promise<{ html?: string; error?: string }> =>
     ipcRenderer.invoke('edit:source', file, selector),
+  /** Moves (or copies) a layer into another frame file as one undo step; returns its new selector */
+  moveAcross: (move: MoveAcross): Promise<{ selector?: string; error?: string }> => ipcRenderer.invoke('edit:moveAcross', move),
   clipboardWrite: (text: string): Promise<void> => ipcRenderer.invoke('clipboard:write', text),
   /** Source HTML of layers by node id (null where none has it) */
   nodeHtml: (ids: string[]): Promise<(string | null)[]> => ipcRenderer.invoke('nodes:html', ids),

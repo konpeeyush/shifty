@@ -6,13 +6,32 @@ const LEAF = /^(img|svg|input|textarea|select|br|hr|video|canvas|iframe)$/
 
 export const isContainer = (n: NodeInfo) => !n.isText && !LEAF.test(n.tag)
 
-/** Insertion index for a point: how many children lie before it along the layout axis. */
+/**
+ * Insertion index for a point: how many children lie before it along the layout axis. Wrapped
+ * layouts count every item on earlier lines plus the items before the point on its own line.
+ */
 export function indexFromPoint(layout: ChildLayout, x: number, y: number, skip?: string): number {
-  let i = 0
-  for (const it of layout.items) {
-    if (it.selector === skip) continue
-    const c = layout.direction === 'row' ? it.rect.x + it.rect.width / 2 : it.rect.y + it.rect.height / 2
-    if ((layout.direction === 'row' ? x : y) > c) i++
+  const row = layout.direction === 'row'
+  const items = layout.items.filter((it) => it.selector !== skip)
+  const p = row ? x : y
+  const q = row ? y : x
+  // Lines: an item starts a new one when it begins past the current line's far edge (cross axis).
+  const lines: { end: number; from: number; to: number }[] = []
+  items.forEach((it, k) => {
+    const c0 = row ? it.rect.y : it.rect.x
+    const c1 = c0 + (row ? it.rect.height : it.rect.width)
+    const last = lines.at(-1)
+    if (last && c0 < last.end - 0.5) {
+      last.end = Math.max(last.end, c1)
+      last.to = k + 1
+    } else lines.push({ end: c1, from: k, to: k + 1 })
+  })
+  if (!lines.length) return 0
+  const line = lines.find((l) => q < l.end) ?? lines[lines.length - 1]
+  let i = line.from
+  for (let k = line.from; k < line.to; k++) {
+    const r = items[k].rect
+    if (p > (row ? r.x + r.width / 2 : r.y + r.height / 2)) i++
   }
   return i
 }

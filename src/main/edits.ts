@@ -1,11 +1,13 @@
 import { promises as fs } from 'node:fs'
 import { join, resolve, sep } from 'node:path'
-import type { EditOp } from '../shared/types'
+import type { EditOp, MoveAcross } from '../shared/types'
 import {
   appendChild,
   getOuterHTML,
   insertAt,
   moveElementTo,
+  removeElement as removeEl,
+  retagElement,
   insertAfter,
   moveElement,
   replaceElement,
@@ -22,7 +24,7 @@ import {
   setTitle,
   stripNodeIds
 } from './patch'
-import { isComponentFile, markOverride, planSync, tokensFor } from './components'
+import { isComponentFile, markOverride, planSync, rebaseLinks, tokensFor } from './components'
 
 /**
  * Applies in-app edits to design files and keeps an undo/redo history of whole-file
@@ -120,6 +122,8 @@ function applyOp(html: string, op: EditOp): string {
       return setMeta(html, op.name, op.content)
     case 'script':
       return ensureScript(html, op.src)
+    case 'retag':
+      return retagElement(html, op.selector, op.tag)
   }
 }
 
@@ -171,6 +175,33 @@ async function applyEditsNow(root: string, file: string, ops: EditOp[]): Promise
   notifyHistory()
   return result
 }
+
+/**
+ * Moves (or copies) a layer from one frame file into another as one undo step: removed from `from`,
+ * inserted as child `index` of `parent` in `to`, with its relative links rebased for the other
+ * folder. A moved layer keeps its node id (it is the same layer); a copy drops it.
+ */
+export const moveAcrossFiles = (root: string, m: MoveAcross) =>
+  serial(async (): Promise<{ selector?: string }> => {
+    if (m.from === m.to) throw new Error('Use moveTo inside one file')
+    const fromPath = abs(root, m.from)
+    const toPath = abs(root, m.to)
+    const srcBefore = await fs.readFile(fromPath, 'utf8')
+    const dstBefore = await fs.readFile(toPath, 'utf8')
+    const depth = (f: string) => f.split('/').length - 1
+    let fragment = rebaseLinks(getOuterHTML(srcBefore, m.selector), depth(m.from), depth(m.to))
+    if (m.copy) fragment = stripNodeIds(fragment)
+    const inserted = insertAt(dstBefore, m.parent, m.index, fragment)
+    const srcAfter = m.copy ? srcBefore : removeEl(srcBefore, m.selector)
+    const files = [{ file: m.to, before: dstBefore, after: inserted.html }]
+    if (srcAfter !== srcBefore) files.push({ file: m.from, before: srcBefore, after: srcAfter })
+    for (const f of files) await fs.writeFile(abs(root, f.file), f.after)
+    undoStack.push({ file: m.to, files, key: `${m.to}|moveAcross`, at: 0 })
+    if (undoStack.length > LIMIT) undoStack.shift()
+    redoStack = []
+    notifyHistory()
+    return { selector: inserted.selector }
+  })
 
 /**
  * A bookkeeping change that isn't an undo step (e.g. giving a layer a node id). `fn` changes the

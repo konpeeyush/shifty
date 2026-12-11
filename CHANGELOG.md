@@ -13,6 +13,33 @@ What changed in each version of Shifty. Downloads and upgrade notes are on the
 - **View → Animated Fills** turns shader animation off and on for the whole app (remembered).
 - A removed shader fill now releases its GPU resources.
 
+### Direct manipulation on the canvas (#34)
+- **Resize from any edge or corner.** Shift keeps the proportions, Alt resizes from the centre and ⌘ turns snapping off. Only the edges you drag snap. A text layer keeps hugging its height unless you drag its top or bottom edge. Frames resize from every edge too.
+- **Rotate** with the grips just outside a layer's corners. Hold Shift to snap to 15°.
+- **Padding, gap and radius handles** on the selected layer. They snap to your spacing and radius tokens; hold ⌘ for any value, or Alt on a corner to round just that one.
+- **Drag a layer into any container or another frame.** A blue outline shows where it will land and a line shows where in the order. Near the edge of a card or chip the layer goes beside it, not into it. Hold Alt to drop a copy. A move to another frame is one undo step.
+- **Arrow keys reorder** a layer in its auto layout (Shift moves it to the start or end), and **⌘-arrows resize** it (Shift for steps of 10).
+- Resizing several layers scales each of them, and Esc cancels any drag.
+- Layers positioned from the right or bottom stay anchored there when you move or resize them.
+- Padding and gap handles appear only where they apply. Point at a layer's padding to adjust it, or at the space between two items of an auto layout that has a gap. Sides without padding, layouts without a gap, and layouts spaced out by `space-between` get no handle.
+
+### Layers panel (#35)
+- **Drag layers anywhere from the list:** into another container, another frame or a component, several at once when they're selected. Hold Alt to drop copies. Closed layers open when you hover over them, and the list scrolls when you drag near its edge.
+- **Rename in place:** double-click a layer or frame (or press Enter). Esc cancels, and an empty name goes back to the default.
+- **Hide and lock from the row:** the eye and lock show on hover, and stay visible while they're on. Alt-click the eye to show only that layer among its siblings.
+- **Keyboard:** ↑ and ↓ walk the list (Shift adds to the selection), ← and → close and open layers, Enter renames, and Tab jumps to the next sibling.
+- **Find a layer** by name, text or tag with the new search box. ↓ and ↑ step through the matches.
+- Rows show auto layout direction, absolute and fixed position, clipping, prototype links, shader fills and open comments. The selected layer's row scrolls into view, Alt-click on an arrow opens or closes every level, and **Collapse all** closes everything.
+
+### Inspector (#36)
+- **Gradient and image fills.** A layer's Fill is now a list: linear, radial and conic gradients with any number of stops, and images with Fill, Fit, Tile or Stretch. Token colours stay tokens.
+- **Stroke, shadows and filters:** stroke width per side and dashed or dotted styles, several drop and inner shadows, and blur, brightness, contrast, saturation, grayscale and background blur.
+- **Size and position:** lock the aspect ratio, flip horizontally or vertically, and set min and max width and height. Absolute layers get **Constraints**: pin to the left, right, both sides or the centre, or scale with the parent. Stacking order is set there too.
+- **Text:** italic, underline, strikethrough, letter case, truncation (one line or 2–5 lines, then …) and no wrap. While you edit text on the canvas, make the selected words bold, italic, underlined, struck through or a different colour, or press ⌘B, ⌘I, ⌘U or ⇧⌘X.
+- **Images and elements:** change an image's file, alt text and how it fills its box. Change a layer's HTML tag, set a link and whether it opens in a new tab, an input's type and placeholder, a tooltip, a screen reader label and the cursor.
+- **Edit HTML** in the Code section opens the layer's markup; Apply writes it back as one undo step.
+- With several layers selected, fields that differ show **Mixed**. The **+** beside a colour or size turns that value into a new token.
+
 ## 1.4.0 (2026-12-06)
 
 ### Work together on GitHub

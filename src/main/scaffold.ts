@@ -180,6 +180,14 @@ Managed by Shifty (overwritten on update). Read when creating new screens.
   repeating a raw value.
 - Icons as inline \`<svg>\` from \`canvas icon <name>\` (the project's icon set); images as \`<img>\`
   from \`assets/\`.
+- Semantic tags where they fit (\`header\`, \`nav\`, \`section\`, \`button\`, \`a href\`, \`h1\`–\`h6\`, \`p\`);
+  the user may change a layer's tag in the inspector.
+- Several fills: \`background-color\` plus \`background-image\` with gradients and/or \`url(…)\`
+  (comma-separated, top first) and matching \`background-size\` / \`-position\` / \`-repeat\` lists.
+  Colours inside gradients stay tokens.
+- An absolute layer (parent \`position: relative\`) follows its parent's size by what is set:
+  \`left\` + \`width\` (left), \`right\` + \`width\` (right), \`left\` + \`right\` (both),
+  \`left: calc(50% - 12px)\` (centre), \`%\` left and width (scale); the same for top / bottom.
 
 ## Components
 - A component file is a frame-like document (same template, \`../tokens.css\`) whose first element

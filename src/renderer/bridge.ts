@@ -1,4 +1,4 @@
-import type { ChildLayout, LayerNode, LinkInfo, NodeInfo, NodeStyles, Rect } from '../shared/types'
+import type { ChildLayout, DropTarget, LayerNode, LinkInfo, NodeInfo, NodeStyles, Rect } from '../shared/types'
 
 /**
  * Talks to the inspector script injected into each artboard iframe (see main/inspector.ts).
@@ -57,6 +57,8 @@ export const queryNode = (file: string, selector: string) => ask<NodeInfo>(file,
 export const layerTree = (file: string) => ask<LayerNode[]>(file, { dc: 'tree' })
 export const childLayout = (file: string, selector: string) => ask<ChildLayout>(file, { dc: 'children', selector })
 export const nodeStyles = (file: string, selector: string) => ask<NodeStyles>(file, { dc: 'styles', selector })
+/** While a text layer is being edited: restyle the selected words (bold, italic, underline, strikeThrough, foreColor, link). */
+export const formatText = (file: string, cmd: string, value?: string) => ask<boolean>(file, { dc: 'format', cmd, value })
 /** Applies inline styles in the live frame only (instant feedback before the file write). */
 export const previewStyles = (file: string, selector: string, changes: Record<string, string | null>) =>
   ask<NodeInfo>(file, { dc: 'preview', selector, changes })
@@ -66,6 +68,8 @@ export const marqueeNodes = (file: string, rect: Rect) => ask<NodeInfo[]>(file, 
 export const previewAttr = (file: string, selector: string, name: string, value: string | null) =>
   ask<boolean>(file, { dc: 'attr', selector, name, value })
 export const startTextEdit = (file: string, selector: string) => ask<boolean>(file, { dc: 'editText', selector })
+/** The container a layer dragged to artboard-local (x, y) would land in, ignoring the dragged layers. */
+export const dropTarget = (file: string, x: number, y: number, exclude: string[]) => ask<DropTarget>(file, { dc: 'drop', x, y, exclude })
 /** Layers with a prototype link (data-link) in a frame. */
 export const frameLinks = (file: string) => ask<LinkInfo[]>(file, { dc: 'links' })
 export type PinResult = { id: string; rect: Rect | null; selector: string | null; path?: string; snippet?: string; found: boolean }

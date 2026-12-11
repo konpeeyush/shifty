@@ -110,7 +110,13 @@ import {
   FullScreenIcon,
   RouteIcon,
   CheckmarkCircle02Icon,
-  ViewIcon
+  ViewIcon,
+  ViewOffSlashIcon,
+  CropIcon,
+  PinIcon,
+  UnfoldLessIcon,
+  LayoutTwoColumnIcon,
+  LayoutTwoRowIcon,
 } from '@hugeicons/core-free-icons'
 
 /** App UI icons — Hugeicons (free set), one place to swap them. */
@@ -242,7 +248,13 @@ export const icons = {
   fullScreen: FullScreenIcon,
   prototype: RouteIcon,
   resolved: CheckmarkCircle02Icon,
-  view: ViewIcon
+  view: ViewIcon,
+  viewOff: ViewOffSlashIcon,
+  clip: CropIcon,
+  pin: PinIcon,
+  collapseAll: UnfoldLessIcon,
+  layoutRow: LayoutTwoColumnIcon,
+  layoutColumn: LayoutTwoRowIcon
 }
 
 export type IconName = keyof typeof icons

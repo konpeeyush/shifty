@@ -5,10 +5,10 @@ import { homedir } from 'node:os'
 import { execFile } from 'node:child_process'
 import * as pty from 'node-pty'
 import { watch, type FSWatcher } from 'chokidar'
-import type { Artboard, Comment, EditOp, FramePreset, Guides, Page, Project, RecentProject, Selection, Snapshot, Token } from '../shared/types'
+import type { Artboard, Comment, EditOp, FramePreset, Guides, MoveAcross, Page, Project, RecentProject, Selection, Snapshot, Token } from '../shared/types'
 import { COMPONENTS_PAGE, FRAME_PRESETS } from '../shared/types'
 import { parseLayoutGrid } from '../shared/grid'
-import { applyEdits, onHistory, readSource, redo, resetHistory, serialized, undo } from './edits'
+import { applyEdits, moveAcrossFiles, onHistory, readSource, redo, resetHistory, serialized, undo } from './edits'
 import * as components from './components'
 import { addComment, moveCommentFiles, readComments, removeComment, updateComments } from './comments'
 import * as csync from './commentsSync'
@@ -1412,6 +1412,14 @@ function registerIpc() {
     if (!project) return { error: 'No project open' }
     try {
       return { html: await readSource(project.root, file, selector) }
+    } catch (e) {
+      return { error: errorText(e) }
+    }
+  })
+  handle('edit:moveAcross', async (_e, move: MoveAcross) => {
+    if (!project) return { error: 'No project open' }
+    try {
+      return await moveAcrossFiles(project.root, move)
     } catch (e) {
       return { error: errorText(e) }
     }
