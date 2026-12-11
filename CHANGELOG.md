@@ -3,6 +3,16 @@
 What changed in each version of Shifty. Downloads and upgrade notes are on the
 [Releases](https://github.com/konpeeyush/shifty/releases) page.
 
+## Unreleased
+
+### Shader fills no longer slow the app down (#33)
+- **Frames update in place.** When a file changes on disk (the agent, Sync, your own structural edits) the canvas patches the frame instead of reloading it: no flash, scroll and selection survive, and shader fills keep running. A `tokens.css` change only swaps the stylesheet.
+- **Changing a shader's colours or speed updates the running shader** instead of rebuilding it on every pointer move.
+- **Shaders pause when you can't see them:** off-screen frames, zoomed-out frames below 12 %, Home and Design mode, Present, and a hidden window. They also hold still while you zoom or pan the canvas and resume the moment it stops, so zooming stays smooth. Thumbnails and previews (Home, templates, components, Ask, History, Changes, the prototype preview) draw one frame and stop.
+- **Shaders render at the size they show.** A frame at 25 % zoom renders its shaders at a quarter of the pixels.
+- **View → Animated Fills** turns shader animation off and on for the whole app (remembered).
+- A removed shader fill now releases its GPU resources.
+
 ## 1.4.0 (2026-12-06)
 
 ### Work together on GitHub
