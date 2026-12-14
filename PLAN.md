@@ -611,9 +611,10 @@ Progress:
 - [x] Release 1.4.0 (2026-12-06, published): PRs #30 and #31 merged into main (rebase). CHANGELOG 1.4.0 entry
   (also what the What's new modal shows). Tag v1.4.0 runs the Release workflow (draft release);
   then add the release notes and publish.
-- [x] GitHub collaboration phases 3, 5 and 6 (issue #32): dropped on 2026-12-14, issue closed as not
-  planned; that approach won't be pursued.
-- [ ] Next: finish issue #28 (vector editing, in progress), then release 1.5.0. #29 (shapes) merged in PR #39.
+- [ ] GitHub collaboration phases 3, 5 and 6 (issue #32): closed as not planned on 2026-12-14, then
+  back on the same day (issue reopened): the user wants all the phases done properly, right after #28.
+- [ ] Next: finish issue #28 (vector editing, in progress), then #32 (all phases), then release 1.5.0.
+  #29 (shapes) merged in PR #39.
 - [ ] Editing and performance issues filed 2026-12-11 (from testing shaders in the example project):
   #33 shader fills hang the app (frames reload on every file change, live colour edits recreate
   the shader per pointer move, one WebGPU device per iframe incl. previews, full-resolution
@@ -802,8 +803,35 @@ Progress:
   layer. useEditing `applyOps` (several ops, one undo step). patch.ts `locate` compares tag names
   case-insensitively, so camel-case SVG elements (`linearGradient`, `clipPath`) are found
   (main process: needs an app restart).
-  Not done yet (rest of #28): pencil, booleans, flatten / outline stroke, simplify, corner radius on
-  points; drop `.svg` inline, tidier SVG export, `canvas` CLI vector commands, shape details in Ask.
+  Merged in PR #41 (2026-12-14); merging it closed #28 by mistake ("doesn't close #28" in the PR
+  text), reopened the same day.
+  Fourth part (2026-12-14, branch `vector-ops`, not merged): `src/renderer/fit.ts` (Schneider curve
+  fitting); vector.ts `pencilSegs`, `simplifyPath` (corners over 20° kept unless both sides are
+  shorter than 3× the tolerance, runs refitted, straight runs become lines), `roundCorners` (straight
+  corners only, at most half of each side, written as one cubic), `toPathSegs`, `transformSegs`.
+  Pencil tool (toolbar Pen / Pencil group, no key: ⇧P is Prototype Links): coalesced pointer samples
+  ≥ 1.5 screen px apart, fitted within 2 screen px, closed when it ends within 10 px of its start;
+  keeps the tool. Frame script `{dc:'vitems'}`: per selected layer its shapes' outlines (rect / circle
+  / ellipse / polygon / line as path data, drawn CSS boxes from their border radii and rotation),
+  matrices, computed paint, attributes, document order. `src/renderer/vectorOps.ts`
+  `writeOutline`: outline in page units → one SVG: the bottom-most shape becomes a <path> (data-shape
+  attrs dropped); else a new "Vector" SVG replaces the bottom-most layer. Flatten ⌘E (menu, context
+  menu), Inspector Points: Round corners (radius in page px), Simplify (1.5 screen px); a polygon or
+  line becomes a path (`onReplacePath`). useEditing `applyOpsAndSelect`.
+  Booleans and outline stroke (same branch, approved 2026-12-14): Skia's PathKit (`pathkit-wasm`
+  1.0.0, devDependency, BSD-3). `src/renderer/pathOps.ts` (loaded on first use, its own chunk):
+  `booleanSegs` (sequential ops, bottom-most first; subtract = bottom minus the rest),
+  `outlineSegs` (dash first pair → stroke → simplify() → our `simplifyPath` at 0.25 px). PathKit
+  results fill even-odd (simplify() sets it), written as `fill-rule: evenodd`. The wasm reaches the
+  renderer as base64 through the `virtual:pathkit-wasm` plugin in electron.vite.config.ts (the
+  packaged app loads from file://, where fetch can't read it; Vite 8 has no `?inline` for wasm);
+  the CSP allows 'wasm-unsafe-eval'. vectorOps `booleanOps`, `outlineStrokeOps` (stroked shapes,
+  widths and dashes scaled to the page, unioned; a filled shape keeps its fill: stroke none + the
+  outline inserted after it). App `vectorOp` (⌥⇧U / S / I / X, ⌥⌘O, Object menu Boolean submenu,
+  context menu, `shifty:vector-op` from the Inspector's Boolean section and Stroke's Outline
+  stroke button).
+  Not done yet (rest of #28): drop `.svg` inline, tidier SVG export, `canvas` CLI vector commands,
+  shape details in Ask.
 
 ## Session log
 - 2026-11-28 → 29: Steps 1–5 built and committed (see Status). Last commits: 517c108 agent

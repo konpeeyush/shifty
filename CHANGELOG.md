@@ -22,6 +22,7 @@ What changed in each version of Shifty. Downloads and upgrade notes are on the
 - Resizing several layers scales each of them, and Esc cancels any drag.
 - Layers positioned from the right or bottom stay anchored there when you move or resize them.
 - Padding and gap handles appear only where they apply. Point at a layer's padding to adjust it, or at the space between two items of an auto layout that has a gap. Sides without padding, layouts without a gap, and layouts spaced out by `space-between` get no handle.
+- **Dragging a frame is smooth:** the frame stays under the pointer instead of trailing behind it, also with heavy frames.
 
 ### Layers panel (#35)
 - **Drag layers anywhere from the list:** into another container, another frame or a component, several at once when they're selected. Hold Alt to drop copies. Closed layers open when you hover over them, and the list scrolls when you drag near its edge.
@@ -59,6 +60,12 @@ What changed in each version of Shifty. Downloads and upgrade notes are on the
 - **View box** for an SVG: set its X, Y, width and height, choose Fit, Fill or Stretch for how the drawing sits in its box, or **Fit to content** to crop the view box to the drawing.
 - **Swap icon.** Select an icon and pick **Swap icon** to search your project's icon set and replace it; the new icon keeps the stroke width and colour.
 - Fixed: SVG elements written in mixed case, like `linearGradient`, couldn't be changed or removed from the Inspector.
+- **Pencil.** Pick it from the menu beside the pen and draw freehand: the stroke becomes a smooth vector path with only as many points as it needs. End it on its start to close it. The pencil stays picked, so you can keep drawing.
+- **Flatten (⌘E).** Combine the selected vectors and shapes into one path. It works across drawn rectangles, ellipses, polygons, stars and icons. One shape on its own (a star, a rectangle, a circle inside an icon) is converted to a path you can edit point by point. It's also in the Object menu and the right-click menu.
+- **Round corners.** In the Points section, set a radius and pick **Round corners** to round the selected point, or every corner between two straight sides.
+- **Simplify** redraws a path with fewer points and keeps its shape.
+- **Booleans.** Select two or more vectors or shapes and pick **Union**, **Subtract**, **Intersect** or **Exclude** in the Inspector (or press ⌥⇧U, ⌥⇧S, ⌥⇧I, ⌥⇧X). The result is one path, painted like the bottom-most shape; Subtract takes the others away from it. They're also in the Object menu and the right-click menu.
+- **Outline stroke (⌥⌘O).** Turns a stroke into a filled shape, with its caps, joins and dashes, so it scales like any other shape. A shape with a fill keeps it, with the outlined stroke on top. It's under Stroke in the Inspector and in the menus.
 
 ### Shapes (#29)
 - **Draw shapes by dragging.** Drag out a rectangle, ellipse, line, arrow, polygon or star, or click to place one at a default size. Shift draws a square or circle (and snaps lines to 45°), and Alt draws from the centre. The size shows while you draw.
