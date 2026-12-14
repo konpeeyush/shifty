@@ -1574,6 +1574,7 @@ export function App() {
               onCopyCode={copyCode}
               onAttrLive={editing.editAttrLive}
               onStylesAt={(items) => editing.editStyles(items.map((i) => ({ file: shown.file, ...i })))}
+              onOps={(ops) => editing.applyOps(shown.file, ops)}
               onEditPoints={() => window.dispatchEvent(new Event('shifty:edit-points'))}
               onAddShader={editing.addShader}
               onRemoveShader={editing.removeShader}
