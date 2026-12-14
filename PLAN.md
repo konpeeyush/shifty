@@ -613,7 +613,7 @@ Progress:
   then add the release notes and publish.
 - [ ] Next: phase 3 (node ids on Save version, per-layer diff and merge, conflicts on the canvas),
   phase 5 (compare branches, open a PR), phase 6 (Pages preview), tracked together in issue #32.
-  Also issues #28 (vector editing) and #29 (shapes).
+  Also issue #28 (vector editing); #29 (shapes) done on branch `shapes`, not yet merged.
 - [ ] Editing and performance issues filed 2026-12-11 (from testing shaders in the example project):
   #33 shader fills hang the app (frames reload on every file change, live colour edits recreate
   the shader per pointer move, one WebGPU device per iframe incl. previews, full-resolution
@@ -715,6 +715,50 @@ Progress:
   token, Edit HTML + Apply + undo). Not done: gradient handles on the canvas, a link inside text
   while editing (Electron has no prompt; needs an inline field), text shadow, keeping a centre /
   scale constraint when the layer is dragged on the canvas (a drag writes px left / top).
+- [x] #29 shapes (2026-12-14, branch `shapes`): drag-to-draw for every shape and text (`drawGeom` in
+  Canvas: Shift square / 45° lines, Alt from the centre, a click places 100 × 100 or a 100-long line;
+  preview box or line plus a size tip; Esc cancels). `src/renderer/shapes.ts` builds the markup:
+  rect / ellipse / line are divs (line = 2px div turned with `rotate`), arrow / polygon / star are
+  inline SVG marked `data-shape` (polygon `data-sides`, star `data-points` / `data-ratio`, corners in
+  a 100 × 100 viewBox with preserveAspectRatio none). `placeTool` in App asks `dropTarget` (now
+  returns `cb`, the containing block origin): absolute left/top in a container without auto layout,
+  flow (flex-shrink 0, index from the point) in auto layout. Shapes never take dropped children
+  (`isShape` in the inspector script). Free move: a flow layer whose parent has no auto layout
+  (`parentAuto` in NodeInfo) becomes absolute on the first drag move (left/top from the parent,
+  width/height kept unless fixed, a static parent gets `position: relative`); Esc restores. Toolbar
+  shape menu with the last shape used; shortcuts R, O, L, ⇧L. Inspector `ShapeSection` replaces Fill
+  for SVG shapes (`fill`, or `color` for an arrow) and rewrites `<polygon points>` through
+  `editAttrLive(name, value, child)`; the `attr` preview now targets the exact element. New frames
+  from `createArtboard` start without auto layout (`position: relative`). The user's report: a
+  rectangle in "Desktop 4" couldn't be moved because that frame's root was a flex column. Verified over
+  CDP on a scratch project: each shape drawn and clicked, a drawn rect dragged, a flow card in a plain
+  container moved freely and Esc restored the file, a rect drawn in auto layout went into the flow,
+  star points / ratio / colour written.
+  Follow-ups the same day: Line tool icon (hugeicons `LineIcon` is the LINE app logo; now `LinerIcon`);
+  a draw tool pressed on the bare canvas shows a notice (`onNotice`); Scale tool K (`tool === 'scale'`
+  acts like Move except resize: proportions kept, an edge handle centres the other axis, no snapping,
+  both axes written); Stroke row has its own grid (it shared Radius's `1fr 104px 24px`, which crushed
+  the style select) with the colour first and line samples in the style menu. A press anywhere in
+  the box around several selected layers (same frame) drags them all (the gap between shapes used to
+  start a marquee and drop the selection). Polygon / star corners are stretched to fill the
+  100 × 100 viewBox (a triangle left the bottom 25 % empty).
+- [~] #28 vector editing, first part (2026-12-14, branch `shapes`, not merged): shapes inside an inline SVG
+  (`isVectorPart` in the inspector script: g / path / circle / ellipse / rect / line / polyline /
+  polygon / text, not inside defs / marker / clipPath…) are layers: `tree` lists them, `find` keeps them
+  (the canvas hit test still picks the <svg>), NodeInfo `vectorPart` / `vectorEditable`. `{dc:'vgeom'}`
+  returns the points (d / points / x1…) and the matrices (getScreenCTM + scroll, also the parent's);
+  `{dc:'part'}` the shape under a point (painted first, else the smallest box). `src/renderer/vector.ts`
+  parses paths (all commands, relative, several subpaths, packed arc flags) into absolute M/L/C/Q/A/Z,
+  lists anchors + handles, moves / deletes points, translates, scales (`mapShape` with a page matrix
+  conjugated into the shape's units) and writes the attribute back. Canvas: double-click / Enter /
+  Inspector "Edit points" enters point editing (outline + points in world space, no selection box);
+  dragging a shape bakes the move into its points (a translate / matrix in front of `transform` for
+  circle / rect / g); its corner handles scale it; hairlines get 6 px of hit slop; previews go through
+  `previewAttr` (now on the exact element), one write on release via `editAttrsAt`. Inspector: a
+  shape inside an SVG gets Points, Fill, Stroke, Layer opacity; an <svg> gets `VectorPaintSection`
+  (fill / stroke / width on every painted shape) with the CSS background / border as Background /
+  Border, shown only when set. Not done yet (rest of #28): adding points, corner vs smooth, pen /
+  pencil, booleans, flatten / outline stroke, gradients per shape, viewBox controls, icon swap.
 
 ## Session log
 - 2026-11-28 → 29: Steps 1–5 built and committed (see Status). Last commits: 517c108 agent

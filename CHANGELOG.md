@@ -40,6 +40,24 @@ What changed in each version of Shifty. Downloads and upgrade notes are on the
 - **Edit HTML** in the Code section opens the layer's markup; Apply writes it back as one undo step.
 - With several layers selected, fields that differ show **Mixed**. The **+** beside a colour or size turns that value into a new token.
 
+### Vectors: icons and SVG shapes (#28, first part)
+- **An SVG's shapes are layers.** An icon's paths (and the shapes of any inline SVG) are listed under it in the Layers panel. Double-click an icon to select the shape under the pointer; then a click picks its other shapes.
+- **Edit points.** Double-click a path, polygon or line (or press Enter, or use **Edit points** in the Inspector) to see its anchor points and bézier handles. Drag a point to reshape it; its handles move with it. Shift keeps the move straight, Delete removes a point, and Esc or Enter finishes. A drawn polygon or star opens its points directly.
+- **Move and resize a shape inside an SVG** by dragging it or its corners. The edit goes into the shape's own points, so the file stays plain SVG.
+- **Fill and Stroke change the drawing.** For an icon or a shape inside an SVG, the Inspector's Fill and Stroke set the shapes' own fill, stroke colour and stroke width, even when each path sets its own `stroke`. The CSS background and border of an `<svg>` are listed separately, as Background and Border.
+
+### Shapes (#29)
+- **Draw shapes by dragging.** Drag out a rectangle, ellipse, line, arrow, polygon or star, or click to place one at a default size. Shift draws a square or circle (and snaps lines to 45°), and Alt draws from the centre. The size shows while you draw.
+- **More shapes** in the toolbar's shape menu: Rectangle (R), Ellipse (O), Line (L), Arrow (⇧L), Polygon and Star. The button keeps the last shape you used.
+- **Polygons and stars** have their own controls in the Inspector: the fill colour, the number of sides or points, and the star's inner ratio. An arrow's colour is under Stroke.
+- **Move layers freely** in a container without auto layout. The first drag turns the layer into an absolute layer right where it is, so it follows the pointer instead of only changing places in the order. Esc puts it back.
+- **New frames start without auto layout**, as in Figma, so shapes you draw in them stay where you draw them. Turn auto layout on under Layout when you want it.
+- Drawing on the empty canvas outside a frame now says why nothing appears: shapes go inside a frame.
+- **Drag several selected layers from anywhere inside their selection box**, including the gaps between them, as in Figma.
+- Polygons and stars fill their box, so a triangle's box ends at its base.
+- **Scale tool (K).** Resizes any layer, group or frame with its proportions kept, from a corner or an edge. Pick it from the menu next to Move.
+- **Stroke** in the Inspector is easier to read: the colour comes first, then the width, the style (with a preview of each line) and the per-side toggle.
+
 ## 1.4.0 (2026-12-06)
 
 ### Work together on GitHub
