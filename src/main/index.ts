@@ -31,6 +31,7 @@ import { googleFonts, installGoogleFont, previewFont, projectFonts } from './fon
 import { SHADER_SCRIPT } from '../shared/shaders'
 import * as gh from './github'
 import * as gitops from './git'
+import * as pages from './pages'
 import { highlightCss } from './layerMerge'
 
 
@@ -1469,6 +1470,28 @@ function registerIpc() {
       const head = await gitops.pushBranch(root)
       if (head === opts.base) throw new Error('Switch to the branch with your changes first')
       return gh.createPull(repo.fullName, { title: String(opts.title).trim() || head, body: String(opts.body ?? ''), head, base: String(opts.base), draft: !!opts.draft })
+    })
+  )
+  // Publish preview (GitHub Pages): the latest saved version as a view-only site.
+  handle('preview:info', async () => {
+    if (!project) return { error: 'No project open' }
+    const repo = await gitops.githubRepoOf(project.root)
+    if (!repo) return { ok: null }
+    try {
+      const info = await pages.previewInfo(repo.fullName)
+      csync.setPreviewUrl(project.root, info?.url ?? null)
+      return { ok: info }
+    } catch (e) {
+      return { error: errorText(e) }
+    }
+  })
+  handle('preview:publish', () =>
+    withUser(async (root, user) => {
+      const repo = await gitops.githubRepoOf(root)
+      if (!repo) throw new Error('This project isn’t on GitHub')
+      const info = await pages.publishPreview(root, user, repo, project?.name ?? basename(root))
+      csync.setPreviewUrl(root, info.url)
+      return info
     })
   )
   handle('git:branches', () => (project ? gitops.branches(project.root) : []))

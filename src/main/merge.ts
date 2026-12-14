@@ -180,7 +180,7 @@ export function undecided(plan: MergePlan, choices: Record<string, MergeChoice>)
 }
 
 /** Writes nested trees from path → object and returns the root tree's oid. */
-async function writeTree(dir: string, files: Map<string, { oid: string; mode: string; type: Entry['type'] }>): Promise<string> {
+export async function writeTree(dir: string, files: Map<string, { oid: string; mode: string; type: Entry['type'] }>): Promise<string> {
   type Dir = { files: Map<string, { oid: string; mode: string; type: Entry['type'] }>; dirs: Map<string, Dir> }
   const root: Dir = { files: new Map(), dirs: new Map() }
   for (const [path, e] of files) {

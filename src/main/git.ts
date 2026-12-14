@@ -368,7 +368,8 @@ export async function branches(root: string): Promise<{ name: string; remoteOnly
   const local = await git.listBranches({ fs, dir }).catch(() => [] as string[])
   const remote = await git.listBranches({ fs, dir, remote: 'origin' }).catch(() => [] as string[])
   const out = local.map((name) => ({ name, remoteOnly: false }))
-  for (const name of remote) if (name !== 'HEAD' && !local.includes(name)) out.push({ name, remoteOnly: true })
+  // gh-pages holds a published preview (Publish preview), not designs to switch to.
+  for (const name of remote) if (name !== 'HEAD' && name !== 'gh-pages' && !local.includes(name)) out.push({ name, remoteOnly: true })
   return out.sort((a, b) => a.name.localeCompare(b.name))
 }
 
