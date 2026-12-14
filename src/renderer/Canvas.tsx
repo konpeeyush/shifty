@@ -2321,11 +2321,23 @@ export function Canvas(props: Props) {
       }}
     >
       <div className="world" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${z})`, ['--z' as string]: z } as CSSProperties}>
-        {layout.map((a) => (
+        {layout.map((a) => {
+          // A frame being dragged keeps its place in the layout and moves by a transform, like a
+          // pan: changing left / top lays out its (cross-origin) iframe again on every move, which
+          // made a heavy frame trail behind the pointer.
+          const off = drag?.files.includes(a.file) ? drag : null
+          return (
           <div
             key={a.file}
             className="artboard"
-            style={{ left: a.left, top: a.top, width: a.width, height: a.height }}
+            style={{
+              left: a.left - (off?.dx ?? 0),
+              top: a.top - (off?.dy ?? 0),
+              width: a.width,
+              height: a.height,
+              transform: off ? `translate3d(${off.dx}px, ${off.dy}px, 0)` : undefined,
+              willChange: off ? 'transform' : undefined
+            }}
           >
             <div
               className={`artboard-label${selections.some((s) => s.file === a.file) ? ' active' : ''}${a.file.startsWith('components/') ? ' component' : ''}`}
@@ -2355,7 +2367,8 @@ export function Canvas(props: Props) {
               </div>
             )}
           </div>
-        ))}
+          )
+        })}
 
         {hoverBox && !(showLinks && onHotspot(hoverBox)) && (
           <div
