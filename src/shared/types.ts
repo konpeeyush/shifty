@@ -673,6 +673,13 @@ export interface MergeSession {
   choices: Record<string, MergeChoice>
 }
 
+/** Two branches compared (Compare view, pull requests) */
+export interface CompareResult {
+  from: { name: string; oid: string }
+  to: { name: string; oid: string }
+  files: FileChanges[]
+}
+
 export interface PullRequestInfo {
   number: number
   title: string

@@ -2,7 +2,7 @@ import { app, net, safeStorage } from 'electron'
 import { execFile } from 'node:child_process'
 import { existsSync, promises as fs } from 'node:fs'
 import { join } from 'node:path'
-import type { DeviceCode, GitHubUser, RepoInfo } from '../shared/types'
+import type { DeviceCode, GitHubUser, PullRequestInfo, RepoInfo } from '../shared/types'
 
 export type { DeviceCode, GitHubUser, RepoInfo }
 
@@ -283,4 +283,93 @@ export async function commitAvatars(fullName: string | undefined, branch: string
     }
   }
   return out
+}
+
+// ---------- pull requests ----------
+
+interface PullData {
+  number: number
+  title: string
+  html_url: string
+  state: 'open' | 'closed'
+  draft?: boolean
+  merged_at: string | null
+  updated_at: string
+  comments?: number
+  review_comments?: number
+  base: { ref: string }
+  head: { ref: string; sha: string }
+  user: { login: string; avatar_url: string } | null
+  requested_reviewers?: { login: string; avatar_url: string }[]
+}
+
+/** The repo's settings Shifty needs: default branch and visibility. */
+export async function repoInfo(fullName: string): Promise<RepoInfo> {
+  return toRepo(await api(repoPath(fullName)))
+}
+
+/** Latest review per reviewer, plus who is still asked to review. */
+async function reviewsOf(fullName: string, pr: PullData): Promise<PullRequestInfo['reviews']> {
+  const list = await api<{ user: { login: string; avatar_url: string } | null; state: string }[]>(`${repoPath(fullName)}/pulls/${pr.number}/reviews?per_page=100`).catch(() => [])
+  const by = new Map<string, PullRequestInfo['reviews'][number]>()
+  for (const r of list) {
+    if (!r.user) continue
+    const state = r.state === 'APPROVED' ? 'approved' : r.state === 'CHANGES_REQUESTED' ? 'changes' : r.state === 'COMMENTED' ? 'commented' : null
+    if (!state) continue
+    // A comment doesn't undo an approval or a change request.
+    const cur = by.get(r.user.login)
+    if (state === 'commented' && cur && cur.state !== 'commented') continue
+    by.set(r.user.login, { login: r.user.login, avatarUrl: r.user.avatar_url, state })
+  }
+  for (const u of pr.requested_reviewers ?? []) if (!by.has(u.login)) by.set(u.login, { login: u.login, avatarUrl: u.avatar_url, state: 'pending' })
+  return [...by.values()]
+}
+
+/** CI state of a commit, from both commit statuses and check runs (undefined: no checks). */
+async function checksOf(fullName: string, sha: string): Promise<PullRequestInfo['checks']> {
+  const [st, runs] = await Promise.all([
+    api<{ state: string; total_count: number }>(`${repoPath(fullName)}/commits/${sha}/status`).catch(() => null),
+    api<{ check_runs: { status: string; conclusion: string | null }[] }>(`${repoPath(fullName)}/commits/${sha}/check-runs?per_page=100`).catch(() => null)
+  ])
+  const states: string[] = []
+  if (st && st.total_count > 0) states.push(st.state === 'success' ? 'success' : st.state === 'pending' ? 'pending' : 'failure')
+  for (const r of runs?.check_runs ?? []) {
+    if (r.status !== 'completed') states.push('pending')
+    else states.push(['success', 'neutral', 'skipped'].includes(r.conclusion ?? '') ? 'success' : 'failure')
+  }
+  if (!states.length) return undefined
+  return states.includes('failure') ? 'failure' : states.includes('pending') ? 'pending' : 'success'
+}
+
+async function toPull(fullName: string, p: PullData): Promise<PullRequestInfo> {
+  const full = p.comments === undefined ? await api<PullData>(`${repoPath(fullName)}/pulls/${p.number}`).catch(() => p) : p
+  const [reviews, checks] = await Promise.all([reviewsOf(fullName, full), full.state === 'open' ? checksOf(fullName, full.head.sha) : Promise.resolve(undefined)])
+  return {
+    number: full.number,
+    title: full.title,
+    url: full.html_url,
+    state: full.merged_at ? 'merged' : full.state,
+    draft: !!full.draft,
+    base: full.base.ref,
+    head: full.head.ref,
+    author: full.user?.login ?? '',
+    avatarUrl: full.user?.avatar_url,
+    reviews,
+    checks,
+    comments: (full.comments ?? 0) + (full.review_comments ?? 0),
+    updatedAt: Date.parse(full.updated_at) || 0
+  }
+}
+
+/** The pull request of a branch: the open one, else the most recent (null when there's none). */
+export async function pullForBranch(fullName: string, branch: string): Promise<PullRequestInfo | null> {
+  const owner = fullName.split('/')[0]
+  const list = await api<PullData[]>(`${repoPath(fullName)}/pulls?state=all&head=${encodeURIComponent(`${owner}:${branch}`)}&per_page=10&sort=updated&direction=desc`)
+  const pick = list.find((p) => p.state === 'open') ?? list[0]
+  return pick ? toPull(fullName, pick) : null
+}
+
+export async function createPull(fullName: string, opts: { title: string; body: string; head: string; base: string; draft: boolean }): Promise<PullRequestInfo> {
+  const p = await api<PullData>(`${repoPath(fullName)}/pulls`, { method: 'POST', body: { title: opts.title, body: opts.body, head: opts.head, base: opts.base, draft: opts.draft } })
+  return toPull(fullName, p)
 }

@@ -5,8 +5,8 @@ import http from 'isomorphic-git/http/node'
 import { getToken } from './github'
 import { idsForSave, isLayerFile } from './nodes'
 import { diffLayers } from './layers'
-import { commitMerge, describe, planMerge, readSession, writeSession } from './merge'
-import type { FileChanges, GitChange as Change, GitCommit, GitHubUser, GitState, MergeChoice, MergeSession, SyncResult } from '../shared/types'
+import { commitMerge, describe, flatTree, planMerge, readSession, writeSession } from './merge'
+import type { CompareResult, FileChanges, GitChange as Change, GitCommit, GitHubUser, GitState, MergeChoice, MergeSession, SyncResult } from '../shared/types'
 
 /**
  * Source control for GitHub-linked projects (isomorphic-git: no git install needed).
@@ -306,6 +306,58 @@ export async function layerChanges(root: string): Promise<FileChanges[]> {
     out.push({ path: c.path, kind: c.kind, name, layers: diffLayers(before, after) })
   }
   return out
+}
+
+// ---------- compare branches, pull requests ----------
+
+/** A branch's latest version: this computer's, else GitHub's (as of the last sync). */
+export async function branchOid(root: string, name: string): Promise<string | null> {
+  const dir = dirOf(root)
+  return (await headOid(dir, `refs/heads/${name}`)) ?? (await headOid(dir, `refs/remotes/origin/${name}`))
+}
+
+/**
+ * What differs between two branches, per layer for design files. `sinceSplit`: only what `to`
+ * changed since it left `from` (a pull request's changes); otherwise how the two look now.
+ */
+export async function compareBranches(root: string, from: string, to: string, sinceSplit = false): Promise<CompareResult> {
+  const dir = dirOf(root)
+  const a = await branchOid(root, from)
+  const b = await branchOid(root, to)
+  if (!a || !b) throw new Error(`There is no branch named ${!a ? from : to}`)
+  const [split] = sinceSplit ? await git.findMergeBase({ fs, dir, oids: [a, b] }).catch(() => [a]) : [a]
+  const start = (split as string | undefined) ?? a
+  const [A, B] = await Promise.all([flatTree(dir, start), flatTree(dir, b)])
+  const files: FileChanges[] = []
+  const text = async (oid?: string) => (oid ? Buffer.from((await git.readBlob({ fs, dir, oid })).blob).toString('utf8') : null)
+  for (const path of [...new Set([...A.keys(), ...B.keys()])].sort()) {
+    const x = A.get(path)
+    const y = B.get(path)
+    if (x?.oid === y?.oid) continue
+    const kind = !x ? 'added' : !y ? 'deleted' : 'modified'
+    if (!isLayerFile(path)) {
+      files.push({ path, kind, layers: [] })
+      continue
+    }
+    const before = await text(x?.oid)
+    const after = await text(y?.oid)
+    const name = /<title>([^<]*)<\/title>/i.exec(after ?? before ?? '')?.[1]?.trim()
+    files.push({ path, kind, name, layers: diffLayers(before, after) })
+  }
+  // Frames first, then components, then everything else.
+  const rank = (p: string) => (p.startsWith('design/') ? 0 : p.startsWith('components/') ? 1 : 2)
+  files.sort((p, q) => rank(p.path) - rank(q.path) || p.path.localeCompare(q.path))
+  return { from: { name: from, oid: start }, to: { name: to, oid: b }, files }
+}
+
+/** Sends the current branch to GitHub (before opening a pull request for it). */
+export async function pushBranch(root: string): Promise<string> {
+  const dir = dirOf(root)
+  const st = await status(root)
+  if (st.repo !== 'own' || !st.branch || !st.remoteUrl) throw new Error('This project isn’t linked to GitHub')
+  if (st.changes.length) throw new Error('Save a version first, then open a pull request')
+  await git.push({ fs, http, dir, remote: 'origin', ref: st.branch, onAuth })
+  return st.branch
 }
 
 // ---------- branches ----------

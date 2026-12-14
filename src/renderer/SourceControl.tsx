@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { FileChanges, GitChange, GitCommit, GitState, MergeSession } from '../shared/types'
+import type { FileChanges, GitChange, GitCommit, GitState, MergeSession, PullRequestInfo } from '../shared/types'
 import { Icon } from './icons'
 import { timeAgo } from './Comments'
 import { ConfirmDialog } from './controls'
 import { ChangeView } from './ChangeView'
 import { MergeView } from './MergeView'
+import { CompareView } from './CompareView'
+import { PullRequestCard, PullRequestDialog } from './PullRequest'
 import { changeLine, groupChanges } from '../shared/changes'
 import { openGitHubSignIn, useGitHubUser } from './GitHubAccount'
 
@@ -202,7 +204,7 @@ export function Section({ id, title, count, grow, dock, actions, children }: { i
 }
 
 /** Bottom bar: the current branch, a switcher and "New branch". */
-function BranchBar({ st, onChanged, onError }: { st: GitState; onChanged: () => void; onError: (msg: string) => void }) {
+function BranchBar({ st, onChanged, onError, onCompare }: { st: GitState; onChanged: () => void; onError: (msg: string) => void; onCompare: () => void }) {
   const [menu, setMenu] = useState<{ left: number; bottom: number } | null>(null)
   const [list, setList] = useState<{ name: string; remoteOnly: boolean }[]>([])
   const [naming, setNaming] = useState<string | null>(null)
@@ -267,6 +269,12 @@ function BranchBar({ st, onChanged, onError }: { st: GitState; onChanged: () => 
             </button>
           ))}
           <div className="cm-sep" />
+          <button className="cm-item" onClick={() => (setMenu(null), onCompare())}>
+            <span className="cm-icon">
+              <Icon name="gitCompare" size={14} />
+            </span>
+            <span className="cm-label">Compare branches…</span>
+          </button>
           {naming === null ? (
             <button className="cm-item" onClick={() => setNaming('')}>
               <span className="cm-icon">
@@ -322,6 +330,10 @@ export function SourceControl({ projectName, onReveal, onMarks, onNotice }: {
   const [note, setNote] = useState<{ text: string; error?: boolean } | null>(null)
   const [viewing, setViewing] = useState<GitChange | null>(null)
   const [discarding, setDiscarding] = useState<GitChange | null>(null)
+  const [pull, setPull] = useState<{ pr: PullRequestInfo | null; defaultBranch: string; branch: string } | null>(null)
+  const [pullStamp, setPullStamp] = useState(0)
+  const [comparing, setComparing] = useState<{ from: string; to: string; branches: string[] } | null>(null)
+  const [opening, setOpening] = useState<string[] | null>(null)
   const timer = useRef<number | undefined>(undefined)
 
   const refresh = useCallback(async () => {
@@ -357,6 +369,31 @@ export function SourceControl({ projectName, onReveal, onMarks, onNotice }: {
       window.clearTimeout(timer.current)
     }
   }, [refresh])
+  // The branch's pull request: on opening, on switching branch, after a sync and when the window comes back.
+  const github = st?.github
+  const branch = st?.branch
+  useEffect(() => {
+    if (!github || !branch || !user) return setPull(null)
+    let alive = true
+    const load = () =>
+      window.api.githubPull().then((r) => {
+        if (alive && r.ok !== undefined) setPull(r.ok)
+      })
+    load()
+    window.addEventListener('focus', load)
+    return () => {
+      alive = false
+      window.removeEventListener('focus', load)
+    }
+  }, [github, branch, user, pullStamp])
+  const branchNames = async () => [...new Set((await window.api.gitBranches()).map((b) => b.name))]
+  const compare = async (from?: string, to?: string) => {
+    const names = await branchNames()
+    const base = pull?.defaultBranch ?? (names.includes('main') ? 'main' : names[0])
+    const head = st?.branch ?? base
+    setComparing({ from: from ?? base, to: to ?? (head === base ? (names.find((n) => n !== base) ?? base) : head), branches: names })
+  }
+
   // Signed in or out (from anywhere): status and avatars depend on the account.
   useEffect(() => {
     if (user !== undefined) refresh()
@@ -385,6 +422,7 @@ export function SourceControl({ projectName, onReveal, onMarks, onNotice }: {
       const { pulled, pushed } = r.ok
       setNote({ text: pulled || pushed ? [pulled && `Got ${pulled} version${pulled > 1 ? 's' : ''}`, pushed && `${pulled ? 'sent' : 'Sent'} ${pushed}`].filter(Boolean).join(', ') + '.' : 'Up to date.' })
     }
+    setPullStamp((n) => n + 1)
     refresh()
   }
 
@@ -459,6 +497,17 @@ export function SourceControl({ projectName, onReveal, onMarks, onNotice }: {
       </div>
 
       <div className="sc-sections">
+        {pull && pull.branch !== pull.defaultBranch && (
+          <Section id="pull" title="Pull request">
+            <PullRequestCard
+              pr={pull.pr}
+              branch={pull.branch}
+              base={pull.defaultBranch}
+              onOpen={async () => setOpening(await branchNames())}
+              onCompare={() => compare(pull.pr?.state === 'open' ? pull.pr.base : pull.defaultBranch, pull.branch)}
+            />
+          </Section>
+        )}
         <Section
           id="changes"
           title="Changes"
@@ -558,7 +607,7 @@ export function SourceControl({ projectName, onReveal, onMarks, onNotice }: {
         </Section>
       </div>
 
-      <BranchBar st={st} onChanged={refresh} onError={(text) => setNote({ text, error: true })} />
+      <BranchBar st={st} onChanged={refresh} onError={(text) => setNote({ text, error: true })} onCompare={() => compare()} />
 
       {viewing && (
         <ChangeView
@@ -577,6 +626,23 @@ export function SourceControl({ projectName, onReveal, onMarks, onNotice }: {
             setResolving(false)
             onNotice(text)
             setNote({ text })
+            refresh()
+          }}
+        />
+      )}
+      {comparing && <CompareView branches={comparing.branches} from={comparing.from} to={comparing.to} onClose={() => setComparing(null)} />}
+      {opening && pull && (
+        <PullRequestDialog
+          branch={pull.branch}
+          base={pull.defaultBranch}
+          branches={opening}
+          lastMessage={log[0]?.message.split('\n')[0]}
+          unsaved={changes.length}
+          onClose={() => setOpening(null)}
+          onCreated={(pr) => {
+            setOpening(null)
+            setPull({ ...pull, pr })
+            setNote({ text: `Opened pull request #${pr.number}.` })
             refresh()
           }}
         />

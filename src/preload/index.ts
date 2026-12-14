@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
-import type { Artboard, Comment, ComponentInfo, DesignToken, EditOp, MoveAcross, ExportFormat, ExportJob, FramePreset, Guides, Page, Project, ProjectStatus, RecentProject, Reference, Selection, Snapshot, TemplateInfo, Token, UpdateState, GitHubUser, DeviceCode, GitState, GitCommit, SyncResult, RepoInfo, CommentsSyncState, FileChanges, MergeSession, MergeChoice } from '../shared/types'
+import type { Artboard, Comment, ComponentInfo, DesignToken, EditOp, MoveAcross, ExportFormat, ExportJob, FramePreset, Guides, Page, Project, ProjectStatus, RecentProject, Reference, Selection, Snapshot, TemplateInfo, Token, UpdateState, GitHubUser, DeviceCode, GitState, GitCommit, SyncResult, RepoInfo, CommentsSyncState, FileChanges, MergeSession, MergeChoice, CompareResult, PullRequestInfo } from '../shared/types'
 
 import type { MenuState } from '../shared/links'
 
@@ -192,6 +192,14 @@ const api = {
   /** Write the merge with the choices made and send it to GitHub */
   gitMergeFinish: (): Promise<{ ok?: { pushed: number }; error?: string }> => ipcRenderer.invoke('git:mergeFinish'),
   gitMergeCancel: (): Promise<{ ok?: void; error?: string }> => ipcRenderer.invoke('git:mergeCancel'),
+  /** A file's text at a version (null: not there) */
+  gitFileAt: (oid: string, path: string): Promise<string | null> => ipcRenderer.invoke('git:fileAt', oid, path),
+  /** What differs between two branches (sinceSplit: only what `to` changed since it left `from`) */
+  gitCompare: (from: string, to: string, sinceSplit?: boolean): Promise<{ ok?: CompareResult; error?: string }> => ipcRenderer.invoke('git:compare', from, to, sinceSplit),
+  /** This branch's pull request (null: none yet) and the branch pull requests go into */
+  githubPull: (): Promise<{ ok?: { pr: PullRequestInfo | null; defaultBranch: string; branch: string; repo: string } | null; error?: string }> => ipcRenderer.invoke('github:pull'),
+  /** Sends this branch to GitHub and opens a pull request for it */
+  githubCreatePull: (opts: { title: string; body: string; base: string; draft: boolean }): Promise<{ ok?: PullRequestInfo; error?: string }> => ipcRenderer.invoke('github:createPull', opts),
   gitBranches: (): Promise<{ name: string; remoteOnly: boolean }[]> => ipcRenderer.invoke('git:branches'),
   gitSwitch: (name: string): Promise<{ ok?: void; error?: string }> => ipcRenderer.invoke('git:switch', name),
   gitCreateBranch: (name: string): Promise<{ ok?: string; error?: string }> => ipcRenderer.invoke('git:createBranch', name),
