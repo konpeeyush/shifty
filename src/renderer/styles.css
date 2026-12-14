@@ -3580,6 +3580,13 @@ span.swatch { cursor: inherit; }
 .image-src-row { display: flex; align-items: center; gap: 4px; }
 .image-src-row .text-field { flex: 1; }
 .stroke-main { flex: 1; min-width: 0; }
+/* Stroke: colour on top, then width | style | per-side toggle (or the four side widths). */
+.stroke-row { display: grid; grid-template-columns: 76px minmax(0, 1fr) 28px; gap: 8px; align-items: center; margin-top: 8px; }
+.stroke-row.split { grid-template-columns: minmax(0, 1fr) 28px; align-items: start; }
+.stroke-row > .corner-toggle { width: 28px; height: 28px; justify-self: end; }
+.stroke-style { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.stroke-sample { width: 18px; height: 0; flex-shrink: 0; border-top: 2px solid currentColor; opacity: 0.8; }
+.stroke-sample[style*='double'] { border-top-width: 3px; }
 .shadow-item { display: flex; flex-direction: column; gap: 6px; padding-bottom: 8px; border-bottom: 1px solid #ffffff12; }
 .shadow-item:last-of-type { border-bottom: 0; padding-bottom: 0; }
 .shadow-head { display: flex; align-items: center; justify-content: space-between; }
@@ -3609,3 +3616,17 @@ span.swatch { cursor: inherit; }
   transform-origin: 0 0;
   pointer-events: none;
 }
+
+/* Shape / text being drawn (#29) */
+.draw-preview { position: absolute; border-style: solid; border-color: var(--accent); background: #0d99ff14; pointer-events: none; }
+.draw-line { position: absolute; background: var(--accent); pointer-events: none; transform-origin: 50% 50%; }
+.draw-shape { position: absolute; overflow: visible; pointer-events: none; transform-origin: 0 0; fill: #0d99ff14; stroke: var(--accent); stroke-width: 1.5px; stroke-linejoin: round; }
+.menu-icon-label { display: inline-flex; align-items: center; gap: 8px; }
+
+/* Point editing of a vector shape: its outline, anchors (squares) and bézier handles (circles). */
+.vector-edit { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+.vector-edit path { fill: none; stroke: var(--accent); }
+.vector-edit line { stroke: var(--accent); opacity: 0.7; }
+.vpoint { position: absolute; box-sizing: border-box; background: #fff; border: 1.5px solid var(--accent); border-radius: 1px; cursor: default; pointer-events: auto; z-index: 5; }
+.vpoint.control { border-radius: 50%; }
+.vpoint.on { background: var(--accent); }

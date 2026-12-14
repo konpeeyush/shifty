@@ -1,4 +1,4 @@
-import type { ChildLayout, DropTarget, LayerNode, LinkInfo, NodeInfo, NodeStyles, Rect } from '../shared/types'
+import type { ChildLayout, DropTarget, LayerNode, LinkInfo, NodeInfo, NodeStyles, Rect, VectorGeom } from '../shared/types'
 
 /**
  * Talks to the inspector script injected into each artboard iframe (see main/inspector.ts).
@@ -67,6 +67,10 @@ export const marqueeNodes = (file: string, rect: Rect) => ask<NodeInfo[]>(file, 
 /** Sets an attribute in the live frame only (instant feedback, e.g. shader settings). */
 export const previewAttr = (file: string, selector: string, name: string, value: string | null) =>
   ask<boolean>(file, { dc: 'attr', selector, name, value })
+/** A shape's points and matrices, for point editing and moving (an SVG with one shape gives that shape). */
+export const vectorGeom = (file: string, selector: string) => ask<VectorGeom>(file, { dc: 'vgeom', selector })
+/** The shape inside the SVG of `selector` at a frame point (x, y), for entering an icon. */
+export const vectorPartAt = (file: string, selector: string, x: number, y: number) => ask<NodeInfo>(file, { dc: 'part', selector, x, y })
 export const startTextEdit = (file: string, selector: string) => ask<boolean>(file, { dc: 'editText', selector })
 /** The container a layer dragged to artboard-local (x, y) would land in, ignoring the dragged layers. */
 export const dropTarget = (file: string, x: number, y: number, exclude: string[]) => ask<DropTarget>(file, { dc: 'drop', x, y, exclude })
@@ -159,6 +163,19 @@ export function setFramesAnimate(on: boolean) {
 readyListeners.add(postView)
 
 /** Parent selector, or null if the selector is already a top-level element. */
+/**
+ * The outermost <svg> a selector is inside (the selector itself when it isn't): HTML layers go
+ * next to an SVG, never into it.
+ */
+export function vectorRoot(selector: string): string {
+  const steps = selector.split(' > ')
+  const i = steps.findIndex((s) => /^svg:nth-child\(/.test(s))
+  return i === -1 ? selector : steps.slice(0, i + 1).join(' > ')
+}
+
+/** Markup that belongs inside an SVG (a copied path or group), not next to it. */
+export const isSvgShapeHtml = (html: string) => /^<(path|g|circle|ellipse|rect|line|polyline|polygon|text)[\s>/]/i.test(html.trim())
+
 export function parentSelector(selector: string): string | null {
   const i = selector.lastIndexOf(' > ')
   const parent = i === -1 ? null : selector.slice(0, i)

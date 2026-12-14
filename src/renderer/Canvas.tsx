@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { FRAME_PRESETS, type Artboard, type Comment, type DropTarget, type FramePreset, type Guides, type LinkInfo, type NodeStyles, type Project, type Rect, type Selection, type SizeMode, type Token } from '../shared/types'
 import { gridLines } from '../shared/grid'
-import { childLayout, dropTarget as findDropTarget, frameLinks, framePins, hitTest, marqueeNodes, onFrameReady, parentSelector, queryNode, registerFrame, setFrameView, setFramesMoving, type PinResult } from './bridge'
+import { childLayout, dropTarget as findDropTarget, frameLinks, framePins, hitTest, marqueeNodes, onFrameReady, parentSelector, previewAttr, queryNode, registerFrame, setFrameView, setFramesMoving, vectorGeom, vectorPartAt, type PinResult } from './bridge'
+import { apply, attrsOf, deletePoint, invert, mapShape, movePoint, multiply, pointsOf, prependMatrix, shapeOf, translateShape, translateTransform, unapplyDelta, type VShape } from './vector'
 import { indexFromPoint } from './placement'
 import { measure, snapBox, union, type GuideLine, type Measure } from './snapping'
 import { cornerChanges, nearestToken, paddingChanges, pxTokens, radiusChanges, radiusCorners, splitTop, type Changes } from './cssBox'
 import { AskBar } from './AskBar'
 import { DotLogo } from './DotLogo'
-import type { ChildLayout, NodeInfo } from '../shared/types'
-import type { Tool } from './Toolbar'
+import type { ChildLayout, NodeInfo, VectorGeom } from '../shared/types'
+import { DRAW_TOOLS, type Tool } from './Toolbar'
+import { DEFAULT_SIZE, POLYGON_SIDES, STAR_POINTS, STAR_RATIO, polygonPoints, starPoints, type ShapeKind } from './shapes'
 import { Icon } from './icons'
 import { COMPONENT_DRAG, ICON_DRAG } from './AssetsPanel'
 import { CommentPin } from './Comments'
@@ -100,6 +102,8 @@ interface Props {
   /** File whose frame is in inline text editing (receives pointer events) */
   editingText: string | null
   onEditText: () => void
+  /** Attributes of one element written after a point edit or a move of a shape inside an SVG */
+  onVectorAttrs: (file: string, selector: string, attrs: Record<string, string>) => void
   /** Styles of the primary layer (inline values for padding / radius handles and for cancelling a drag) */
   styles: NodeStyles | null
   tokens: Token[]
@@ -117,7 +121,10 @@ interface Props {
   onMoveFrames: (positions: Record<string, { x: number; y: number }>) => void
   onAddFrame: (size: FramePreset) => void
   /** Rectangle / Text tool click: insert at that point */
-  onPlace: (tool: 'rect' | 'text', file: string, node: NodeInfo | null, x: number, y: number) => void
+  /** A shape or text drawn in a frame (frame coordinates); a click without a drag is `dragged: false` */
+  onPlace: (tool: ShapeKind | 'text', file: string, d: Drawn) => void
+  /** A short message for the user (e.g. why a draw tool did nothing) */
+  onNotice: (msg: string) => void
   onDropFiles: (paths: string[], file: string, node: NodeInfo | null, x: number, y: number) => void
   /** Markup dropped from the Assets panel (icons) */
   onDropHtml: (html: string, file: string, node: NodeInfo | null, x: number, y: number) => void
@@ -188,6 +195,45 @@ const zb = (px: number, radius = 0) => ({ '--bw': `${px}px`, '--br': `${radius}p
 const vline = (at: number, top: number, length: number, px: number, zoom: number): CSSProperties => ({ left: at - px / 2, top, width: px, height: length, scale: `${1 / zoom} 1` })
 const hline = (at: number, left: number, length: number, px: number, zoom: number): CSSProperties => ({ left, top: at - px / 2, width: length, height: px, scale: `1 ${1 / zoom}` })
 const grip = (w: number, h: number, zoom: number): CSSProperties => ({ width: w, height: h, marginLeft: -w / 2, marginTop: -h / 2, translate: 'none', scale: `${1 / zoom}` })
+/**
+ * What a draw tool made, in frame coordinates: the box (lines: the box of a `width`-long line
+ * turned by `angle` about its centre), the pointer-down point and whether it was dragged.
+ */
+export interface Drawn {
+  x: number
+  y: number
+  width: number
+  height: number
+  angle: number
+  px: number
+  py: number
+  dragged: boolean
+}
+/**
+ * The shape a draw drag makes from s to c (frame coordinates): Shift keeps proportions (lines snap
+ * to 45°), Alt draws from the centre. Text only takes a width from the drag.
+ */
+const drawGeom = (tool: Tool, sx: number, sy: number, cx: number, cy: number, shift: boolean, alt: boolean): Drawn => {
+  let dx = cx - sx
+  let dy = cy - sy
+  if (tool === 'line' || tool === 'arrow') {
+    let len = Math.hypot(dx, dy)
+    let ang = Math.atan2(dy, dx)
+    if (shift) ang = Math.round(ang / (Math.PI / 4)) * (Math.PI / 4)
+    if (alt) len *= 2
+    const ox = alt ? sx : sx + (Math.cos(ang) * len) / 2
+    const oy = alt ? sy : sy + (Math.sin(ang) * len) / 2
+    const h = tool === 'arrow' ? 12 : 2
+    return { x: ox - len / 2, y: oy - h / 2, width: len, height: h, angle: (ang * 180) / Math.PI, px: sx, py: sy, dragged: true }
+  }
+  if (shift && tool !== 'text') {
+    const m = Math.max(Math.abs(dx), Math.abs(dy))
+    dx = Math.sign(dx || 1) * m
+    dy = Math.sign(dy || 1) * m
+  }
+  const box = alt ? { x: sx - Math.abs(dx), y: sy - Math.abs(dy), width: Math.abs(dx) * 2, height: Math.abs(dy) * 2 } : { x: Math.min(sx, sx + dx), y: Math.min(sy, sy + dy), width: Math.abs(dx), height: Math.abs(dy) }
+  return { ...box, angle: 0, px: sx, py: sy, dragged: true }
+}
 /** Corner of a radius handle by its index (nw, ne, se, sw). */
 const RADIUS_CORNERS: Handle[] = ['nw', 'ne', 'se', 'sw']
 /**
@@ -226,7 +272,29 @@ function tickStep(zoom: number) {
 export function Canvas(props: Props) {
   const { project, page, artboards, loaded, selection, selections, hover, tool, reveal } = props
   const { onSelect, onToggleSelect, onSelectMany, onHover, onCreateFrame, editingText, onEditText, onResizeNode, onResizeFrame, onContextMenu } = props
-  const { positions, onMoveFrames, onPlace, onDropFiles, onReorder, onMoveAbsolute, onMoveNodes, agentName, onAsk, frameAgents, styles, tokens } = props
+  /** Move and Scale both select and drag layers (Scale only changes how handles resize). */
+  const selectTool = props.tool === 'move' || props.tool === 'scale'
+
+  // ---------- vector editing (#28): points of a path / polygon / line, moving shapes inside an SVG ----------
+
+  /** Point editing of one shape: its points (own units) and the matrix to its frame's page. */
+  const [vedit, setVedit] = useState<{ file: string; selector: string; shape: VShape; m: number[]; sel: string | null } | null>(null)
+  /** A point (key) or the whole selected shape (key null) being dragged. */
+  const vdrag = useRef<{
+    file: string
+    selector: string
+    key: string | null
+    px: number
+    py: number
+    geom: VectorGeom
+    shape0: VShape | null
+    attrs: Record<string, string> | null
+    /** Resizing from a handle: the shape's box on the page when the drag began */
+    scale?: { handle: Handle; box: Rect }
+  } | null>(null)
+  /** Geometry of the selected shape inside an SVG, ready for a move drag. */
+  const partGeom = useRef<{ key: string; geom: VectorGeom } | null>(null)
+  const { positions, onMoveFrames, onPlace, onNotice, onDropFiles, onReorder, onMoveAbsolute, onMoveNodes, agentName, onAsk, frameAgents, styles, tokens } = props
   const { onRotateNode, onStyle, onStyles } = props
   /** Frames being dragged and by how much (world units) */
   const [drag, setDrag] = useState<{ files: string[]; dx: number; dy: number } | null>(null)
@@ -293,7 +361,24 @@ export function Canvas(props: Props) {
     /** Frames that a drag would move, with their positions at pointer down */
     frames?: { file: string; left: number; top: number; width: number; height: number }[]
     /** Selected layers that a drag would move or reorder */
-    nodes?: { file: string; selector: string; tag: string; parent: string; absolute: boolean; left: number; top: number; rect: Rect }[]
+    nodes?: {
+      file: string
+      selector: string
+      tag: string
+      parent: string
+      absolute: boolean
+      left: number
+      top: number
+      rect: Rect
+      /** In a parent without auto layout: the first move makes it absolute (moves freely) */
+      free?: boolean
+      /** What that change set, to put back on Esc */
+      restore?: { selector: string; changes: Changes }[]
+      isText?: boolean
+      fixedW?: boolean
+      fixedH?: boolean
+      parentStatic?: boolean
+    }[]
     /** Start of a drag-select: inside a frame (file) or on the empty canvas */
     marquee?: { file?: string; wx: number; wy: number }
   } | null>(null)
@@ -315,6 +400,10 @@ export function Canvas(props: Props) {
     pending?: boolean
   } | null>(null)
   const rotating = useRef<{ cx: number; cy: number; a0: number; r0: number; corner: string } | null>(null)
+  /** A draw tool's drag: its frame and start point (frame coordinates) */
+  const drawing = useRef<{ file: string; sx: number; sy: number } | null>(null)
+  /** The shape being drawn, for the preview (frame coordinates, in that frame) */
+  const [drawn, setDrawn] = useState<(Drawn & { file: string }) | null>(null)
   /** While a handle is dragged, the whole canvas keeps that handle's cursor (the pointer can leave it). */
   const [holdCursor, setHoldCursor] = useState<string | null>(null)
   /** Padding / gap / radius handle being dragged */
@@ -673,12 +762,100 @@ export function Canvas(props: Props) {
       return move
     })
 
+  /** Enters point editing of the selected shape (or of an SVG's only shape). */
+  const startVectorEdit = useCallback(async () => {
+    const sel = selection
+    if (!sel?.node?.vectorEditable || sel.node.locked) return false
+    const g = await vectorGeom(sel.file, sel.node.selector)
+    const shape = g && shapeOf(g)
+    if (!g || !shape) return false
+    setVedit({ file: sel.file, selector: g.selector, shape, m: g.m, sel: null })
+    return true
+  }, [selection])
+
+  // Point editing ends when the selection moves away from the shape (or its SVG).
+  const selKey = selection?.node ? `${selection.file}|${selection.node.selector}` : ''
+  useEffect(() => {
+    setVedit((v) => {
+      if (!v || !selection?.node) return null
+      const s = selection.node.selector
+      return selection.file === v.file && (v.selector === s || v.selector.startsWith(s + ' > ')) ? v : null
+    })
+  }, [selKey])
+
+  // The selected shape inside an SVG: fetch its geometry now, so a drag can move it at once.
+  useEffect(() => {
+    partGeom.current = null
+    const sel = selection
+    if (!sel?.node?.vectorPart || selections.length > 1) return
+    let alive = true
+    vectorGeom(sel.file, sel.node.selector).then((geom) => {
+      if (alive && geom) partGeom.current = { key: selKey, geom }
+    })
+    return () => {
+      alive = false
+    }
+  }, [selKey, selection?.node?.rect.x, selection?.node?.rect.y, selections.length])
+
+  // The Inspector's "Edit points" button.
+  useEffect(() => {
+    const go = () => void startVectorEdit()
+    window.addEventListener('shifty:edit-points', go)
+    return () => window.removeEventListener('shifty:edit-points', go)
+  }, [startVectorEdit])
+
+  // Keys while editing points (before the app's own): Enter / Esc leave, Delete removes the point.
+  // Enter on a shape with points starts editing them.
+  useEffect(() => {
+    const typing = (t: EventTarget | null) => !!(t as HTMLElement | null)?.closest?.('.sidebar, input, textarea, select, [contenteditable="true"]')
+    const onKey = (e: KeyboardEvent) => {
+      if (typing(e.target) || e.metaKey || e.ctrlKey || e.altKey) return
+      if (vedit) {
+        if (e.key === 'Escape' || e.key === 'Enter') setVedit(null)
+        else if ((e.key === 'Delete' || e.key === 'Backspace') && vedit.sel) {
+          const next = deletePoint(vedit.shape, vedit.sel)
+          if (next) {
+            setVedit({ ...vedit, shape: next, sel: null })
+            props.onVectorAttrs(vedit.file, vedit.selector, attrsOf(next))
+          }
+        } else return
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        return
+      }
+      if (e.key === 'Enter' && !e.shiftKey && selections.length === 1 && selection?.node?.vectorEditable && selectTool) {
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        startVectorEdit()
+      }
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [vedit, selection, selections.length, selectTool, startVectorEdit, props.onVectorAttrs])
+
   // ---------- cancelling a drag (Esc) ----------
 
   /** Puts back what a resize, rotation, handle or move drag changed; true when a drag was running. */
   const cancelRef = useRef<() => boolean>(() => false)
   cancelRef.current = () => {
     setHoldCursor(null)
+    const vd = vdrag.current
+    if (vd) {
+      // Back to the points the shape had.
+      vdrag.current = null
+      cancelled.current = true
+      const back = vd.shape0 ? attrsOf(vd.shape0) : { transform: vd.geom.transform }
+      for (const [k, v] of Object.entries(back)) previewAttr(vd.file, vd.selector, k, v || null)
+      if (vd.key && vd.shape0) setVedit((v) => (v ? { ...v, shape: vd.shape0! } : v))
+      return true
+    }
+    if (drawing.current) {
+      drawing.current = null
+      cancelled.current = true
+      setDrawn(null)
+      setTip(null)
+      return true
+    }
     const sel = selection
     const rz = resizing.current
     if (rz) {
@@ -726,7 +903,8 @@ export function Canvas(props: Props) {
       setSnapLines([])
       dropRef.current = null
       dropAt.current = null
-      if (p.nodes.every((n) => n.absolute)) onMoveAbsolute(absoluteMoves(p.nodes, 0, 0))
+      if (p.nodes.some((n) => n.restore)) onStyles(p.nodes.flatMap((n) => (n.restore ?? []).map((r) => ({ file: n.file, ...r }))))
+      else if (p.nodes.every((n) => n.absolute)) onMoveAbsolute(absoluteMoves(p.nodes, 0, 0))
       return true
     }
     if (drag) {
@@ -797,6 +975,12 @@ export function Canvas(props: Props) {
     const hit = pick(clientX, clientY)
     if (!hit) return null
     const node = await hitTest(hit.a.file, hit.x, hit.y)
+    // Inside an SVG (one of its shapes selected), a click picks another shape of the same SVG.
+    const cur = selection?.node
+    if (node && cur?.vectorPart && selection!.file === hit.a.file && cur.selector.startsWith(node.selector + ' > ')) {
+      const part = await vectorPartAt(hit.a.file, node.selector, hit.x, hit.y)
+      if (part) return { file: hit.a.file, artboard: hit.a.name, node: part }
+    }
     return { file: hit.a.file, artboard: hit.a.name, node }
   }
 
@@ -826,6 +1010,44 @@ export function Canvas(props: Props) {
     if ((e.target as HTMLElement).closest('.canvas-controls, .canvas-empty')) return
     const target = e.target as HTMLElement
     cancelled.current = false
+    // Editing points: press a point to drag it; a press away from the shape stops editing.
+    if (vedit && e.button === 0 && !panMode) {
+      const key = target.closest<HTMLElement>('.vpoint')?.dataset.vkey
+      if (key) {
+        e.stopPropagation()
+        e.currentTarget.setPointerCapture(e.pointerId)
+        vdrag.current = { file: vedit.file, selector: vedit.selector, key, px: e.clientX, py: e.clientY, geom: { selector: vedit.selector, tag: '', m: vedit.m, pm: vedit.m, transform: '' }, shape0: vedit.shape, attrs: null }
+        setVedit({ ...vedit, sel: key })
+        pointer.current = null
+        return
+      }
+      const a = byFile.get(vedit.file)
+      const w = toWorld(e.clientX, e.clientY)
+      const pts = pointsOf(vedit.shape).map((p) => apply(vedit.m, p))
+      const pad = 12 / viewRef.current.zoom
+      const inside = !!a && pts.length > 0 && w.x - a.left >= Math.min(...pts.map((p) => p.x)) - pad && w.x - a.left <= Math.max(...pts.map((p) => p.x)) + pad && w.y - a.top >= Math.min(...pts.map((p) => p.y)) - pad && w.y - a.top <= Math.max(...pts.map((p) => p.y)) + pad
+      if (inside) {
+        setVedit({ ...vedit, sel: null })
+        pointer.current = null
+        return
+      }
+      setVedit(null)
+    }
+    // Draw tools: press in a frame and drag out the shape (a click drops a default size).
+    if (e.button === 0 && DRAW_TOOLS.includes(tool) && !panMode && !target.closest('.artboard-label')) {
+      const hit = pick(e.clientX, e.clientY)
+      if (hit) {
+        e.currentTarget.setPointerCapture(e.pointerId)
+        drawing.current = { file: hit.a.file, sx: hit.x, sy: hit.y }
+        pointer.current = null
+        return
+      }
+      // A shape is part of a frame's file, so it can't live on the bare canvas.
+      if (!target.closest('.artboard')) {
+        onNotice('Draw shapes inside a frame. Make one with the Frame tool (F) first.')
+        return
+      }
+    }
     const grip = e.button === 0 ? target.closest<HTMLElement>('.handle, .rot-handle, .pad-handle, .gap-handle, .radius-handle') : null
     if (grip) setHoldCursor(getComputedStyle(grip).cursor)
     const inlineNow = (): Changes => {
@@ -836,6 +1058,17 @@ export function Canvas(props: Props) {
     }
     const handle = target.closest<HTMLElement>('.handle')?.dataset.handle as Handle | undefined
     const sel = selection
+    // A shape inside an SVG resizes by scaling its points (or a matrix in front of its transform).
+    if (handle && e.button === 0 && sel?.node?.vectorPart && !multi) {
+      const pg = partGeom.current
+      e.stopPropagation()
+      if (pg && pg.key === selKey) {
+        e.currentTarget.setPointerCapture(e.pointerId)
+        vdrag.current = { file: sel.file, selector: pg.geom.selector, key: null, px: e.clientX, py: e.clientY, geom: pg.geom, shape0: shapeOf(pg.geom), attrs: null, scale: { handle, box: sel.node.rect } }
+      }
+      pointer.current = null
+      return
+    }
     if (handle && e.button === 0 && (selBox || groupBox)) {
       e.stopPropagation()
       e.currentTarget.setPointerCapture(e.pointerId)
@@ -899,7 +1132,7 @@ export function Canvas(props: Props) {
     if (pan) stopAnim()
     // Read the label now: after pointer capture, pointerup targets the canvas itself.
     const label = (e.target as HTMLElement).closest<HTMLElement>('.artboard-label')?.dataset.file
-    const hit = !pan && tool === 'move' ? pick(e.clientX, e.clientY) : null
+    const hit = !pan && selectTool ? pick(e.clientX, e.clientY) : null
     const w = toWorld(e.clientX, e.clientY)
     // A frame can be dragged by its label, or from inside once the frame itself is selected.
     // Dragging a selected frame moves every selected frame.
@@ -909,13 +1142,25 @@ export function Canvas(props: Props) {
       const a = byFile.get(f)
       return a ? [{ file: a.file, left: a.left, top: a.top, width: a.width, height: a.height }] : []
     })
-    // Pressing inside a selected (unlocked) layer arms a move/reorder drag of the whole selection.
+    // Pressing inside a selected (unlocked) layer arms a move/reorder drag of the whole selection,
+    // and so does pressing anywhere inside the box around several selected layers (as in Figma),
+    // e.g. in the gap between two shapes.
+    const inRect = (r: Rect, pad = 0) => !!hit && hit.x >= r.x - pad && hit.x <= r.x + r.width + pad && hit.y >= r.y - pad && hit.y <= r.y + r.height + pad
+    const sameFrame = hit ? selectedNodes.filter((s) => s.file === hit.a.file && !s.node!.locked) : []
+    // A shape inside an SVG can be a hairline (a straight path's box has no width): allow a few pixels.
     const inSel =
-      !pan && tool === 'move' && !e.shiftKey && hit &&
-      selectedNodes.some((s) => {
-        const r = s.node!.rect
-        return s.file === hit.a.file && !s.node!.locked && hit.x >= r.x && hit.x <= r.x + r.width && hit.y >= r.y && hit.y <= r.y + r.height
-      })
+      !pan && selectTool && !e.shiftKey && hit &&
+      (sameFrame.some((s) => inRect(s.node!.rect, s.node!.vectorPart ? 6 / view.zoom : 0)) || (sameFrame.length > 1 && sameFrame.length === selectedNodes.length && inRect(union(sameFrame.map((s) => s.node!.rect)))))
+    // A shape inside an SVG moves by its own points (or a translate), never as a CSS layer.
+    if (inSel && selectedNodes.some((s) => s.node!.vectorPart)) {
+      const pg = partGeom.current
+      if (e.button === 0 && selectedNodes.length === 1 && pg && pg.key === selKey) {
+        e.currentTarget.setPointerCapture(e.pointerId)
+        vdrag.current = { file: selection!.file, selector: pg.geom.selector, key: null, px: e.clientX, py: e.clientY, geom: pg.geom, shape0: shapeOf(pg.geom), attrs: null }
+      }
+      pointer.current = null
+      return
+    }
     const nodes = inSel
       ? selectedNodes
           .filter((s) => !s.node!.locked)
@@ -929,12 +1174,17 @@ export function Canvas(props: Props) {
               absolute: n.absolute,
               left: n.rect.x - (n.parentRect?.x ?? 0),
               top: n.rect.y - (n.parentRect?.y ?? 0),
-              rect: n.rect
+              rect: n.rect,
+              free: !n.absolute && !n.parentAuto,
+              isText: n.isText,
+              fixedW: n.sizing.width === 'fixed',
+              fixedH: n.sizing.height === 'fixed',
+              parentStatic: n.parentStatic
             }
           })
       : undefined
     // Otherwise a drag selects with a box: inside the frame under the pointer, or on the empty canvas.
-    const marqueeArm = !pan && tool === 'move' && !label && !frames.length && !nodes ? { file: hit?.a.file, wx: w.x, wy: w.y } : undefined
+    const marqueeArm = !pan && selectTool && !label && !frames.length && !nodes ? { file: hit?.a.file, wx: w.x, wy: w.y } : undefined
     layoutRef.current = null
     snapTargets.current = null
     if (nodes?.length) {
@@ -1021,6 +1271,59 @@ export function Canvas(props: Props) {
     if (e.altKey !== altHeld) setAltHeld(e.altKey)
     const z = viewRef.current.zoom
     if (cancelled.current) return
+    const vd = vdrag.current
+    if (vd) {
+      // Page movement → the shape's own units (its matrix may scale, e.g. a 24-unit icon at 300 px).
+      let dx = (e.clientX - vd.px) / z
+      let dy = (e.clientY - vd.py) / z
+      if (vd.scale) {
+        // Same rules as resizing a layer: ⇧ keeps the proportions, ⌥ resizes from the centre.
+        const b = vd.scale.box
+        const p = pull(vd.scale.handle)
+        const alt = e.altKey
+        let w = b.width + p.x * dx * (alt ? 2 : 1)
+        let h = b.height + p.y * dy * (alt ? 2 : 1)
+        if ((e.shiftKey || tool === 'scale') && b.width && b.height) {
+          const ratio = b.width / b.height
+          if (p.x && p.y) Math.abs(w / b.width - 1) >= Math.abs(h / b.height - 1) ? (h = w / ratio) : (w = h * ratio)
+          else if (p.x) h = w / ratio
+          else w = h * ratio
+        }
+        w = Math.max(0.5, w)
+        h = Math.max(0.5, h)
+        const nx = alt ? b.x + (b.width - w) / 2 : p.x < 0 ? b.x + b.width - w : p.x ? b.x : b.x + (b.width - w) / 2
+        const ny = alt ? b.y + (b.height - h) / 2 : p.y < 0 ? b.y + b.height - h : p.y ? b.y : b.y + (b.height - h) / 2
+        // Hairlines (a straight path has no width) only stretch along the axis they have.
+        const sx = b.width ? w / b.width : 1
+        const sy = b.height ? h / b.height : 1
+        const F = [sx, 0, 0, sy, nx - b.x * sx, ny - b.y * sy]
+        if (vd.shape0) {
+          const own = multiply(invert(vd.geom.m), multiply(F, vd.geom.m))
+          vd.attrs = attrsOf(mapShape(vd.shape0, (q) => apply(own, q), own[0], own[3]))
+        } else vd.attrs = { transform: prependMatrix(vd.geom.transform, multiply(invert(vd.geom.pm), multiply(F, vd.geom.pm))) }
+        const tw = toWorld(e.clientX, e.clientY)
+        setTip({ x: tw.x, y: tw.y, text: `${round(w)} × ${round(h)}` })
+        for (const [k, v] of Object.entries(vd.attrs)) previewAttr(vd.file, vd.selector, k, v)
+        return
+      }
+      if (e.shiftKey) Math.abs(dx) > Math.abs(dy) ? (dy = 0) : (dx = 0)
+      if (vd.key && vd.shape0) {
+        const p0 = pointsOf(vd.shape0).find((p) => p.key === vd.key)
+        if (!p0) return
+        const d = unapplyDelta(vd.geom.m, dx, dy)
+        const shape = movePoint(vd.shape0, vd.key, p0.x + d.x, p0.y + d.y)
+        vd.attrs = attrsOf(shape)
+        setVedit((v) => (v ? { ...v, shape } : v))
+      } else if (vd.shape0) {
+        const d = unapplyDelta(vd.geom.m, dx, dy)
+        vd.attrs = attrsOf(translateShape(vd.shape0, d.x, d.y))
+      } else {
+        const d = unapplyDelta(vd.geom.pm, dx, dy)
+        vd.attrs = { transform: translateTransform(vd.geom.transform, d.x, d.y) }
+      }
+      for (const [k, v] of Object.entries(vd.attrs)) previewAttr(vd.file, vd.selector, k, v)
+      return
+    }
     // Keep the handle being dragged; otherwise follow the pointer.
     if (!spacing.current && !resizing.current && !rotating.current) setZone(zoneOf(e.clientX, e.clientY))
     const rz = resizing.current
@@ -1035,21 +1338,25 @@ export function Canvas(props: Props) {
       const b = rz.box
       let w = b.width + p.x * d.x * (alt ? 2 : 1)
       let h = b.height + p.y * d.y * (alt ? 2 : 1)
-      if (e.shiftKey && p.x && p.y && b.width && b.height) {
+      // The Scale tool (K) always keeps the proportions, from an edge handle too.
+      const scale = tool === 'scale' && !!b.width && !!b.height
+      if ((e.shiftKey || scale) && p.x && p.y && b.width && b.height) {
         // Keep the proportions: follow the axis that moved more.
         const ratio = b.width / b.height
         if (Math.abs(w / b.width - 1) >= Math.abs(h / b.height - 1)) h = w / ratio
         else w = h * ratio
-      }
+      } else if (scale && p.x) h = (w * b.height) / b.width
+      else if (scale && p.y) w = (h * b.width) / b.height
       w = Math.max(1, w)
       h = Math.max(1, h)
-      // The edge that isn't dragged stays put (⌥: the centre stays).
-      let nx = alt ? b.x + (b.width - w) / 2 : p.x < 0 ? b.x + b.width - w : b.x
-      let ny = alt ? b.y + (b.height - h) / 2 : p.y < 0 ? b.y + b.height - h : b.y
+      // The edge that isn't dragged stays put (⌥: the centre stays). An edge handle of the Scale
+      // tool grows the other axis evenly around its middle.
+      let nx = alt || (scale && !p.x) ? b.x + (b.width - w) / 2 : p.x < 0 ? b.x + b.width - w : b.x
+      let ny = alt || (scale && !p.y) ? b.y + (b.height - h) / 2 : p.y < 0 ? b.y + b.height - h : b.y
       // The dragged edges snap to siblings, the parent, grids and guides (⌘ skips it).
       const edgesX = alt || !p.x ? [] : [p.x > 0 ? 2 : 0]
       const edgesY = alt || !p.y ? [] : [p.y > 0 ? 2 : 0]
-      const snapOk = !e.metaKey && !rz.rotation && !(e.shiftKey && p.x && p.y) && (edgesX.length || edgesY.length)
+      const snapOk = !e.metaKey && !rz.rotation && !scale && !(e.shiftKey && p.x && p.y) && (edgesX.length || edgesY.length)
       if (rz.frame) {
         if (snapOk) {
           const others = layout.filter((o) => o.file !== a.file).map((o) => ({ x: o.left, y: o.top, width: o.width, height: o.height }))
@@ -1099,8 +1406,8 @@ export function Canvas(props: Props) {
       } else setSnapLines([])
       // Text keeps hugging its height unless the top / bottom edge itself is dragged.
       const change: ResizeChange = {}
-      if (p.x) change.width = w
-      if (p.y && !(n.isText && p.x)) change.height = h
+      if (p.x || scale) change.width = w
+      if ((p.y || scale) && !(n.isText && (p.x || scale))) change.height = h
       if (n.absolute) {
         // The box's centre moves in the layer's own axes; turn that back into frame axes.
         const dc = rot(nx + w / 2 - (b.x + b.width / 2), ny + h / 2 - (b.y + b.height / 2), rz.rotation)
@@ -1109,8 +1416,8 @@ export function Canvas(props: Props) {
         const pr = n.parentRect ?? { x: 0, y: 0 }
         const fw = change.width ?? b.width
         const fh = change.height ?? b.height
-        if (p.x || alt) change.left = cx - fw / 2 - pr.x
-        if (p.y || alt) change.top = cy - fh / 2 - pr.y
+        if (p.x || alt || scale) change.left = cx - fw / 2 - pr.x
+        if (p.y || alt || scale) change.top = cy - fh / 2 - pr.y
       }
       onResizeNode(change)
       return
@@ -1172,6 +1479,20 @@ export function Canvas(props: Props) {
       }
       return
     }
+    const dr = drawing.current
+    if (dr) {
+      const a = byFile.get(dr.file)
+      if (!a) return
+      const w = toWorld(e.clientX, e.clientY)
+      const cx = w.x - a.left
+      const cy = w.y - a.top
+      if (!drawn && Math.hypot(cx - dr.sx, cy - dr.sy) * z < CLICK_SLOP) return
+      const g = drawGeom(tool, dr.sx, dr.sy, cx, cy, e.shiftKey, e.altKey)
+      setDrawn({ ...g, file: dr.file })
+      const line = tool === 'line' || tool === 'arrow'
+      setTip({ x: w.x, y: w.y, text: line ? `${Math.round(g.width)} · ${Math.round(((-g.angle % 360) + 360) % 360)}°` : tool === 'text' ? `W ${Math.round(g.width)}` : `${Math.round(g.width)} × ${Math.round(g.height)}` })
+      return
+    }
     const p = pointer.current
     if (p?.pan) {
       setView((v) => ({ ...v, x: p.x + e.clientX - p.px, y: p.y + e.clientY - p.py }))
@@ -1183,6 +1504,26 @@ export function Canvas(props: Props) {
       if (!nodeDragging) {
         setNodeDragging(true)
         onHover(null)
+        // Layers in a container without auto layout move freely (as in Figma): they become
+        // absolute right where they are, keeping their size, then follow the pointer.
+        if (nodes.every((n) => n.free)) {
+          const items: { file: string; selector: string; changes: Changes }[] = []
+          for (const n of nodes) {
+            const own: Changes = { position: 'absolute', left: `${Math.round(n.left)}px`, top: `${Math.round(n.top)}px` }
+            if (!n.fixedW) own.width = `${Math.round(n.rect.width)}px`
+            if (!n.fixedH && !n.isText) own.height = `${Math.round(n.rect.height)}px`
+            const back: Changes = { position: null, left: null, top: null, ...(n.fixedW ? {} : { width: null }), ...(n.fixedH || n.isText ? {} : { height: null }) }
+            n.restore = [{ selector: n.selector, changes: back }]
+            items.push({ file: n.file, selector: n.selector, changes: own })
+            // Its left / top are measured from the parent, so the parent must be the containing block.
+            if (n.parentStatic && n.parent !== 'body' && !items.some((i) => i.file === n.file && i.selector === n.parent)) {
+              items.push({ file: n.file, selector: n.parent, changes: { position: 'relative' } })
+              n.restore.push({ selector: n.parent, changes: { position: null } })
+            }
+            n.absolute = true
+          }
+          onStyles(items)
+        }
       }
       const first = nodes[0]
       const a = byFile.get(first.file)
@@ -1281,7 +1622,7 @@ export function Canvas(props: Props) {
       setMarquee(r)
       return
     }
-    if (p || panMode || (tool !== 'move' && tool !== 'comment')) return
+    if (p || panMode || (!selectTool && tool !== 'comment')) return
     const id = ++hoverReq.current
     resolveAt(e.clientX, e.clientY).then((sel) => {
       if (id === hoverReq.current) onHover(sel)
@@ -1292,6 +1633,28 @@ export function Canvas(props: Props) {
     setSnapLines([])
     setTip(null)
     setHoldCursor(null)
+    const vd = vdrag.current
+    if (vd) {
+      vdrag.current = null
+      if (vd.attrs) props.onVectorAttrs(vd.file, vd.selector, vd.attrs)
+      return
+    }
+    const dr = drawing.current
+    if (dr) {
+      drawing.current = null
+      const d = drawn
+      setDrawn(null)
+      if (cancelled.current || !DRAW_TOOLS.includes(tool)) return
+      const t = tool as ShapeKind | 'text'
+      // A click (or a drag too small to see) drops a default size at the pointer.
+      const tiny = !d || (t === 'line' || t === 'arrow' ? d.width < 2 : t === 'text' ? d.width < 8 : d.width < 2 || d.height < 2)
+      if (tiny) {
+        const line = t === 'line' || t === 'arrow'
+        const h = t === 'arrow' ? 12 : t === 'line' ? 2 : DEFAULT_SIZE
+        return onPlace(t, dr.file, { x: dr.sx, y: line ? dr.sy - h / 2 : dr.sy, width: t === 'text' ? 0 : DEFAULT_SIZE, height: t === 'text' ? 0 : h, angle: 0, px: dr.sx, py: dr.sy, dragged: false })
+      }
+      return onPlace(t, dr.file, d)
+    }
     if (cancelled.current) {
       cancelled.current = false
       return
@@ -1374,12 +1737,7 @@ export function Canvas(props: Props) {
       const w = toWorld(e.clientX, e.clientY)
       return props.onCommentAt({ file: hit.a.file, artboard: hit.a.name, node, fx, fy, wx: w.x, wy: w.y })
     }
-    if (tool === 'rect' || tool === 'text') {
-      const hit = pick(e.clientX, e.clientY)
-      if (!hit) return
-      return onPlace(tool, hit.a.file, await hitTest(hit.a.file, hit.x, hit.y), hit.x, hit.y)
-    }
-    if (tool !== 'move') return
+    if (!selectTool) return
     const a = p.label ? byFile.get(p.label) : undefined
     const target = a ? { file: a.file, artboard: a.name, node: null } : await resolveAt(e.clientX, e.clientY)
     if (p.shift) {
@@ -1565,7 +1923,7 @@ export function Canvas(props: Props) {
     return { ...pill, area, preview, label: `${name} · ${frame}` }
   }
 
-  const cursor = panning || drag ? 'grabbing' : nodeDragging ? (dropBox?.copy ? 'copy' : 'move') : panMode ? 'grab' : tool === 'frame' || tool === 'rect' ? 'crosshair' : tool === 'text' ? 'text' : tool === 'comment' ? 'copy' : 'default'
+  const cursor = panning || drag ? 'grabbing' : nodeDragging ? (dropBox?.copy ? 'copy' : 'move') : panMode ? 'grab' : tool === 'frame' || (DRAW_TOOLS.includes(tool) && tool !== 'text') ? 'crosshair' : tool === 'text' ? 'text' : tool === 'comment' ? 'copy' : 'default'
   const gridTip = `Layout grids (${window.api.platform === 'darwin' ? '⌃G' : 'Ctrl+Shift+4'})`
   const askBox = selBox ?? groupBox
   const askFile = selection?.file
@@ -1583,7 +1941,7 @@ export function Canvas(props: Props) {
       onLostPointerCapture={() => setHoldCursor(null)}
       onContextMenu={async (e) => {
         e.preventDefault()
-        if (tool !== 'move') return
+        if (!selectTool) return
         const { clientX: x, clientY: y } = e
         const label = (e.target as HTMLElement).closest<HTMLElement>('.artboard-label')?.dataset.file
         const a = label ? byFile.get(label) : undefined
@@ -1616,8 +1974,19 @@ export function Canvas(props: Props) {
         if (!hit || !paths.length) return
         onDropFiles(paths, hit.a.file, await hitTest(hit.a.file, hit.x, hit.y), hit.x, hit.y)
       }}
-      onDoubleClick={(e) => {
-        if (tool === 'move' && !multi && selection?.node && !locked && !(e.target as HTMLElement).closest('.handle, .ruler, .guide')) onEditText()
+      onDoubleClick={async (e) => {
+        if (!selectTool || multi || !selection?.node || locked || (e.target as HTMLElement).closest('.handle, .ruler, .guide, .vpoint')) return
+        const n = selection.node
+        // A shape with points: edit them. An SVG (or group) with several shapes: select the one under the pointer.
+        if (n.vectorEditable) return void startVectorEdit()
+        if (n.tag === 'svg' || n.tag === 'g') {
+          const hit = pick(e.clientX, e.clientY)
+          const part = hit && hit.a.file === selection.file ? await vectorPartAt(hit.a.file, n.selector, hit.x, hit.y) : null
+          if (part) onSelect({ ...selection, node: part })
+          return
+        }
+        if (n.vectorPart) return
+        onEditText()
       }}
     >
       <div className="world" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${z})`, ['--z' as string]: z } as CSSProperties}>
@@ -1683,7 +2052,8 @@ export function Canvas(props: Props) {
             </div>
           </div>
         )}
-        {selOuter && !editingText && (() => {
+        {/* While its points are edited, a shape shows only its outline and points, not the box. */}
+        {selOuter && !editingText && !vedit && (() => {
           const n = selNode
           const big = selOuter.width * z >= 48 && selOuter.height * z >= 48
           const quiet = !nodeDragging && !drag && !marquee
@@ -1693,8 +2063,8 @@ export function Canvas(props: Props) {
               className={`overlay selected zb${locked ? ' locked' : ''}`}
               style={{ ...pos(selOuter), ...zb(1.5), transform: selDeg ? `rotate(${selDeg}deg)` : undefined }}
             >
-              {!locked && resizeHandles(selDeg, !!n)}
-              {!locked && n && big && quiet && !n.isText && !/^(img|svg|canvas|video|input)$/.test(n.tag) &&
+              {!locked && (n?.vectorPart ? resizeHandles(0, false) : resizeHandles(selDeg, !!n))}
+              {!locked && n && big && quiet && !n.isText && !n.vectorPart && !/^(img|svg|canvas|video|input)$/.test(n.tag) &&
                 radiusCorners(styles?.inline ?? {}, styles?.computed ?? {}).map((c, i) => {
                   const inset = RADIUS_INSET / z + Math.min(c.value, Math.min(selOuter.width, selOuter.height) / 2)
                   const left = i === 0 || i === 3 ? inset : selOuter.width - inset
@@ -1746,8 +2116,9 @@ export function Canvas(props: Props) {
               })()}
               <div className="size-badge" style={{ transform: `translateX(-50%) scale(${1 / z})${selDeg ? ` rotate(${-selDeg}deg)` : ''}` }}>
                 {locked && <Icon name="lock" size={10} strokeWidth={2} />}
-                {sizeLabel(selOuter.width, n?.sizing.width)} ×{' '}
-                {sizeLabel(selOuter.height, n?.sizing.height)}
+                {/* A shape inside an SVG has no Fit / Fill sizing: just its size. */}
+                {sizeLabel(selOuter.width, n?.vectorPart ? undefined : n?.sizing.width)} ×{' '}
+                {sizeLabel(selOuter.height, n?.vectorPart ? undefined : n?.sizing.height)}
                 {selDeg ? ` · ${selDeg}°` : ''}
               </div>
             </div>
@@ -1785,6 +2156,63 @@ export function Canvas(props: Props) {
           </div>
         ))}
         {marquee && <div className="marquee zb" style={{ ...pos(marquee), ...zb(1) }} />}
+        {drawn &&
+          (() => {
+            const a = byFile.get(drawn.file)
+            if (!a) return null
+            const box = { x: a.left + drawn.x, y: a.top + drawn.y, width: drawn.width, height: drawn.height }
+            if (tool === 'line' || tool === 'arrow')
+              return <div className="draw-line" style={{ left: box.x, top: box.y + box.height / 2 - 1 / z, width: box.width, height: 2 / z, rotate: `${drawn.angle}deg` }} />
+            if (tool === 'polygon' || tool === 'star')
+              // Drawn at screen size and scaled back by 1 / zoom (like zb()), so the outline is
+              // 1.5 screen px at any zoom; non-scaling-stroke undoes the viewBox stretch.
+              return (
+                <svg
+                  className="draw-shape"
+                  viewBox="0 0 100 100"
+                  preserveAspectRatio="none"
+                  style={{ left: box.x, top: box.y, width: box.width * z, height: box.height * z, transform: `scale(${1 / z})` }}
+                >
+                  <polygon points={tool === 'star' ? starPoints(STAR_POINTS, STAR_RATIO) : polygonPoints(POLYGON_SIDES)} vectorEffect="non-scaling-stroke" />
+                </svg>
+              )
+            return <div className="draw-preview zb" style={{ ...pos(box), ...zb(1.5), borderRadius: tool === 'ellipse' ? '50%' : undefined }} />
+          })()}
+        {vedit &&
+          (() => {
+            const a = byFile.get(vedit.file)
+            if (!a) return null
+            const M = [vedit.m[0], vedit.m[1], vedit.m[2], vedit.m[3], vedit.m[4] + a.left, vedit.m[5] + a.top]
+            const pts = pointsOf(vedit.shape)
+            const at = (p: { x: number; y: number }) => apply(M, p)
+            const s = vedit.shape
+            const d = s.kind === 'path' ? attrsOf(s).d : s.kind === 'line' ? `M${s.a.x} ${s.a.y}L${s.b.x} ${s.b.y}` : `M${s.pts.map((p) => `${p.x} ${p.y}`).join('L')}${s.closed ? 'Z' : ''}`
+            return (
+              <>
+                <svg className="vector-edit" width={1} height={1}>
+                  <path d={d} transform={`matrix(${M.join(' ')})`} vectorEffect="non-scaling-stroke" strokeWidth={1.5 / z} />
+                  {pts
+                    .filter((p) => p.control && p.anchor)
+                    .map((p) => {
+                      const q = at(p)
+                      const r = at(p.anchor!)
+                      return <line key={`l${p.key}`} x1={q.x} y1={q.y} x2={r.x} y2={r.y} strokeWidth={1 / z} />
+                    })}
+                </svg>
+                {pts.map((p) => {
+                  const q = at(p)
+                  return (
+                    <div
+                      key={p.key}
+                      data-vkey={p.key}
+                      className={`vpoint${p.control ? ' control' : ''}${vedit.sel === p.key ? ' on' : ''}`}
+                      style={{ left: q.x, top: q.y, ...grip(p.control ? 7 : 8, p.control ? 7 : 8, z) }}
+                    />
+                  )
+                })}
+              </>
+            )
+          })()}
         {showLinks && (
           <LinkArrows
             // With a frame or layer selected, only that frame's links (all of them get noisy).
@@ -1881,7 +2309,7 @@ export function Canvas(props: Props) {
         </>
       )}
 
-      {askBox && askFile && selection && tool === 'move' && !editingText && !nodeDragging && !panning && !marquee && (
+      {askBox && askFile && selection && selectTool && !editingText && !nodeDragging && !panning && !marquee && (
         <AskBar {...askPlacement(askBox, askFile)} agentName={agentName} onAsk={onAsk} />
       )}
       {!project && (

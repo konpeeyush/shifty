@@ -29,6 +29,56 @@ export const INSPECTOR_JS = String.raw`
     !!(el.textContent || '').trim() &&
     Array.prototype.every.call(el.children, (c) => INLINE.test(c.tagName.toLowerCase()));
 
+  // Shapes inside an inline SVG (an icon's paths, a drawn polygon) are layers of their own: the
+  // canvas picks the <svg> first, the Layers panel and a double-click reach the shapes inside.
+  const VECTOR = /^(g|path|circle|ellipse|rect|line|polyline|polygon|text)$/;
+  const VECTOR_DEFS = /^(defs|marker|clippath|mask|pattern|symbol|lineargradient|radialgradient|filter)$/;
+  const isVectorPart = (el) => {
+    if (!el || !el.ownerSVGElement || !VECTOR.test(el.tagName.toLowerCase())) return false;
+    for (let e = el.parentElement; e && e !== el.ownerSVGElement; e = e.parentElement) if (VECTOR_DEFS.test(e.tagName.toLowerCase())) return false;
+    return true;
+  };
+  const VECTOR_NAMES = { g: 'Group', path: 'Path', circle: 'Circle', ellipse: 'Ellipse', rect: 'Rectangle', line: 'Line', polyline: 'Polyline', polygon: 'Polygon', text: 'Text' };
+  // Shapes whose points the canvas edits.
+  const EDITABLE = /^(path|polygon|polyline|line)$/;
+  const vectorParts = (svg) => Array.prototype.filter.call(svg.querySelectorAll('*'), isVectorPart);
+  /** The element whose points an edit changes: the shape itself, or the single editable shape of an SVG / group. */
+  const editTarget = (el) => {
+    if (!el) return null;
+    if (EDITABLE.test(el.tagName.toLowerCase()) && isVectorPart(el)) return el;
+    const tag = el.tagName.toLowerCase();
+    if (tag !== 'svg' && tag !== 'g') return null;
+    const parts = vectorParts(el).filter((p) => EDITABLE.test(p.tagName.toLowerCase()));
+    return parts.length === 1 ? parts[0] : null;
+  };
+  /** A matrix as [a, b, c, d, e, f], moved into document coordinates. */
+  const matrixOf = (m) => (m ? [m.a, m.b, m.c, m.d, m.e + scrollX, m.f + scrollY] : [1, 0, 0, 1, scrollX, scrollY]);
+  const num = (v) => Math.round(v * 1000) / 1000;
+  /** Geometry of a shape for point editing and moving: its points in its own units and the matrix to the page. */
+  const vectorGeom = (el) => {
+    const t = editTarget(el) || (isVectorPart(el) ? el : null);
+    if (!t) return null;
+    const tag = t.tagName.toLowerCase();
+    const g = { selector: selectorOf(t), tag, m: matrixOf(t.getScreenCTM()), pm: matrixOf(t.parentElement && t.parentElement.getScreenCTM ? t.parentElement.getScreenCTM() : null), transform: t.getAttribute('transform') || '' };
+    if (tag === 'path') g.d = t.getAttribute('d') || '';
+    else if (tag === 'polygon' || tag === 'polyline') g.points = t.getAttribute('points') || '';
+    else if (tag === 'line') g.line = [num(t.x1.baseVal.value), num(t.y1.baseVal.value), num(t.x2.baseVal.value), num(t.y2.baseVal.value)];
+    return g;
+  };
+  /** The shape (not a group) inside an SVG under a document point: a painted hit first, else the smallest box around it. */
+  const partAt = (root, x, y) => {
+    const painted = document.elementsFromPoint(x - scrollX, y - scrollY).find((e) => e !== root && root.contains(e) && isVectorPart(e) && e.tagName.toLowerCase() !== 'g');
+    if (painted) return painted;
+    let best = null, area = Infinity;
+    for (const p of vectorParts(root)) {
+      if (p.tagName.toLowerCase() === 'g') continue;
+      const r = rectOf(p);
+      const pad = 4;
+      if (x >= r.x - pad && x <= r.x + r.width + pad && y >= r.y - pad && y <= r.y + r.height + pad && r.width * r.height < area) { best = p; area = r.width * r.height; }
+    }
+    return best;
+  };
+
   const selectorOf = (el) => {
     const parts = [];
     while (el && el !== document.body && el.parentElement) {
@@ -44,6 +94,7 @@ export const INSPECTOR_JS = String.raw`
     if (n) return n;
     const tag = el.tagName.toLowerCase();
     if (tag === 'svg') return 'Icon';
+    if (isVectorPart(el)) return VECTOR_NAMES[tag] || tag;
     if (tag === 'img') return el.getAttribute('alt') || 'Image';
     if (isText(el)) {
       const t = (el.innerText || el.textContent || '').trim().replace(/\s+/g, ' ');
@@ -169,6 +220,8 @@ export const INSPECTOR_JS = String.raw`
       link: linkOf(el),
       fixed: pick(el.getAttribute('data-fixed'), ['top', 'bottom'], null),
       parentRect: parent ? rectOf(parent) : null,
+      parentAuto: !!el.parentElement && /flex|grid/.test(getComputedStyle(el.parentElement).display),
+      parentStatic: !!parent && getComputedStyle(parent).position === 'static',
       isText: isText(el),
       absolute: /^(absolute|fixed)$/.test(cs.position),
       locked: isLocked(el),
@@ -183,7 +236,9 @@ export const INSPECTOR_JS = String.raw`
       anchors: { right: set(el.style.right) && !set(el.style.left), bottom: set(el.style.bottom) && !set(el.style.top) },
       layout: layoutOf(el, cs),
       html: html.length > HTML_LIMIT ? html.slice(0, HTML_LIMIT) + '…' : html,
-      childCount: el.tagName.toLowerCase() === 'svg' ? 0 : Array.prototype.filter.call(el.children, (c) => !c.hasAttribute('data-shifty')).length
+      childCount: el.tagName.toLowerCase() === 'svg' ? 0 : Array.prototype.filter.call(el.children, (c) => !c.hasAttribute('data-shifty')).length,
+      vectorPart: isVectorPart(el) || undefined,
+      vectorEditable: !!editTarget(el) || undefined
     };
   };
 
@@ -191,7 +246,18 @@ export const INSPECTOR_JS = String.raw`
   // the dragged layers (or inside one), except near a nested container's edge (then its parent).
   // On the frame's background: its single root layer, else <body>.
   const LEAF = /^(img|svg|input|textarea|select|br|hr|video|canvas|iframe)$/;
-  const isContainer = (el) => !isText(el) && !LEAF.test(el.tagName.toLowerCase());
+  // Shapes (and the plain rectangles drawn before shapes were marked) never receive children.
+  const isShape = (el) => el.hasAttribute('data-shape') || (el.getAttribute('layer-name') === 'Rectangle' && !el.children.length);
+  const isContainer = (el) => !isText(el) && !LEAF.test(el.tagName.toLowerCase()) && !isShape(el);
+  // Where left / top of an absolute child of el are measured from: its nearest positioned
+  // ancestor's padding box (el itself when positioned), else the document.
+  const containingOf = (el) => {
+    let c = el;
+    while (c && c !== document.documentElement && getComputedStyle(c).position === 'static') c = c.parentElement;
+    if (!c || c === document.documentElement) return { x: 0, y: 0 };
+    const r = c.getBoundingClientRect();
+    return { x: r.left + scrollX + c.clientLeft, y: r.top + scrollY + c.clientTop };
+  };
   const childrenOf = (box) => Array.prototype.filter.call(box.children, (c) => selectable(c) === c).map((c) => ({ selector: selectorOf(c), rect: rectOf(c) }));
   const dropTarget = (x, y, exclude) => {
     const skip = (el) => exclude.some((s) => { const e = find(s); return e && (e === el || e.contains(el)); });
@@ -229,14 +295,18 @@ export const INSPECTOR_JS = String.raw`
       rect: r,
       flex: /flex/.test(cs.display),
       direction: /flex/.test(cs.display) && cs.flexDirection.indexOf('row') === 0 ? 'row' : 'column',
-      items: childrenOf(target)
+      items: childrenOf(target),
+      cb: containingOf(target)
     };
   };
 
   const tree = (el, depth) => {
     const kids = [];
     const text = isText(el);
-    if (depth < MAX_DEPTH && el.tagName.toLowerCase() !== 'svg' && !text) {
+    const vectorBox = el.tagName.toLowerCase() === 'svg' || (isVectorPart(el) && el.tagName.toLowerCase() === 'g');
+    if (depth < MAX_DEPTH && vectorBox) {
+      for (const c of Array.prototype.slice.call(el.children, 0, MAX_CHILDREN)) if (isVectorPart(c)) kids.push(tree(c, depth + 1));
+    } else if (depth < MAX_DEPTH && !text && !isVectorPart(el)) {
       for (const c of Array.prototype.slice.call(el.children, 0, MAX_CHILDREN)) {
         if (selectable(c) === c) kids.push(tree(c, depth + 1));
       }
@@ -288,7 +358,7 @@ export const INSPECTOR_JS = String.raw`
     'line-height', 'letter-spacing', 'text-align', 'rotate', 'transform', 'flex-grow', 'align-self', 'z-index',
     'background-size', 'background-position', 'background-repeat', 'min-width', 'max-width', 'min-height', 'max-height',
     'aspect-ratio', 'right', 'bottom', 'scale', 'border-right-color', 'text-decoration-line', 'text-transform', 'font-style',
-    'white-space', 'text-overflow', '-webkit-line-clamp', 'text-shadow', 'object-fit', 'object-position', 'cursor', 'user-select'];
+    'white-space', 'text-overflow', '-webkit-line-clamp', 'text-shadow', 'object-fit', 'object-position', 'cursor', 'user-select', 'fill'];
   // Attributes the Element and Image sections edit.
   const ATTRS = ['href', 'target', 'rel', 'src', 'alt', 'title', 'placeholder', 'type', 'aria-label', 'value', 'name'];
 
@@ -329,7 +399,17 @@ export const INSPECTOR_JS = String.raw`
     const attrs = {};
     ATTRS.forEach((n) => { if (el.hasAttribute(n)) attrs[n] = el.getAttribute(n); });
     const shader = Array.prototype.find.call(el.children, (c) => c.tagName.toLowerCase() === 'canvas' && c.hasAttribute('data-shader'));
+    // An SVG or a shape in one: the paint of every shape it draws (what Fill / Stroke change).
+    const tagName = el.tagName.toLowerCase();
+    const vector = tagName === 'svg' || isVectorPart(el)
+      ? (tagName === 'svg' || tagName === 'g' ? vectorParts(el) : [el]).filter((p) => p.tagName.toLowerCase() !== 'g').slice(0, 200).map((p) => {
+          const ps = getComputedStyle(p);
+          const own = (n) => p.style.getPropertyValue(n) || p.getAttribute(n) || '';
+          return { selector: selectorOf(p), fill: ps.fill, stroke: ps.stroke, strokeWidth: parseFloat(ps.strokeWidth) || 0, ownFill: own('fill'), ownStroke: own('stroke'), ownStrokeWidth: own('stroke-width') };
+        })
+      : undefined;
     return {
+      vector,
       data, attrs, shaderChild: shader ? selectorOf(shader) : null,
       inline, computed, isText: isText(el), colors: Array.from(seen).slice(0, 12),
       parent: { display: ps ? ps.display : 'block', flexDirection: ps ? ps.flexDirection : 'row', rect: p && p !== document.body ? rectOf(p) : null }
@@ -400,7 +480,10 @@ export const INSPECTOR_JS = String.raw`
   };
 
   const find = (selector) => {
-    try { return selectable(document.querySelector(selector)); } catch { return null; }
+    try {
+      const el = document.querySelector(selector);
+      return isVectorPart(el) ? el : selectable(el);
+    } catch { return null; }
   };
 
   const snippetOf = (el) => (el.innerText || el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 60);
@@ -662,9 +745,17 @@ export const INSPECTOR_JS = String.raw`
     else if (m.dc === 'styles') data = styles(find(m.selector));
     else if (m.dc === 'preview') data = preview(find(m.selector), m.changes || {});
     else if (m.dc === 'attr') {
-      const el = find(m.selector);
+      // The exact element (it may be a part inside a layer, e.g. a shape's <polygon>).
+      let el = null;
+      try { el = document.querySelector(m.selector); } catch { el = null; }
       if (el) { if (m.value === null) el.removeAttribute(m.name); else el.setAttribute(m.name, m.value); }
       data = !!el;
+    }
+    else if (m.dc === 'vgeom') data = vectorGeom(find(m.selector));
+    else if (m.dc === 'part') {
+      const root = find(m.selector);
+      const svg = root && (root.tagName.toLowerCase() === 'svg' ? root : root.ownerSVGElement);
+      data = svg ? info(partAt(svg, m.x, m.y)) : null;
     }
     else if (m.dc === 'theme') {
       if (m.value === 'dark') document.documentElement.setAttribute('data-theme', 'dark');

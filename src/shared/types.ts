@@ -71,10 +71,18 @@ export interface NodeInfo {
   rect: Rect
   html: string
   childCount: number
+  /** A shape inside an inline SVG (path, circle, group…): its own layer, edited as a vector */
+  vectorPart?: boolean
+  /** Its points can be edited on the canvas (a path / polygon / line, or an SVG with exactly one) */
+  vectorEditable?: boolean
   parentRect: Rect | null
   sizing: { width: SizeMode; height: SizeMode }
   /** Text layer (text with only inline children) */
   isText: boolean
+  /** The parent lays its children out with flex or grid (else a drag moves the layer freely) */
+  parentAuto: boolean
+  /** The parent (not body) is position: static, so it isn't the containing block of an absolute child */
+  parentStatic: boolean
   /** position: absolute/fixed (moves freely instead of reordering) */
   absolute: boolean
   /** The layer or one of its ancestors has data-locked (can't be picked or moved on the canvas) */
@@ -105,6 +113,8 @@ export interface DropTarget {
   flex: boolean
   direction: 'row' | 'column'
   items: { selector: string; rect: Rect }[]
+  /** Where left / top of an absolute child are measured from (frame coordinates) */
+  cb: { x: number; y: number }
 }
 
 /**
@@ -355,6 +365,32 @@ export interface Token {
 }
 
 /** Styles of the selected element, as read by the inspector script. */
+export interface VectorPaint {
+  selector: string
+  /** Computed paint ('none' when not painted) */
+  fill: string
+  stroke: string
+  strokeWidth: number
+  /** As written on the shape (style or attribute), '' when inherited */
+  ownFill: string
+  ownStroke: string
+  ownStrokeWidth: string
+}
+
+/** A shape's geometry for point editing (see vectorGeom in the inspector script). */
+export interface VectorGeom {
+  selector: string
+  tag: string
+  /** Shape units → frame document coordinates, as [a, b, c, d, e, f] */
+  m: number[]
+  /** The parent's matrix (a move of a circle / group is a translate in the parent's units) */
+  pm: number[]
+  transform: string
+  d?: string
+  points?: string
+  line?: [number, number, number, number]
+}
+
 export interface NodeStyles {
   /** Authored inline declarations (may contain var(--token)) */
   inline: Record<string, string>
@@ -371,6 +407,8 @@ export interface NodeStyles {
   shaderChild: string | null
   /** Element attributes the inspector edits (href, src, alt, title, placeholder, type, aria-label…) */
   attrs: Record<string, string>
+  /** An SVG or a shape in one: the paint of each shape it draws (Fill / Stroke change these) */
+  vector?: VectorPaint[]
   /** Multi-selection: style properties (computed or authored) whose values differ between the layers */
   mixed?: string[]
 }

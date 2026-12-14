@@ -8,7 +8,7 @@ const siblingSelector = (selector: string, delta: number) =>
 const retag = (selector: string, tag: string) => selector.replace(/([a-z0-9-]+)(:nth-child\(\d+\))$/i, `${tag}$2`)
 /** After ungrouping, the first former child sits where the group was. */
 const firstChildInPlace = (selector: string) => selector.replace(/[a-z0-9-]+(:nth-child\(\d+\))$/i, '*$1')
-import { nodeStyles, onFrameReady, onTextEdit, parentSelector, previewAttr, previewStyles, queryNode, startTextEdit } from './bridge'
+import { isSvgShapeHtml, nodeStyles, onFrameReady, onTextEdit, parentSelector, previewAttr, previewStyles, queryNode, startTextEdit, vectorRoot } from './bridge'
 import { SHADER_SCRIPT, shaderCanvas, type ShaderPreset } from '../shared/shaders'
 import { compareDoc, duplicatedSelectors, outermost, stepsOf } from './selectors'
 import type { NodeInfo } from '../shared/types'
@@ -233,23 +233,40 @@ export function useEditing({ project, selection, selections, select, selectMany,
     [apply, flush]
   )
 
-  /** Attribute change on the primary layer with live preview; the write is debounced (sliders). */
-  const editAttrLive = useCallback(
-    (name: string, value: string | null) => {
-      const sel = selRef.current
-      if (!sel?.node) return
-      const selector = sel.node.selector
-      markSelf(sel.file)
-      previewAttr(sel.file, selector, name, value)
-      if (attrTimer.current && attrTimer.current.file !== sel.file) flush(attrTimer.current.file)
-      const p = attrTimer.current ?? { file: sel.file, ops: new Map<string, EditOp>(), timer: 0 }
+  /** Previews an attribute on any element of a frame now and queues its write (debounced). */
+  const queueAttr = useCallback(
+    (file: string, selector: string, name: string, value: string | null) => {
+      markSelf(file)
+      previewAttr(file, selector, name, value)
+      if (attrTimer.current && attrTimer.current.file !== file) flush(attrTimer.current.file)
+      const p = attrTimer.current ?? { file, ops: new Map<string, EditOp>(), timer: 0 }
       p.ops.set(`${selector}|${name}`, { kind: 'attr', selector, name, value })
       window.clearTimeout(p.timer)
       p.timer = window.setTimeout(() => flush(p.file), COMMIT_MS)
       attrTimer.current = p
+    },
+    [flush]
+  )
+
+  /** Attribute change on the primary layer with live preview; the write is debounced (sliders). */
+  const editAttrLive = useCallback(
+    (name: string, value: string | null, child?: string) => {
+      const sel = selRef.current
+      if (!sel?.node) return
+      // `child`: a part inside the layer (e.g. "polygon:nth-child(1)" of a polygon shape)
+      queueAttr(sel.file, child ? `${sel.node.selector} > ${child}` : sel.node.selector, name, value)
       refreshStyles()
     },
-    [flush, refreshStyles]
+    [queueAttr, refreshStyles]
+  )
+
+  /** Several attributes of one element (e.g. a shape's edited points): preview now, write soon. */
+  const editAttrsAt = useCallback(
+    (file: string, selector: string, attrs: Record<string, string | null>) => {
+      for (const [name, value] of Object.entries(attrs)) queueAttr(file, selector, name, value)
+      refreshStyles()
+    },
+    [queueAttr, refreshStyles]
   )
 
   /**
@@ -529,9 +546,11 @@ export function useEditing({ project, selection, selections, select, selectMany,
         if (await apply(sel.file, [{ kind: 'append', selector: 'body', html }])) selectAfterReload(sel.file, 'body > :nth-last-child(2)')
         return
       }
-      const op: EditOp = mode === 'replace' ? { kind: 'replace', selector: sel.node.selector, html } : { kind: 'insertAfter', selector: sel.node.selector, html }
+      // With a shape inside an SVG selected, HTML goes next to the whole SVG (a copied SVG shape stays in it).
+      const at = sel.node.vectorPart && !isSvgShapeHtml(html) ? vectorRoot(sel.node.selector) : sel.node.selector
+      const op: EditOp = mode === 'replace' ? { kind: 'replace', selector: at, html } : { kind: 'insertAfter', selector: at, html }
       if (await apply(sel.file, [op])) {
-        selectAfterReload(sel.file, retag(siblingSelector(sel.node.selector, mode === 'replace' ? 0 : 1), tag))
+        selectAfterReload(sel.file, retag(siblingSelector(at, mode === 'replace' ? 0 : 1), tag))
       }
     },
     [apply, flush, selectAfterReload]
@@ -555,6 +574,8 @@ export function useEditing({ project, selection, selections, select, selectMany,
   const wrapSelected = useCallback(async () => {
     const sel = selRef.current
     if (!sel?.node) return
+    // A <div> can't sit inside an SVG.
+    if (sel.node.vectorPart) return fail('Shapes inside an SVG can’t be wrapped in a frame.')
     flush(sel.file)
     if (await apply(sel.file, [{ kind: 'wrap', selector: sel.node.selector }])) selectAfterReload(sel.file, retag(sel.node.selector, 'div'))
   }, [apply, flush, selectAfterReload])
@@ -1034,6 +1055,7 @@ export function useEditing({ project, selection, selections, select, selectMany,
     editAttr,
     editAttrs,
     editAttrLive,
+    editAttrsAt,
     isOwnCopy,
     copyHtml,
     addShader,

@@ -14,8 +14,8 @@ import {
   type ExportFormat,
   type CommentsSyncState
 } from '../shared/types'
-import { childLayout, formatText, framePins, onFrameReady, parentSelector, queryNode, refreshFrame, setFramesAnimate, setFramesHidden } from './bridge'
-import { Canvas } from './Canvas'
+import { childLayout, dropTarget, formatText, framePins, onFrameReady, parentSelector, queryNode, refreshFrame, setFramesAnimate, setFramesHidden, vectorRoot } from './bridge'
+import { Canvas, type Drawn } from './Canvas'
 import { LayersPanel } from './LayersPanel'
 import { Sidebar } from './Sidebar'
 import { Toolbar, type Tool } from './Toolbar'
@@ -37,7 +37,8 @@ import { SupportDialog } from './SupportDialog'
 import { agentInfo, useAgentTarget } from './agents'
 import { WhatsNewButton, WhatsNewDialog, whatsNewUnseen } from './WhatsNew'
 import { useFrameAgents } from './agentActivity'
-import { placeAt, isContainer } from './placement'
+import { placeAt, isContainer, indexFromPoint } from './placement'
+import { shapeHtml, type ShapeKind } from './shapes'
 import { looksLikeSvg, svgToLayers } from './svgImport'
 import { AssetsPanel } from './AssetsPanel'
 import { parentSelector as parentOf } from './bridge'
@@ -353,14 +354,23 @@ export function App() {
   const agentTarget = useAgentTarget()
   const agentName = agentTarget ? agentInfo(agentTarget).short : 'the agent'
 
-  const RECT = '<div layer-name="Rectangle" style="width: 120px; height: 120px; background: #d9d9d9; flex-shrink: 0;"></div>'
-  const TEXT = '<div layer-name="Text" style="font-size: 16px;">Text</div>'
-
+  /**
+   * A shape or text drawn on the canvas: inside auto layout it joins the flow where it was drawn;
+   * anywhere else it is placed absolutely at the drawn spot (and then moves freely, as in Figma).
+   */
   const placeTool = useCallback(
-    async (t: 'rect' | 'text', file: string, node: NodeInfo | null, x: number, y: number) => {
+    async (t: ShapeKind | 'text', file: string, d: Drawn) => {
       setTool('move')
-      const { parent, index } = await placeAt(file, node, x, y)
-      editing.insertNode(file, parent, index, t === 'rect' ? RECT : TEXT, t === 'text')
+      const target = await dropTarget(file, d.px, d.py, [])
+      if (!target) return
+      const flow = target.flex
+      const place = flow ? 'flex-shrink: 0; ' : `position: absolute; left: ${Math.round(d.x - target.cb.x)}px; top: ${Math.round(d.y - target.cb.y)}px; `
+      const index = flow ? indexFromPoint({ direction: target.direction, items: target.items }, d.px, d.py) : target.items.length
+      const html =
+        t === 'text'
+          ? `<div layer-name="Text" style="${place}${d.width ? `width: ${Math.round(d.width)}px; ` : ''}font-size: 16px;">Text</div>`
+          : shapeHtml(t, d.width, d.height, place, d.angle)
+      editing.insertNode(file, target.parent, index, html, t === 'text')
     },
     [editing]
   )
@@ -371,10 +381,12 @@ export function App() {
     const file = sel?.file ?? artboards[0]?.file
     if (!file) return null
     const n = sel?.file === file ? sel.node : null
-    if (n && isContainer(n)) return { file, parent: n.selector, index: n.childCount }
+    if (n && !n.vectorPart && isContainer(n)) return { file, parent: n.selector, index: n.childCount }
     if (n) {
-      const own = Number(/:nth-child\((\d+)\)$/.exec(n.selector)?.[1] ?? 0)
-      return { file, parent: parentOf(n.selector) ?? 'body', index: own }
+      // After the selection (a shape inside an SVG: after the whole SVG).
+      const at = n.vectorPart ? vectorRoot(n.selector) : n.selector
+      const own = Number(/:nth-child\((\d+)\)$/.exec(at)?.[1] ?? 0)
+      return { file, parent: parentOf(at) ?? 'body', index: own }
     }
     const p = await placeAt(file, null, 1e6, 1e6)
     return { file, parent: p.parent, index: p.index }
@@ -735,6 +747,7 @@ export function App() {
       if (code === 'BracketLeft') return run(() => editing.moveSelected('back'))
       if (e.shiftKey && code === 'KeyA') return run(act.toggleFlex)
       if (e.shiftKey && code === 'KeyP') return run(() => setShowLinks(!showLinksRef.current))
+      if (e.shiftKey && code === 'KeyL') return run(() => setTool('arrow'))
       if (e.shiftKey && e.key === 'Escape') return run(act.deselect)
       if (e.key === 'Delete' || e.key === 'Backspace') return run(act.del)
       if (e.shiftKey) return
@@ -754,8 +767,11 @@ export function App() {
       }
       if (k === 'c') setTool('comment')
       else if (k === 'r') setTool('rect')
+      else if (k === 'o') setTool('ellipse')
+      else if (k === 'l') setTool('line')
       else if (k === 't') setTool('text')
       else if (k === 'v') setTool('move')
+      else if (k === 'k') setTool('scale')
       else if (k === 'h') setTool('hand')
       else if (k === 'f' || k === 'a') setTool('frame')
       else if (e.key === 'Escape') {
@@ -1350,6 +1366,8 @@ export function App() {
             onContextMenu={openMenu}
             onAddFrame={createFrame}
             onPlace={placeTool}
+            onVectorAttrs={editing.editAttrsAt}
+            onNotice={notify}
             onDropFiles={async (paths, file, node, x, y) => {
               const assets = await window.api.importAssets(paths)
               if (!assets.length) return notify('Only images can be dropped (png, jpg, gif, webp, svg, avif).')
@@ -1536,6 +1554,8 @@ export function App() {
               onExportAll={exportAllFrames}
               onCopyCode={copyCode}
               onAttrLive={editing.editAttrLive}
+              onStylesAt={(items) => editing.editStyles(items.map((i) => ({ file: shown.file, ...i })))}
+              onEditPoints={() => window.dispatchEvent(new Event('shifty:edit-points'))}
               onAddShader={editing.addShader}
               onRemoveShader={editing.removeShader}
               onSelectLayer={async (selector) => {
