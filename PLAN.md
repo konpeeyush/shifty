@@ -613,7 +613,7 @@ Progress:
   then add the release notes and publish.
 - [ ] Next: phase 3 (node ids on Save version, per-layer diff and merge, conflicts on the canvas),
   phase 5 (compare branches, open a PR), phase 6 (Pages preview), tracked together in issue #32.
-  Also issue #28 (vector editing); #29 (shapes) done on branch `shapes`, not yet merged.
+  Also issue #28 (vector editing, in progress); #29 (shapes) merged in PR #39.
 - [ ] Editing and performance issues filed 2026-12-11 (from testing shaders in the example project):
   #33 shader fills hang the app (frames reload on every file change, live colour edits recreate
   the shader per pointer move, one WebGPU device per iframe incl. previews, full-resolution
@@ -757,8 +757,38 @@ Progress:
   `previewAttr` (now on the exact element), one write on release via `editAttrsAt`. Inspector: a
   shape inside an SVG gets Points, Fill, Stroke, Layer opacity; an <svg> gets `VectorPaintSection`
   (fill / stroke / width on every painted shape) with the CSS background / border as Background /
-  Border, shown only when set. Not done yet (rest of #28): adding points, corner vs smooth, pen /
-  pencil, booleans, flatten / outline stroke, gradients per shape, viewBox controls, icon swap.
+  Border, shown only when set. Merged in PR #39.
+  Second part (2026-12-14, branch `vector-points`, not merged): adding points and corner / smooth.
+  `vector.ts`: `nearestOnShape` (48 samples per segment mapped to the page, then a ternary search),
+  `insertPoint` (L split, C / Q by de Casteljau, A by its centre form, the implied Z line written
+  out, a polygon's edge), `pointType` / `togglePointType` (neighbouring segments become cubics, arcs
+  in quarter turns; smooth = handles along next − prev at a third of each side; corner = handles on
+  the point, then C with both handles on its ends → L), `movePoint` mirrors the other handle of a
+  smooth point (within 3°, keeping its length; ⌥ breaks it), `pointsOf` hides handles on their point.
+  Canvas: a ghost dot on the outline within 6 px, a press there inserts and drags the point; a
+  double press on an anchor toggles it (pointer capture hides dblclick's target). Inspector:
+  `PointsControl` with Corner / Smooth over `shifty:point` / `shifty:point-type` / `shifty:point-ask`.
+  Pen tool (same branch): Tool 'pen' (P, toolbar button after the shapes). Canvas state `pen` (points
+  in frame units with hin / hout), `penDrag`; a press adds a point (⇧ 45° from the last), a drag sets
+  hout and mirrors hin, a press within 8 px of the first point closes; Enter / Esc finish, Delete
+  removes the last point, switching tools finishes. `penSegs` / `pathBounds` in vector.ts; App
+  `placePath` inserts `pathHtml` (shapes.ts: an svg the size of the outline's box, viewBox 0 0 w h,
+  overflow visible, 2 px #1e1e1e stroke, no fill) into the drop target under the first point.
+  Joining ends (same branch): `otherEnd` / `openPathKey` / `closeSubpath` in vector.ts; a dragged end
+  snaps onto its subpath's other end within 8 px (`vdrag.join`, both points lit), release adds the Z
+  (the ends coincide, so they show as one point). Inspector "Close path" (`shifty:close-path`); the
+  Points section also shows for an <svg> whose only shape is editable.
+  Pen continuing a path (same branch): pen state `cont` (shape turned with `reverseSubpath` when
+  continuing from the start, its matrix, the subpath's last segment, its start); started by picking
+  the pen while editing points with an open end selected (tool effect) or by a pen press within 8 px
+  of an open end of the selected shape (`penTarget`, fetched while the pen is picked); a press on the
+  start closes it; `appendPen` maps the pen points back through invert(m) and splices them in (a
+  straight closing line is the Z). `commitShape` writes every point edit and refits a 1:1 SVG whose
+  only shape is the path (unit matrix, absolute, px left / top): path moved to 0 0, viewBox / width /
+  height and left / top / width / height updated. patch.ts `setAttribute` now finds attributes by
+  their lowercased source name (parse5 keys `viewBox` as `viewbox`), so mixed-case SVG attributes
+  are replaced instead of duplicated (main process: needs an app restart).
+  Not done yet (rest of #28): pencil, booleans, flatten / outline stroke, gradients per shape, viewBox controls, icon swap.
 
 ## Session log
 - 2026-11-28 → 29: Steps 1–5 built and committed (see Status). Last commits: 517c108 agent
