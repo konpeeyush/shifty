@@ -598,7 +598,7 @@ export function LayersPanel(props: Props) {
     { id: 'design', icon: 'layers', label: 'Layers' },
     { id: 'theme', icon: 'palette', label: 'Theme' },
     { id: 'assets', icon: 'shapes', label: 'Assets' },
-    { id: 'source', icon: 'gitBranch', label: 'Source control' }
+    { id: 'source', icon: 'github', label: 'Source control' }
   ]
   return (
     <aside className="layers">
