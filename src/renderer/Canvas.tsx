@@ -10,7 +10,7 @@ import { AskBar } from './AskBar'
 import { DotLogo } from './DotLogo'
 import type { ChildLayout, NodeInfo, VectorGeom } from '../shared/types'
 import { DRAW_TOOLS, type Tool } from './Toolbar'
-import { DEFAULT_SIZE, POLYGON_SIDES, STAR_POINTS, STAR_RATIO, polygonPoints, starPoints, type ShapeKind } from './shapes'
+import { DEFAULT_SIZE, POLYGON_SIDES, STAR_POINTS, STAR_RATIO, polygonPoints, starPoints, type ShapeKind } from '../shared/shapes'
 import { Icon } from './icons'
 import { COMPONENT_DRAG, ICON_DRAG } from './AssetsPanel'
 import { CommentPin } from './Comments'
@@ -27,6 +27,8 @@ const SNAP_PX = 6
 /** Screen distance of a radius handle from its corner when the radius is 0 */
 const RADIUS_INSET = 10
 const RULER = 20
+/** SVG files up to this size drop in as inline SVG; bigger ones become an image (assets/). */
+const SVG_INLINE_MAX = 200 * 1024
 
 interface View {
   x: number
@@ -131,7 +133,8 @@ interface Props {
   onTool: (t: Tool) => void
   /** A short message for the user (e.g. why a draw tool did nothing) */
   onNotice: (msg: string) => void
-  onDropFiles: (paths: string[], file: string, node: NodeInfo | null, x: number, y: number) => void
+  /** Dropped files: images by path, SVG files (small enough to inline) with their markup */
+  onDropFiles: (paths: string[], svgs: { name: string; text: string; path: string }[], file: string, node: NodeInfo | null, x: number, y: number) => void
   /** Markup dropped from the Assets panel (icons) */
   onDropHtml: (html: string, file: string, node: NodeInfo | null, x: number, y: number) => void
   /** Drag of selected flow layers (siblings) to a new position in their parent */
@@ -2418,10 +2421,14 @@ export function Canvas(props: Props) {
         }
         if (!e.dataTransfer.files.length) return
         e.preventDefault()
-        const paths = [...e.dataTransfer.files].map((f) => window.api.pathForFile(f)).filter(Boolean)
+        const files = [...e.dataTransfer.files]
         const hit = pick(e.clientX, e.clientY)
-        if (!hit || !paths.length) return
-        onDropFiles(paths, hit.a.file, await hitTest(hit.a.file, hit.x, hit.y), hit.x, hit.y)
+        if (!hit || !files.length) return
+        // SVG files go in as inline SVG (editable shapes), unless they're too big to keep in a page.
+        const isSvg = (f: File) => /\.svg$/i.test(f.name) && f.size <= SVG_INLINE_MAX
+        const svgs = await Promise.all(files.filter(isSvg).map(async (f) => ({ name: f.name.replace(/\.svg$/i, ''), text: await f.text(), path: window.api.pathForFile(f) })))
+        const paths = files.filter((f) => !isSvg(f)).map((f) => window.api.pathForFile(f)).filter(Boolean)
+        onDropFiles(paths, svgs, hit.a.file, await hitTest(hit.a.file, hit.x, hit.y), hit.x, hit.y)
       }}
       onDoubleClick={async (e) => {
         if (vedit) return

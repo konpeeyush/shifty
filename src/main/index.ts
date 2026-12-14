@@ -1552,7 +1552,11 @@ app.whenReady().then(async () => {
   registerCanvasProtocol()
   registerIpc()
   onHistory((h) => win?.webContents.send('edit:history', h))
-  cli = await startCli(join(app.getPath('userData'), 'bin'), () => project?.root ?? null).catch(() => null)
+  cli = await startCli(join(app.getPath('userData'), 'bin'), () => project?.root ?? null, async (svg, name) =>
+    win && !win.isDestroyed()
+      ? win.webContents.executeJavaScript(`window.__shiftySvgToLayers?.(${JSON.stringify(svg)}, ${JSON.stringify(name)}) ?? null`)
+      : null
+  ).catch(() => null)
   setupUpdater(() => win)
   rebuildMenu()
   ipcMain.on('menu:state', (_e, next: Partial<MenuState>) => updateMenuState(next, rebuildMenu))

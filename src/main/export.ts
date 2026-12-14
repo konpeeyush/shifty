@@ -161,6 +161,93 @@ async function layerInfo(win: BrowserWindow, selector: string) {
   return info as { x: number; y: number; width: number; height: number; inherited: string }
 }
 
+/**
+ * A vector layer (an <svg>, or a shape inside one) as a plain standalone SVG: the shapes
+ * themselves, placed by their on-screen transform, with currentColor and var() resolved to the
+ * colours they render with and Shifty's own attributes left out. Null for any other layer.
+ */
+async function vectorSvg(win: BrowserWindow, selector: string, box: { x: number; y: number; width: number; height: number }): Promise<string | null> {
+  return win.webContents.executeJavaScript(`(() => {
+    const NS = 'http://www.w3.org/2000/svg';
+    const el = document.querySelector(${JSON.stringify(selector)});
+    if (!(el instanceof SVGGraphicsElement)) return null;
+    const root = el.ownerSVGElement || el;
+    const PAINT = ['fill', 'stroke', 'stroke-width', 'stroke-dasharray', 'stroke-dashoffset', 'stroke-linecap', 'stroke-linejoin', 'stroke-miterlimit', 'fill-rule', 'clip-rule', 'fill-opacity', 'stroke-opacity', 'opacity', 'stop-color', 'stop-opacity', 'font-family', 'font-size', 'font-weight'];
+    const INHERITED = ['fill', 'stroke', 'stroke-width', 'stroke-dasharray', 'stroke-linecap', 'stroke-linejoin', 'fill-rule', 'fill-opacity', 'stroke-opacity'];
+    const dynamic = (v) => /var\\(|currentcolor|inherit/i.test(v || '');
+    /** Copies el's subtree, resolving dynamic paint and dropping layout and Shifty attributes. */
+    const copy = (src) => {
+      const out = src.cloneNode(false);
+      for (const a of [...out.attributes]) {
+        if (a.name === 'layer-name' || a.name.startsWith('data-') || a.name === 'class') out.removeAttribute(a.name);
+        else if (PAINT.includes(a.name) && dynamic(a.value)) out.setAttribute(a.name, getComputedStyle(src).getPropertyValue(a.name));
+      }
+      const style = src.getAttribute && src.getAttribute('style');
+      if (style) {
+        const cs = getComputedStyle(src);
+        for (const decl of style.split(';')) {
+          const i = decl.indexOf(':');
+          if (i < 0) continue;
+          const prop = decl.slice(0, i).trim().toLowerCase();
+          const val = decl.slice(i + 1).trim();
+          if (!PAINT.includes(prop)) continue;
+          out.setAttribute(prop, dynamic(val) ? cs.getPropertyValue(prop) : val);
+        }
+        out.removeAttribute('style');
+      }
+      for (const c of src.childNodes) {
+        if (c.nodeType === 1) out.appendChild(copy(c));
+        else if (c.nodeType === 3 && c.textContent.trim()) out.appendChild(c.cloneNode());
+      }
+      return out;
+    };
+    const r = el.getBoundingClientRect();
+    // Everything the shapes inherit from the page (their layer's colour, a stroke set on the <svg>).
+    const holder = el === root ? el : el.parentElement;
+    const m = new DOMMatrix([1, 0, 0, 1, -r.left, -r.top]).multiply((el === root ? root.getScreenCTM() : el.parentElement.getScreenCTM()) || new DOMMatrix());
+    const g = document.createElementNS(NS, 'g');
+    const n = (v) => String(Math.round(v * 1000) / 1000);
+    if (!(m.a === 1 && m.b === 0 && m.c === 0 && m.d === 1 && m.e === 0 && m.f === 0)) g.setAttribute('transform', 'matrix(' + [m.a, m.b, m.c, m.d, m.e, m.f].map(n).join(' ') + ')');
+    const cs = getComputedStyle(holder);
+    // Initial values say nothing: leave them out.
+    const DEFAULTS = { stroke: 'none', 'stroke-width': '1px', 'stroke-dasharray': 'none', 'stroke-linecap': 'butt', 'stroke-linejoin': 'miter', 'fill-rule': 'nonzero', 'fill-opacity': '1', 'stroke-opacity': '1' };
+    for (const p of INHERITED) {
+      const v = cs.getPropertyValue(p);
+      if (v && DEFAULTS[p] !== v) g.setAttribute(p, p === 'stroke-width' ? v.replace(/px$/, '') : v);
+    }
+    const shapes = el === root ? [...root.childNodes].filter((c) => c.nodeType === 1 && c.localName !== 'defs') : [el];
+    for (const c of shapes) g.appendChild(copy(c));
+    // The layer box leaves strokes out: give them room, unless the SVG clips them on the page too.
+    let pad = 0;
+    if (!(el === root && getComputedStyle(root).overflow !== 'visible')) {
+      const scale = Math.hypot(m.a, m.b);
+      for (const s of [el, ...el.querySelectorAll('*')]) {
+        if (!(s instanceof SVGGeometryElement)) continue;
+        const c = getComputedStyle(s);
+        if (c.stroke && c.stroke !== 'none') pad = Math.max(pad, (parseFloat(c.strokeWidth) || 0) * scale * (c.strokeLinejoin === 'miter' ? 2 : 1) / 2);
+      }
+      pad = Math.ceil(pad);
+    }
+    const out = document.createElementNS(NS, 'svg');
+    out.setAttribute('width', String(${box.width} + 2 * pad));
+    out.setAttribute('height', String(${box.height} + 2 * pad));
+    out.setAttribute('viewBox', [-pad, -pad, ${box.width} + 2 * pad, ${box.height} + 2 * pad].join(' '));
+    // Gradients and clip paths the shapes use.
+    const used = new Set();
+    const html = g.outerHTML;
+    for (const mm of html.matchAll(/url\\(["']?#([^"')]+)|href="#([^"]+)"/g)) used.add(mm[1] || mm[2]);
+    const defs = [...used].map((id) => root.querySelector('#' + CSS.escape(id))).filter(Boolean);
+    if (defs.length) {
+      const d = document.createElementNS(NS, 'defs');
+      for (const x of defs) d.appendChild(copy(x));
+      out.appendChild(d);
+    }
+    out.appendChild(g);
+    // One element per line, except inside text (a line break there would add a space).
+    return new XMLSerializer().serializeToString(out).replace(/>(<(?!\\/?(tspan|textPath)\\b)(?!\\/text>))/g, '>\\n$1');
+  })()`)
+}
+
 /** Renders `job` and returns the file bytes. */
 export async function renderExport(root: string, job: ExportJob): Promise<Buffer> {
   const src = await fs.readFile(join(root, job.file), 'utf8')
@@ -227,6 +314,11 @@ export async function renderExport(root: string, job: ExportJob): Promise<Buffer
         pageSize: { width: box.width / 96, height: box.height / 96 },
         margins: { top: 0, bottom: 0, left: 0, right: 0 }
       })
+    }
+
+    if (job.format === 'svg' && job.selector) {
+      const svg = await vectorSvg(win, job.selector, box)
+      if (svg) return Buffer.from(svg + '\n')
     }
 
     // Exports are for outside the project: no node ids (HTML and SVG alike).

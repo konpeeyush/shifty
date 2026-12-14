@@ -1,9 +1,10 @@
 import { createServer } from 'node:http'
 import { randomBytes } from 'node:crypto'
 import { promises as fs } from 'node:fs'
-import { join } from 'node:path'
+import { basename, extname, isAbsolute, join } from 'node:path'
 import { DEFAULT_SET, iconSets, iconSvg, searchIcons } from './icons'
 import { findNode, formatNode } from './nodes'
+import { SHAPES, shapeHtml, type ShapeKind } from '../shared/shapes'
 
 /**
  * The `canvas` command the agent runs in Shifty's terminals (instead of MCP tools). A tiny
@@ -26,6 +27,14 @@ const USAGE = `canvas: Shifty's helper for agents (works in Shifty's terminals)
       Search icon names, e.g. \`canvas icons arrow right\`.
   canvas sets
       List the icon sets.
+  canvas svg <file.svg> [--name Logo]
+      An SVG file (e.g. from Figma or Illustrator) cleaned for a page: scripts and editor
+      clutter out, <style> rules moved onto the shapes, ids made unique; simple shapes and
+      text become layers. Paste the output into the design file.
+  canvas shape <rect|ellipse|line|arrow|polygon|star> [--size 100] [--width W --height H]
+               [--sides 6] [--points 5] [--ratio 0.38] [--radius 8] [--fill #hex] [--stroke #hex]
+      The exact markup the shape tools draw, so Shifty's shape controls (sides, points,
+      corner radius) work on it. --stroke colours lines and arrows.
   canvas node <id> [--html | --css]
       A layer by its node id (data-node="…", as in "[selected: … · node n7k2 …]"):
       file, layer path, current selector, tokens it uses, inline CSS and HTML.
@@ -62,7 +71,12 @@ function parse(args: string[]) {
   return { flags, words }
 }
 
-async function run(args: string[], projectRoot: () => string | null): Promise<{ status: number; body: string }> {
+/** Turns SVG markup into layer markup in the app window (the same import as pasting an SVG). */
+export type SvgClean = (svg: string, name: string) => Promise<string | null>
+
+const num = (v: string | undefined) => (v !== undefined && v !== '' && Number.isFinite(Number(v)) ? Number(v) : undefined)
+
+async function run(args: string[], projectRoot: () => string | null, svgClean: SvgClean): Promise<{ status: number; body: string }> {
   const [cmd, ...rest] = args
   const { flags, words } = parse(rest)
   const root = projectRoot()
@@ -94,6 +108,32 @@ async function run(args: string[], projectRoot: () => string | null): Promise<{ 
       const part = 'html' in flags ? 'html' : 'css' in flags ? 'css' : undefined
       return { status: found.length ? 200 : 404, body: formatNode(id, found, part) }
     }
+    case 'svg': {
+      const path = words.join(' ')
+      if (!path) return { status: 400, body: 'canvas: usage: canvas svg <file.svg>' }
+      const abs = isAbsolute(path) ? path : root ? join(root, path) : null
+      if (!abs) return { status: 400, body: 'canvas: no project is open in Shifty (give an absolute path)' }
+      const text = await fs.readFile(abs, 'utf8').catch(() => null)
+      if (text === null) return { status: 404, body: `canvas: can't read ${path}` }
+      const html = await svgClean(text, flags.name || basename(abs, extname(abs)))
+      return html ? { status: 200, body: html } : { status: 400, body: `canvas: ${path} isn't an SVG Shifty can read` }
+    }
+    case 'shape': {
+      const kind = words[0]?.toLowerCase() as ShapeKind
+      if (!SHAPES.some((x) => x.kind === kind)) return { status: 400, body: `canvas: usage: canvas shape <${SHAPES.map((x) => x.kind).join('|')}> [--size 100]` }
+      const size = num(flags.size) ?? 100
+      const w = num(flags.width) ?? size
+      const h = num(flags.height) ?? size
+      const html = shapeHtml(kind, w, h, 'flex-shrink: 0; ', 0, {
+        sides: num(flags.sides),
+        points: num(flags.points),
+        ratio: num(flags.ratio),
+        radius: num(flags.radius),
+        fill: flags.fill || undefined,
+        stroke: flags.stroke || undefined
+      })
+      return { status: 200, body: html }
+    }
     case 'sets':
       return { status: 200, body: Object.values(iconSets()).map((s) => `${s.id}${s.id === projectSet ? ' (project)' : ''} — ${s.label}, ${s.names.length} icons`).join('\n') }
     default:
@@ -119,7 +159,7 @@ export async function writeIconSet(root: string, set: string) {
 }
 
 /** Starts the local server and writes the `canvas` scripts into `binDir`. */
-export async function startCli(binDir: string, projectRoot: () => string | null): Promise<CliEnv> {
+export async function startCli(binDir: string, projectRoot: () => string | null, svgClean: SvgClean): Promise<CliEnv> {
   const token = randomBytes(24).toString('hex')
   const server = createServer((req, res) => {
     const reply = (status: number, body: string) => {
@@ -137,7 +177,7 @@ export async function startCli(binDir: string, projectRoot: () => string | null)
       const split = req.headers['x-shifty-split'] === 'space' ? /\s+/ : /\n/
       const args = data.split(split).map((a) => a.trim()).filter(Boolean)
       try {
-        const r = await run(args, projectRoot)
+        const r = await run(args, projectRoot, svgClean)
         reply(r.status, r.body)
       } catch (e) {
         reply(500, `canvas: ${e instanceof Error ? e.message : String(e)}`)

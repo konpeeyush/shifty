@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import type { Project, Selection } from '../shared/types'
+import type { NodeInfo, Project, Selection } from '../shared/types'
 import { TerminalView } from './TerminalView'
 import { Icon } from './icons'
 import { markFrame } from './agentActivity'
@@ -28,8 +28,25 @@ const ptyId = (s: Session) => s.key
  * node id, which stays on the element when the file changes (`canvas node <id>` has the details);
  * the positional selector is only the fallback.
  */
-const layerRef = (sel: Selection, id: string | null) =>
-  id ? `"${sel.node!.path}" · node ${id} in ${sel.file}` : `"${sel.node!.path}" in ${sel.file} → ${sel.node!.selector}`
+/** What kind of vector a layer is ("star, 5 points", "path in an SVG"), so the agent knows without reading the file; '' for other layers. */
+function vectorKind(n: NodeInfo): string {
+  const open = /^<[^>]*>/.exec(n.html)?.[0] ?? ''
+  const attr = (k: string) => new RegExp(`\\s${k}="([^"]*)"`).exec(open)?.[1]
+  const shape = attr('data-shape')
+  if (shape === 'polygon') return `polygon, ${attr('data-sides') ?? 3} sides`
+  if (shape === 'star') return `star, ${attr('data-points') ?? 5} points`
+  if (shape === 'rect') return 'rectangle'
+  if (shape) return shape
+  if (n.vectorPart) return `${n.tag} in an SVG`
+  if (n.tag === 'svg') return 'vector'
+  return ''
+}
+
+const layerRef = (sel: Selection, id: string | null) => {
+  const kind = vectorKind(sel.node!)
+  const name = `"${sel.node!.path}"${kind ? ` (${kind})` : ''}`
+  return id ? `${name} · node ${id} in ${sel.file}` : `${name} in ${sel.file} → ${sel.node!.selector}`
+}
 async function describe(list: Selection[]) {
   const layers = list.filter((s) => s.node)
   const ids = layers.length ? await window.api.nodeIds(layers.map((s) => ({ file: s.file, selector: s.node!.selector }))).catch(() => layers.map(() => null)) : []

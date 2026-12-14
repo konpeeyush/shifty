@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { FRAME_PRESETS, type FramePreset } from '../shared/types'
 import { Icon, type IconName } from './icons'
-import { SHAPES, type ShapeKind } from './shapes'
+import { SHAPES, type ShapeKind } from '../shared/shapes'
 
 export type Tool = 'move' | 'scale' | 'hand' | 'frame' | ShapeKind | 'pen' | 'pencil' | 'text' | 'comment'
 /** Tools that draw something by dragging (a click drops a default size). */
