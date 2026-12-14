@@ -39,7 +39,7 @@ import { gradientFill, gradientFrom, gradientMarkup, newGradientId } from './svg
 import { vectorRoot } from './bridge'
 import { DEFAULT_GRADIENT, fillsChanges, gradientCss, readFills, stopAt, type Fill, type GradientFill, type GradientKind, type ImageFill, type ImageFit } from './fills'
 import { cornerChanges, paddingChanges } from './cssBox'
-import { polygonPoints, starPoints } from './shapes'
+import { polygonPoints, starPoints } from '../shared/shapes'
 
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1)
 const BLEND_MODES = ['normal', 'multiply', 'screen', 'overlay', 'darken', 'lighten', 'color-dodge', 'color-burn', 'hard-light', 'soft-light', 'difference', 'exclusion', 'hue', 'saturation', 'color', 'luminosity']

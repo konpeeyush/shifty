@@ -180,6 +180,11 @@ Managed by Shifty (overwritten on update). Read when creating new screens.
   repeating a raw value.
 - Icons as inline \`<svg>\` from \`canvas icon <name>\` (the project's icon set); images as \`<img>\`
   from \`assets/\`.
+- An SVG file to put in a design (a logo, an illustration): \`canvas svg <file.svg>\` prints it
+  cleaned for the page (no scripts, editor clutter or \`<style>\`, unique ids); paste that output.
+- Basic shapes (rectangle, ellipse, line, arrow, polygon, star): \`canvas shape <kind> --size 80\`
+  (\`--sides\`, \`--points\`, \`--radius\`, \`--fill\`) prints the markup Shifty's shape tools draw,
+  so the user can edit it with the shape controls.
 - Semantic tags where they fit (\`header\`, \`nav\`, \`section\`, \`button\`, \`a href\`, \`h1\`–\`h6\`, \`p\`);
   the user may change a layer's tag in the inspector.
 - Several fills: \`background-color\` plus \`background-image\` with gradients and/or \`url(…)\`

@@ -42,7 +42,7 @@ import { agentInfo, useAgentTarget } from './agents'
 import { WhatsNewButton, WhatsNewDialog, whatsNewUnseen } from './WhatsNew'
 import { useFrameAgents } from './agentActivity'
 import { placeAt, isContainer, indexFromPoint } from './placement'
-import { pathHtml, shapeHtml, type ShapeKind } from './shapes'
+import { pathHtml, shapeHtml, type ShapeKind } from '../shared/shapes'
 import { looksLikeSvg, svgToLayers } from './svgImport'
 import { AssetsPanel } from './AssetsPanel'
 import { parentSelector as parentOf } from './bridge'
@@ -1457,11 +1457,19 @@ export function App() {
             onTool={setTool}
             onVectorAttrs={editing.editAttrsAt}
             onNotice={notify}
-            onDropFiles={async (paths, file, node, x, y) => {
-              const assets = await window.api.importAssets(paths)
-              if (!assets.length) return notify('Only images can be dropped (png, jpg, gif, webp, svg, avif).')
+            onDropFiles={async (paths, svgs, file, node, x, y) => {
+              // SVG files become inline, editable SVG; one that can't be read goes in as an image.
+              const inline: string[] = []
+              for (const f of svgs) {
+                const html = svgToLayers(f.text, f.name)
+                if (html) inline.push(html)
+                else if (f.path) paths.push(f.path)
+              }
+              const assets = paths.length ? await window.api.importAssets(paths) : []
+              if (!assets.length && !inline.length) return notify('Only images can be dropped (png, jpg, gif, webp, svg, avif).')
               const { parent, index } = await placeAt(file, node, x, y)
-              editing.insertImages(file, parent, index, assets)
+              for (const [i, html] of inline.entries()) await editing.insertNode(file, parent, index + i, html)
+              if (assets.length) await editing.insertImages(file, parent, index + inline.length, assets)
             }}
             onDropHtml={async (html, file, node, x, y) => {
               const { parent, index } = await placeAt(file, node, x, y)

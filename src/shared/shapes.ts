@@ -22,8 +22,20 @@ export const DEFAULT_SIZE = 100
 export const POLYGON_SIDES = 3
 export const STAR_POINTS = 5
 export const STAR_RATIO = 0.38
-const FILL = '#d9d9d9'
-const STROKE = '#1e1e1e'
+const DEFAULT_FILL = '#d9d9d9'
+const DEFAULT_STROKE = '#1e1e1e'
+
+/** Overrides for a shape's markup (the `canvas shape` command uses them; the tools use the defaults). */
+export interface ShapeOptions {
+  fill?: string
+  stroke?: string
+  /** Rectangle corner radius, px */
+  radius?: number
+  sides?: number
+  points?: number
+  /** Star inner radius / outer radius */
+  ratio?: number
+}
 
 const r1 = (n: number) => Math.round(n * 10) / 10
 
@@ -66,13 +78,19 @@ const uid = () => Math.random().toString(36).slice(2, 8)
  * The markup of a shape `w` × `h` (lines and arrows: length `w`, turned by `angle`), with `place`
  * holding its position styles (absolute left / top, or flex-shrink in auto layout).
  */
-export function shapeHtml(kind: ShapeKind, w: number, h: number, place: string, angle = 0): string {
+export function shapeHtml(kind: ShapeKind, w: number, h: number, place: string, angle = 0, opts: ShapeOptions = {}): string {
   const W = Math.max(1, Math.round(w))
   const H = Math.max(1, Math.round(h))
   const turn = angle ? ` rotate: ${Math.round(angle * 10) / 10}deg;` : ''
+  const FILL = opts.fill ?? DEFAULT_FILL
+  const STROKE = opts.stroke ?? DEFAULT_STROKE
+  const radius = opts.radius ? ` border-radius: ${Math.max(0, opts.radius)}px;` : ''
+  const sides = Math.max(3, Math.min(60, Math.round(opts.sides ?? POLYGON_SIDES)))
+  const points = Math.max(3, Math.min(60, Math.round(opts.points ?? STAR_POINTS)))
+  const ratio = Math.max(0.05, Math.min(1, opts.ratio ?? STAR_RATIO))
   switch (kind) {
     case 'rect':
-      return `<div layer-name="Rectangle" data-shape="rect" style="${place}width: ${W}px; height: ${H}px; background: ${FILL};"></div>`
+      return `<div layer-name="Rectangle" data-shape="rect" style="${place}width: ${W}px; height: ${H}px; background: ${FILL};${radius}"></div>`
     case 'ellipse':
       return `<div layer-name="Ellipse" data-shape="ellipse" style="${place}width: ${W}px; height: ${H}px; border-radius: 50%; background: ${FILL};"></div>`
     case 'line':
@@ -88,13 +106,13 @@ export function shapeHtml(kind: ShapeKind, w: number, h: number, place: string, 
     }
     case 'polygon':
       return (
-        `<svg layer-name="Polygon" data-shape="polygon" data-sides="${POLYGON_SIDES}" viewBox="0 0 100 100" preserveAspectRatio="none" style="${place}width: ${W}px; height: ${H}px; fill: ${FILL};">` +
-        `<polygon points="${polygonPoints(POLYGON_SIDES)}"/></svg>`
+        `<svg layer-name="Polygon" data-shape="polygon" data-sides="${sides}" viewBox="0 0 100 100" preserveAspectRatio="none" style="${place}width: ${W}px; height: ${H}px; fill: ${FILL};">` +
+        `<polygon points="${polygonPoints(sides)}"/></svg>`
       )
     case 'star':
       return (
-        `<svg layer-name="Star" data-shape="star" data-points="${STAR_POINTS}" data-ratio="${STAR_RATIO}" viewBox="0 0 100 100" preserveAspectRatio="none" style="${place}width: ${W}px; height: ${H}px; fill: ${FILL};">` +
-        `<polygon points="${starPoints(STAR_POINTS, STAR_RATIO)}"/></svg>`
+        `<svg layer-name="Star" data-shape="star" data-points="${points}" data-ratio="${r1(ratio * 100) / 100}" viewBox="0 0 100 100" preserveAspectRatio="none" style="${place}width: ${W}px; height: ${H}px; fill: ${FILL};">` +
+        `<polygon points="${starPoints(points, ratio)}"/></svg>`
       )
   }
 }
@@ -108,6 +126,6 @@ export function pathHtml(d: string, w: number, h: number, place: string): string
   const H = Math.max(1, Math.round(h * 100) / 100)
   return (
     `<svg layer-name="Vector" xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" fill="none" style="${place}width: ${W}px; height: ${H}px; overflow: visible;">` +
-    `<path d="${d}" stroke="${STROKE}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+    `<path d="${d}" stroke="${DEFAULT_STROKE}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`
   )
 }
