@@ -3,7 +3,10 @@ import { join, relative, sep } from 'node:path'
 import git from 'isomorphic-git'
 import http from 'isomorphic-git/http/node'
 import { getToken } from './github'
-import type { GitChange as Change, GitCommit, GitHubUser, GitState, SyncResult } from '../shared/types'
+import { idsForSave, isLayerFile } from './nodes'
+import { diffLayers } from './layers'
+import { commitMerge, describe, planMerge, readSession, writeSession } from './merge'
+import type { FileChanges, GitChange as Change, GitCommit, GitHubUser, GitState, MergeChoice, MergeSession, SyncResult } from '../shared/types'
 
 /**
  * Source control for GitHub-linked projects (isomorphic-git: no git install needed).
@@ -22,6 +25,7 @@ const IGNORE_BLOCK = [
   '.canvas/comments.json',
   '.canvas/export.json',
   '.canvas/agent-guide.md',
+  '.canvas/merge.json',
   '.DS_Store'
 ]
 
@@ -125,6 +129,15 @@ export async function readBytesAtHead(root: string, path: string): Promise<Uint8
   }
 }
 
+/** A file's bytes at a commit (null when it isn't there). */
+export async function readBytesAt(root: string, oid: string, path: string): Promise<Uint8Array | null> {
+  try {
+    return (await git.readBlob({ fs, dir: dirOf(root), oid, filepath: path.split(sep).join('/') })).blob
+  } catch {
+    return null
+  }
+}
+
 /** A file's text at HEAD (null when it's new). For diffs. */
 export async function readAtHead(root: string, path: string): Promise<string | null> {
   const bytes = await readBytesAtHead(root, path)
@@ -133,13 +146,22 @@ export async function readAtHead(root: string, path: string): Promise<string | n
 
 const author = (u: GitHubUser) => ({ name: u.name || u.login, email: u.email })
 
-/** Save version: stage every change and commit it. */
-export async function commitAll(root: string, message: string, user: GitHubUser): Promise<string> {
+/**
+ * Save version: stage every change and commit it. In a project linked to GitHub (or being
+ * published to it, `ids`), every layer of the changed design files first gets a node id, so
+ * Sync can merge two people's versions layer by layer.
+ */
+export async function commitAll(root: string, message: string, user: GitHubUser, opts: { ids?: boolean } = {}): Promise<string> {
   const dir = dirOf(root)
   await ensureGitignore(root)
-  const st = await status(root)
+  let st = await status(root)
   if (st.repo !== 'own') throw new Error('This project isn’t a git repository')
   if (!st.changes.length) throw new Error('Nothing to save')
+  if (await readSession(root)) throw new Error('Finish or cancel the merge first (Source control shows its conflicts)')
+  if (opts.ids ?? !!st.remoteUrl) {
+    const files = st.changes.filter((c) => c.kind !== 'deleted' && isLayerFile(c.path)).map((c) => c.path)
+    if (files.length && (await idsForSave(root, files))) st = await status(root)
+  }
   for (const c of st.changes) {
     if (c.kind === 'deleted') await git.remove({ fs, dir, filepath: c.path })
     else await git.add({ fs, dir, filepath: c.path })
@@ -148,14 +170,18 @@ export async function commitAll(root: string, message: string, user: GitHubUser)
 }
 
 /**
- * Sync: fetch, merge GitHub's changes into this branch (fast-forward when possible), push.
- * Needs a clean working tree (Save version first). A conflict leaves everything as it was.
+ * Sync: fetch, merge GitHub's changes into this branch, push. A fast-forward when only GitHub
+ * has new versions; otherwise the merge by layer (merge.ts). Needs a clean working tree (Save
+ * version first). Conflicts leave everything as it was and open a merge session: they are
+ * resolved on the canvas, then finishMerge writes the merge and pushes.
  */
 export async function sync(root: string, user: GitHubUser): Promise<SyncResult> {
   const dir = dirOf(root)
   const st = await status(root)
   if (st.repo !== 'own' || !st.branch || !st.remoteUrl) throw new Error('This project isn’t linked to GitHub')
   if (st.changes.length) throw new Error('Save a version first, then sync')
+  const open = await mergeSession(root)
+  if (open) return { conflict: open }
   const branch = st.branch
   let pulled = 0
   const remoteHas = await git
@@ -172,19 +198,114 @@ export async function sync(root: string, user: GitHubUser): Promise<SyncResult> 
     if (theirs && before !== theirs) {
       const [base] = before ? await git.findMergeBase({ fs, dir, oids: [before, theirs] }) : [null]
       pulled = await countSince(dir, theirs, base ?? null)
-      try {
-        await git.merge({ fs, dir, ours: branch, theirs: `remotes/origin/${branch}`, author: author(user), message: 'Merge changes from GitHub', fastForward: true, abortOnConflict: true })
-      } catch (e) {
-        const err = e as Error & { code?: string; data?: { filepaths?: string[] } }
-        if (err.code === 'MergeConflictError') return { conflict: err.data?.filepaths ?? [] }
-        throw e
+      if (!before || base === before) {
+        // Only GitHub moved on: fast-forward.
+        await git.merge({ fs, dir, ours: branch, theirs: `remotes/origin/${branch}`, author: author(user), fastForwardOnly: true })
+        await git.checkout({ fs, dir, ref: branch })
+      } else if (base !== theirs) {
+        const plan = await planMerge(dir, before, theirs)
+        if (plan.conflicts.length) {
+          await writeSession(root, { branch, ours: before, theirs, choices: {} })
+          return { conflict: (await mergeSession(root))! }
+        }
+        await commitMerge(dir, branch, before, theirs, {}, author(user), 'Merge changes from GitHub')
       }
-      await git.checkout({ fs, dir, ref: branch })
     }
   }
   const ahead = (await status(root)).ahead
   if (ahead || !remoteHas) await git.push({ fs, http, dir, remote: 'origin', ref: branch, onAuth })
   return { pulled, pushed: ahead }
+}
+
+// ---------- merge conflicts ----------
+
+/** The open merge (Sync stopped on conflicts), or null. A session the branch has moved past is dropped. */
+export async function mergeSession(root: string): Promise<MergeSession | null> {
+  const s = await readSession(root)
+  if (!s) return null
+  const dir = dirOf(root)
+  const branch = await git.currentBranch({ fs, dir }).catch(() => undefined)
+  if (branch !== s.branch || (await headOid(dir)) !== s.ours) {
+    await writeSession(root, null)
+    return null
+  }
+  const { plan: _plan, ...view } = await describe(root, s)
+  return view
+}
+
+/** The last plan, so a preview's frame, images and fonts don't each plan the merge again. */
+let planCache: { key: string; plan: Promise<Awaited<ReturnType<typeof planMerge>>> } | null = null
+const cachedPlan = (dir: string, s: { ours: string; theirs: string; choices: Record<string, MergeChoice> }) => {
+  const key = `${dir}|${s.ours}|${s.theirs}|${JSON.stringify(s.choices)}`
+  if (planCache?.key !== key) planCache = { key, plan: planMerge(dir, s.ours, s.theirs, s.choices) }
+  return planCache.plan
+}
+
+/** The merge's version of a file, for the conflict previews: ours / theirs / result (design files marked with data-mid). */
+export async function mergePreview(root: string, side: 'ours' | 'theirs' | 'result', path: string): Promise<Uint8Array | string | null> {
+  const s = await readSession(root)
+  if (!s) return null
+  const dir = dirOf(root)
+  const f = (await cachedPlan(dir, s)).files.find((x) => x.path === path)
+  if (f?.marked) return f.marked[side]
+  try {
+    if (side !== 'result') return (await git.readBlob({ fs, dir, oid: side === 'theirs' ? s.theirs : s.ours, filepath: path })).blob
+    if (!f?.result) return null
+    return 'text' in f.result ? f.result.text : (await git.readBlob({ fs, dir, oid: f.result.oid })).blob
+  } catch {
+    return null
+  }
+}
+
+/** Records a choice for one conflict (null clears it). */
+export async function chooseInMerge(root: string, id: string, choice: MergeChoice | null): Promise<MergeSession | null> {
+  const s = await readSession(root)
+  if (!s) return null
+  if (choice === null) delete s.choices[id]
+  else s.choices[id] = choice
+  await writeSession(root, s)
+  return mergeSession(root)
+}
+
+/** Writes the merge with the choices made, then sends it to GitHub. */
+export async function finishMerge(root: string, user: GitHubUser): Promise<{ pushed: number }> {
+  const s = await readSession(root)
+  if (!s) throw new Error('There is no merge to finish')
+  const st = await status(root)
+  if (st.changes.length) throw new Error('Save or discard your changes first, then finish the merge')
+  const dir = dirOf(root)
+  if ((await headOid(dir)) !== s.ours) {
+    await writeSession(root, null)
+    throw new Error('This branch changed since the sync started. Sync again.')
+  }
+  await commitMerge(dir, s.branch, s.ours, s.theirs, s.choices, author(user), 'Merge changes from GitHub')
+  await writeSession(root, null)
+  const ahead = (await status(root)).ahead
+  if (ahead) await git.push({ fs, http, dir, remote: 'origin', ref: s.branch, onAuth })
+  return { pushed: ahead }
+}
+
+/** Cancels the merge: nothing was changed, so this only forgets the session. */
+export const cancelMerge = (root: string) => writeSession(root, null)
+
+// ---------- per-layer changes ----------
+
+/** What changed since the last saved version, per layer for design files. */
+export async function layerChanges(root: string): Promise<FileChanges[]> {
+  const st = await status(root)
+  if (st.repo !== 'own') return []
+  const out: FileChanges[] = []
+  for (const c of st.changes) {
+    if (!isLayerFile(c.path)) {
+      out.push({ path: c.path, kind: c.kind, layers: [] })
+      continue
+    }
+    const before = c.kind === 'added' ? null : await readAtHead(root, c.path)
+    const after = c.kind === 'deleted' ? null : await fs.promises.readFile(join(root, c.path), 'utf8').catch(() => null)
+    const name = /<title>([^<]*)<\/title>/i.exec(after ?? before ?? '')?.[1]?.trim()
+    out.push({ path: c.path, kind: c.kind, name, layers: diffLayers(before, after) })
+  }
+  return out
 }
 
 // ---------- branches ----------
@@ -203,6 +324,7 @@ async function requireClean(root: string, what: string) {
   const st = await status(root)
   if (st.repo !== 'own') throw new Error('This project isn’t a git repository')
   if (st.changes.length) throw new Error(`Save a version first, then ${what}`)
+  if (await readSession(root)) throw new Error(`Finish or cancel the merge first, then ${what}`)
 }
 
 /** Switch branch (a branch that's only on GitHub gets a local copy). Needs no unsaved changes. */
@@ -240,7 +362,7 @@ export async function publish(root: string, cloneUrl: string, user: GitHubUser):
   if (!top) await git.init({ fs, dir, defaultBranch: 'main' })
   await ensureGitignore(root)
   const st = await status(root)
-  if (st.changes.length) await commitAll(root, st.hasCommits ? 'Update design' : 'Start the design', user)
+  if (st.changes.length) await commitAll(root, st.hasCommits ? 'Update design' : 'Start the design', user, { ids: true })
   const remotes = await git.listRemotes({ fs, dir })
   if (remotes.some((r) => r.remote === 'origin')) await git.deleteRemote({ fs, dir, remote: 'origin' })
   await git.addRemote({ fs, dir, remote: 'origin', url: cloneUrl })

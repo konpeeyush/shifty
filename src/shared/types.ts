@@ -617,4 +617,84 @@ export interface GitState {
   ahead: number
   behind: number
 }
-export type SyncResult = { pulled: number; pushed: number } | { conflict: string[] }
+export type SyncResult = { pulled: number; pushed: number } | { conflict: MergeSession }
+
+/** One layer that changed between two versions of a design file (Changes, Compare, pull requests). */
+export interface LayerChange {
+  kind: 'added' | 'removed' | 'changed'
+  name: string
+  /** Layer names from the frame down to this layer */
+  path: string[]
+  /** Where it is: in the newer version ('after'), or for a removed layer in the older one */
+  selector: string
+  side: 'before' | 'after'
+  /** A changed layer's selector in the older version */
+  from?: string
+  id: string | null
+  /** Changed properties: style properties, attributes, and name / text / shape / moved / order / size / settings */
+  details: { prop: string; before: string | null; after: string | null }[]
+}
+
+/** A file's per-layer changes (design files) or just that it changed (anything else). */
+export interface FileChanges {
+  path: string
+  kind: ChangeKind
+  /** Frame or component name, for design files */
+  name?: string
+  layers: LayerChange[]
+}
+
+/** A conflict in a merge: both sides changed the same layer, value or file. */
+export interface MergeConflict {
+  /** Unique in the session: "<file>#<key>" */
+  id: string
+  file: string
+  kind: 'props' | 'deleted-by-them' | 'deleted-by-us' | 'move' | 'file' | 'value'
+  /** What it is about: a layer name, a token, a key path or the file */
+  title: string
+  path: string[]
+  /** For layers: data-mid of the layer in the previews (canvas://merge/…) */
+  mark?: string
+  /** props: each property both changed (or 'content' / 'text'); others have none */
+  props: { prop: string; base: string | null; ours: string | null; theirs: string | null }[]
+}
+
+/** 'ours' | 'theirs' for the whole conflict, or per property */
+export type MergeChoice = 'ours' | 'theirs' | Record<string, 'ours' | 'theirs'>
+
+/** A Sync that stopped on conflicts: resolved on the canvas, then finished (or cancelled). */
+export interface MergeSession {
+  branch: string
+  ours: string
+  theirs: string
+  /** Files changed on both sides (merged by layer); conflicts point into them */
+  files: { path: string; name?: string; conflicts: number; size?: { width: number; height: number } }[]
+  conflicts: MergeConflict[]
+  choices: Record<string, MergeChoice>
+}
+
+export interface PullRequestInfo {
+  number: number
+  title: string
+  url: string
+  state: 'open' | 'closed' | 'merged'
+  draft: boolean
+  base: string
+  head: string
+  author: string
+  avatarUrl?: string
+  /** Latest review per reviewer */
+  reviews: { login: string; avatarUrl: string; state: 'approved' | 'changes' | 'commented' | 'pending' }[]
+  /** Combined CI state of the head commit, when there are checks */
+  checks?: 'success' | 'failure' | 'pending'
+  comments: number
+  updatedAt: number
+}
+
+export interface PreviewInfo {
+  url: string
+  /** When the site was last published (ms), and from which version */
+  publishedAt?: number
+  commit?: string
+  status?: string
+}

@@ -571,6 +571,24 @@ export function App() {
     [page, artboards, select]
   )
 
+  /** Selects a layer (from Source control's Changes): its frame first, then the layer once the frame answers. */
+  const revealLayer = useCallback(
+    async (file: string, selector: string) => {
+      goToFile(file)
+      for (let i = 0; i < 20; i++) {
+        const node = await queryNode(file, selector)
+        if (node) {
+          const a = artboardsRef.current.find((x) => x.file === file)
+          if (a) select({ file, artboard: a.name, node })
+          return
+        }
+        await new Promise((r) => setTimeout(r, 150))
+      }
+    },
+    [goToFile, select]
+  )
+  const [changeMarks, setChangeMarks] = useState<Record<string, { selector: string; kind: 'added' | 'changed' }[]> | null>(null)
+
   const insertComponent = async (name: string) => {
     const t = await imageTarget()
     if (!t) return notify('Add a frame first, then insert components into it.')
@@ -1321,7 +1339,7 @@ export function App() {
             projectName={project.name}
             onCollapse={() => setLeftCollapsed(true)}
             theme={<ThemeList mode={themeMode} onMode={setThemeMode} />}
-            source={<SourceControl key={project.root} projectName={project.name} />}
+            source={<SourceControl key={project.root} projectName={project.name} onReveal={revealLayer} onMarks={setChangeMarks} onNotice={notify} />}
             account={() => <AccountButton />}
             assets={
               <AssetsPanel
@@ -1495,6 +1513,7 @@ export function App() {
               editing.insertNode(file, parent, index, html)
             }}
             showLinks={showLinks}
+            changeMarks={changeMarks}
             onToggleLinks={() => setShowLinks(!showLinks)}
             onPresent={() => present()}
             onLinkTo={(file) => setLink(selectionRef.current?.node?.link ? { 'data-link': file } : { 'data-link': file, 'data-transition': 'dissolve' })}

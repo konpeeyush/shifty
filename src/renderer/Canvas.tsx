@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { FRAME_PRESETS, type Artboard, type Comment, type DropTarget, type FramePreset, type Guides, type LinkInfo, type NodeStyles, type Project, type Rect, type Selection, type SizeMode, type Token } from '../shared/types'
 import { gridLines } from '../shared/grid'
-import { childLayout, dropTarget as findDropTarget, frameLinks, framePins, hitTest, marqueeNodes, nodeStyles, onFrameReady, parentSelector, previewAttr, queryNode, registerFrame, setFrameView, setFramesMoving, vectorGeom, vectorPartAt, vectorRoot, type PinResult } from './bridge'
+import { childLayout, dropTarget as findDropTarget, frameLinks, framePins, frameRects, hitTest, marqueeNodes, nodeStyles, onFrameReady, parentSelector, previewAttr, queryNode, registerFrame, setFrameView, setFramesMoving, vectorGeom, vectorPartAt, vectorRoot, type PinResult } from './bridge'
 import { apply, appendPen, attrsOf, closeSubpath, deletePoint, insertPoint, invert, mapShape, movePoint, multiply, nearestOnShape, openPathKey, otherEnd, pathBounds, penSegs, reverseSubpath, pointType, pointsOf, pencilSegs, roundCorners, simplifyPath, toPathSegs, prependMatrix, serializePath, shapeOf, togglePointType, translateShape, translateTransform, unapplyDelta, type PenPoint, type Pt, type Seg, type VShape } from './vector'
 import { indexFromPoint } from './placement'
 import { measure, snapBox, union, type GuideLine, type Measure } from './snapping'
@@ -172,6 +172,8 @@ interface Props {
   onCommentAt: (draft: { file: string; artboard: string; node: NodeInfo | null; fx: number; fy: number; wx: number; wy: number }) => void
   /** Pins whose layer moved: save the selector found now */
   onCommentsRefound: (patches: { id: string; patch: Partial<Comment> }[]) => void
+  /** Source control: layers changed since the last saved version, outlined on their frames */
+  changeMarks?: Record<string, { selector: string; kind: 'added' | 'changed' }[]> | null
   /** Popovers drawn over the canvas (comment composer / thread), in screen coordinates */
   renderOverlay?: (api: { toScreen: (wx: number, wy: number) => { x: number; y: number }; pins: Record<string, { x: number; y: number }> }) => React.ReactNode
 }
@@ -585,6 +587,32 @@ export function Canvas(props: Props) {
       off()
     }
   }, [showLinks, artboards])
+
+  // ---------- changed layers (Source control) ----------
+  const [changeBoxes, setChangeBoxes] = useState<Record<string, { rect: Rect; kind: string }[]>>({})
+  const changeMarks = props.changeMarks
+  useEffect(() => {
+    if (!changeMarks) return setChangeBoxes({})
+    let alive = true
+    const seq: Record<string, number> = {}
+    const load = (file: string) => {
+      const marks = changeMarks[file] ?? []
+      if (!marks.length) return setChangeBoxes((m) => (m[file] ? { ...m, [file]: [] } : m))
+      const n = (seq[file] = (seq[file] ?? 0) + 1)
+      frameRects(file, marks.map((x) => x.selector)).then((rects) => {
+        if (!alive || !rects || seq[file] !== n) return
+        const boxes = rects.flatMap((r, i) => (r && (r.width || r.height) ? [{ rect: r, kind: marks[i].kind }] : []))
+        setChangeBoxes((m) => ({ ...m, [file]: boxes }))
+      })
+    }
+    setChangeBoxes({})
+    for (const a of artboards) load(a.file)
+    const off = onFrameReady(load)
+    return () => {
+      alive = false
+      off()
+    }
+  }, [changeMarks, artboards])
 
   const bounds = useMemo(() => {
     if (!layout.length) return null
@@ -2496,6 +2524,13 @@ export function Canvas(props: Props) {
           )
         })}
 
+        {Object.entries(changeBoxes).flatMap(([file, boxes]) => {
+          const a = byFile.get(file)
+          if (!a) return []
+          return boxes.map((b, i) => (
+            <div key={`${file}#${i}`} className={`overlay change-mark ${b.kind} zb`} style={{ ...pos({ x: a.left + b.rect.x, y: a.top + b.rect.y, width: b.rect.width, height: b.rect.height }), ...zb(1.5) }} />
+          ))
+        })}
         {hoverBox && !(showLinks && onHotspot(hoverBox)) && (
           <div
             className="overlay hover zb"

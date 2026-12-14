@@ -76,6 +76,8 @@ export const vectorPartAt = (file: string, selector: string, x: number, y: numbe
 export const startTextEdit = (file: string, selector: string) => ask<boolean>(file, { dc: 'editText', selector })
 /** The container a layer dragged to artboard-local (x, y) would land in, ignoring the dragged layers. */
 export const dropTarget = (file: string, x: number, y: number, exclude: string[]) => ask<DropTarget>(file, { dc: 'drop', x, y, exclude })
+/** Where these layers are in a frame (null for one that isn't there), e.g. the changes Source control outlines. */
+export const frameRects = (file: string, selectors: string[]) => ask<(Rect | null)[]>(file, { dc: 'rects', selectors })
 /** Layers with a prototype link (data-link) in a frame. */
 export const frameLinks = (file: string) => ask<LinkInfo[]>(file, { dc: 'links' })
 export type PinResult = { id: string; rect: Rect | null; selector: string | null; path?: string; snippet?: string; found: boolean }

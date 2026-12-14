@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto'
 import { parse } from 'parse5'
 import type { DefaultTreeAdapterMap } from 'parse5'
 import { quietEdit } from './edits'
+import { carryIds, withNodeIds } from './layers'
 import { locate, parseStyle, setAttribute } from './patch'
 
 /**
@@ -11,6 +12,10 @@ import { locate, parseStyle, setAttribute } from './patch'
  * the agent (Ask bar, Copy node ID). Unlike the positional selector it stays on the element when
  * the file changes around it, so the agent can find it again (grep, or `canvas node <id>`).
  * Duplicates and pastes drop the attribute (patch.stripNodeIds), and so do exports.
+ *
+ * In a project linked to GitHub every layer gets an id on Save version (idsForSave), so a merge
+ * can pair the layers of two people's versions. Those ids are 6 characters (n + 5), so layers
+ * added on two machines don't collide; local projects keep the short ids, added on use.
  */
 
 type Element = DefaultTreeAdapterMap['element']
@@ -22,7 +27,7 @@ const attr = (el: Element, name: string) => el.attrs.find((a) => a.name === name
 const kids = (n: Node): Element[] => ('childNodes' in n ? (n.childNodes as Node[]) : []).filter(isElement)
 
 /** Design and component files of the project, relative and with forward slashes. */
-async function projectFiles(root: string): Promise<string[]> {
+export async function projectFiles(root: string): Promise<string[]> {
   const out: string[] = []
   const walk = async (dir: string) => {
     const entries = await fs.readdir(dir, { withFileTypes: true }).catch(() => [])
@@ -47,11 +52,43 @@ async function idCounts(root: string, files: string[]) {
   return counts
 }
 
-const newId = (taken: Map<string, number>) => {
+const newId = (taken: Map<string, number>, len = 4) => {
   for (;;) {
-    const id = 'n' + (parseInt(randomBytes(3).toString('hex'), 16) % 36 ** 4).toString(36).padStart(4, '0')
+    const id = 'n' + (parseInt(randomBytes(4).toString('hex'), 16) % 36 ** len).toString(36).padStart(len, '0')
     if (!taken.has(id)) return id
   }
+}
+
+/** Is the project linked to a remote repository (GitHub)? Read from .git/config: no git library here. */
+async function isLinked(root: string) {
+  const cfg = await fs.readFile(join(root, '.git', 'config'), 'utf8').catch(() => '')
+  return /\[remote "origin"\]/.test(cfg)
+}
+
+/** Design and component files that get node ids on Save version. */
+export const isLayerFile = (rel: string) => /^(design\/.+|components\/[^/]+)\.html?$/i.test(rel)
+
+/**
+ * Save version in a GitHub project: every layer of these files gets a node id (and a layer that
+ * repeats an id gets its own). Not an undo step: undo / redo snapshots get the same ids.
+ */
+export async function idsForSave(root: string, files: string[]): Promise<number> {
+  const all = await projectFiles(root)
+  const taken = await idCounts(root, all)
+  let added = 0
+  for (const file of files.filter(isLayerFile)) {
+    let withIds = ''
+    await quietEdit(root, file, (html) => {
+      withIds = withNodeIds(html, () => {
+        const id = newId(taken, 5)
+        taken.set(id, 1)
+        added++
+        return id
+      })
+      return withIds
+    }, (html) => (withIds ? carryIds(html, withIds) : html)).catch(() => undefined)
+  }
+  return added
 }
 
 /**
@@ -61,6 +98,7 @@ const newId = (taken: Map<string, number>) => {
 export async function ensureNodeIds(root: string, items: { file: string; selector: string }[]): Promise<(string | null)[]> {
   const files = await projectFiles(root)
   const counts = await idCounts(root, files)
+  const linked = await isLinked(root)
   const ids: (string | null)[] = items.map(() => null)
   const byFile = new Map<string, number[]>()
   items.forEach((it, i) => byFile.set(it.file, [...(byFile.get(it.file) ?? []), i]))
@@ -81,7 +119,7 @@ export async function ensureNodeIds(root: string, items: { file: string; selecto
           ids[i] = have
           continue
         }
-        const id = newId(counts)
+        const id = newId(counts, linked ? 5 : 4)
         counts.set(id, 1)
         out = setAttribute(out, items[i].selector, NODE_ATTR, id)
         ids[i] = id
