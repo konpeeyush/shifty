@@ -41,7 +41,7 @@ What changed in each version of Shifty. Downloads and upgrade notes are on the
 - **Edit HTML** in the Code section opens the layer's markup; Apply writes it back as one undo step.
 - With several layers selected, fields that differ show **Mixed**. The **+** beside a colour or size turns that value into a new token.
 
-### Vectors: icons and SVG shapes (#28, first part)
+### Vectors: icons and SVG shapes (#28)
 - **An SVG's shapes are layers.** An icon's paths (and the shapes of any inline SVG) are listed under it in the Layers panel. Double-click an icon to select the shape under the pointer; then a click picks its other shapes.
 - **Edit points.** Double-click a path, polygon or line (or press Enter, or use **Edit points** in the Inspector) to see its anchor points and bézier handles. Drag a point to reshape it; its handles move with it. Shift keeps the move straight, Delete removes a point, and Esc or Enter finishes. A drawn polygon or star opens its points directly.
 - **Add points.** While editing points, a dot follows the pointer along the outline; click to add a point there (and drag to place it). Curves are split where the point goes, so the shape keeps its look.
@@ -66,6 +66,10 @@ What changed in each version of Shifty. Downloads and upgrade notes are on the
 - **Simplify** redraws a path with fewer points and keeps its shape.
 - **Booleans.** Select two or more vectors or shapes and pick **Union**, **Subtract**, **Intersect** or **Exclude** in the Inspector (or press ⌥⇧U, ⌥⇧S, ⌥⇧I, ⌥⇧X). The result is one path, painted like the bottom-most shape; Subtract takes the others away from it. They're also in the Object menu and the right-click menu.
 - **Outline stroke (⌥⌘O).** Turns a stroke into a filled shape, with its caps, joins and dashes, so it scales like any other shape. A shape with a fill keeps it, with the outlined stroke on top. It's under Stroke in the Inspector and in the menus.
+- **Drop SVG files** onto a frame to get an inline SVG you can edit, not an image. Files over 200 KB still go in as an image.
+- **SVGs from design tools come in clean**, dropped or pasted: scripts and editor leftovers go, `<style>` rules move onto the shapes they style, and ids get a unique prefix, so two SVGs on one page never share a gradient by accident. A dropped file's layer is named after the file.
+- **SVG export of a vector** (an icon, a shape, a path) writes a plain SVG of the drawing instead of a web page wrapped in an SVG. Colours from `currentColor` and tokens are filled in, Shifty's own attributes are left out, and strokes aren't cut off at the edge.
+- **For your agent:** `canvas svg <file>` prints an SVG file cleaned for a page, and `canvas shape star --points 6` (or rect, ellipse, line, arrow, polygon) prints the markup the shape tools draw, so the shape controls work on it. Ask also says what a selected vector is, such as "star, 5 points" or "path in an SVG".
 
 ### Shapes (#29)
 - **Draw shapes by dragging.** Drag out a rectangle, ellipse, line, arrow, polygon or star, or click to place one at a default size. Shift draws a square or circle (and snaps lines to 45°), and Alt draws from the centre. The size shows while you draw.
