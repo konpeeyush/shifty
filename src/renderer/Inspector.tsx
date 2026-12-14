@@ -23,6 +23,8 @@ import {
   type Token,
   type Transition,
   type Trigger,
+  type EditOp,
+  type SvgInfo,
   type VectorPaint
 } from '../shared/types'
 import { DEFAULT_GRID, formatLayoutGrid } from '../shared/grid'
@@ -33,6 +35,8 @@ import { Icon } from './icons'
 import { Select, fitPopover } from './Select'
 import { Checkbox, ColorPicker, Slider } from './controls'
 import { PrototypePreview } from './PrototypePreview'
+import { gradientFill, gradientFrom, gradientMarkup, newGradientId } from './svgGradient'
+import { vectorRoot } from './bridge'
 import { DEFAULT_GRADIENT, fillsChanges, gradientCss, readFills, stopAt, type Fill, type GradientFill, type GradientKind, type ImageFill, type ImageFit } from './fills'
 import { cornerChanges, paddingChanges } from './cssBox'
 import { polygonPoints, starPoints } from './shapes'
@@ -68,6 +72,8 @@ interface Props {
   onAttrLive: (name: string, value: string | null, child?: string) => void
   /** Styles on other elements of the selected layer's frame (the shapes inside an SVG) */
   onStylesAt: (items: { selector: string; changes: Changes }[]) => void
+  /** Markup edits in the selected layer's frame, as one step (gradients in an SVG, swapping an icon) */
+  onOps: (ops: EditOp[]) => void
   /** Start editing the selected shape's points on the canvas */
   onEditPoints: () => void
   onAddShader: (preset: ShaderPreset) => void
@@ -478,29 +484,108 @@ function PointsControl({ onEditPoints }: { onEditPoints: () => void }) {
   )
 }
 
-function VectorPaintSection({ parts, tokens, onStyles, nonScaling }: { parts: VectorPaint[]; tokens: Token[]; onStyles: (items: { selector: string; changes: Changes }[]) => void; nonScaling: boolean }) {
-  const filled = parts.filter((p) => !unpainted(p.fill))
+const CAPS = [
+  { value: 'butt', label: 'Butt cap' },
+  { value: 'round', label: 'Round cap' },
+  { value: 'square', label: 'Square cap' }
+]
+const JOINS = [
+  { value: 'miter', label: 'Miter join' },
+  { value: 'round', label: 'Round join' },
+  { value: 'bevel', label: 'Bevel join' }
+]
+/** A dash pattern ("4px, 2px") as numbers. */
+const dashes = (v: string) => (v.match(/-?[\d.]+/g) ?? []).map(Number)
+const dashStyle = (v: string): 'solid' | 'dashed' | 'dotted' => {
+  const d = dashes(v)
+  return !d.length || d.every((n) => n === 0) ? 'solid' : d[0] === 0 ? 'dotted' : 'dashed'
+}
+
+/**
+ * Fill and Stroke of an SVG's shapes (or of one shape in it): colour or gradient, stroke width,
+ * caps, joins and dashes. `svg` is the <svg> a new gradient goes into.
+ */
+function VectorPaintSection({
+  parts,
+  tokens,
+  onStyles,
+  onOps,
+  svg,
+  nonScaling
+}: {
+  parts: VectorPaint[]
+  tokens: Token[]
+  onStyles: (items: { selector: string; changes: Changes }[]) => void
+  onOps: (ops: EditOp[]) => void
+  svg: string
+  nonScaling: boolean
+}) {
+  const filled = parts.filter((p) => !unpainted(p.fill) || !!p.gradient)
   const stroked = parts.filter((p) => !unpainted(p.stroke))
   const each = (list: VectorPaint[], changes: Changes) => onStyles(list.map((p) => ({ selector: p.selector, changes })))
   const own = (v: string) => (v && v !== 'currentColor' && v !== 'currentcolor' ? v : undefined)
   const width = stroked.length ? stroked[0].strokeWidth : 0
+  const grad = filled[0]?.gradient
+  const scaling: Changes = nonScaling ? { 'vector-effect': 'non-scaling-stroke' } : {}
+  /** Writes a gradient fill: in place when it is one of ours used only here, else as a new one. */
+  const setGradient = (f: GradientFill) => {
+    const mine = !!grad && grad.id.startsWith('sg-') && grad.uses <= filled.length
+    if (mine && grad) return onOps([{ kind: 'replace', selector: grad.selector, html: gradientMarkup(grad.id, f) }])
+    const id = newGradientId()
+    onOps([
+      { kind: 'append', selector: svg, html: `<defs>${gradientMarkup(id, f)}</defs>` },
+      ...filled.map((p) => ({ kind: 'style' as const, selector: p.selector, changes: { fill: `url(#${id})` } }))
+    ])
+  }
+  /** Back to one colour (the first stop); a gradient of ours that nothing else uses goes away. */
+  const toSolid = (g: NonNullable<typeof grad>) => {
+    const color = gradientFill(g).stops[0].color
+    const mine = g.id.startsWith('sg-') && g.uses <= filled.length
+    onOps([
+      ...filled.map((p) => ({ kind: 'style' as const, selector: p.selector, changes: { fill: color } })),
+      ...(mine ? [{ kind: 'remove' as const, selector: g.defs ?? g.selector }] : [])
+    ])
+  }
+  const style = stroked.length ? dashStyle(stroked[0].dasharray) : 'solid'
+  const [dash, gap] = stroked.length ? dashes(stroked[0].dasharray) : []
+  const setStyle = (v: 'solid' | 'dashed' | 'dotted') => {
+    const w = Math.max(1, width)
+    if (v === 'solid') each(stroked, { 'stroke-dasharray': null })
+    else if (v === 'dashed') each(stroked, { 'stroke-dasharray': `${r1(w * 3)} ${r1(w * 2)}` })
+    else each(stroked, { 'stroke-dasharray': `0 ${r1(w * 2)}`, 'stroke-linecap': 'round' })
+  }
   return (
     <>
       <Section title="Fill" open={filled.length > 0} onAdd={() => each(parts, { fill: '#000000' })} onRemove={() => each(filled, { fill: 'none' })}>
         {filled.length > 0 && (
-          <ColorField
-            raw={own(filled[0].ownFill)}
-            computed={filled[0].fill}
-            mixed={filled.some((p) => p.fill !== filled[0].fill)}
-            tokens={tokens}
-            onCommit={(v) => each(filled, { fill: v })}
-          />
+          <>
+            <Select<'solid' | 'gradient'>
+              className="full"
+              value={grad ? 'gradient' : 'solid'}
+              onChange={(v) => (v === 'gradient' ? setGradient(gradientFrom(filled[0].fill)) : grad && toSolid(grad))}
+              options={[
+                { value: 'solid', label: 'Solid' },
+                { value: 'gradient', label: 'Gradient' }
+              ]}
+            />
+            {grad ? (
+              <GradientEditor fill={gradientFill(grad)} tokens={tokens} kinds={['linear', 'radial']} onChange={setGradient} />
+            ) : (
+              <ColorField
+                raw={own(filled[0].ownFill)}
+                computed={filled[0].fill}
+                mixed={filled.some((p) => p.fill !== filled[0].fill)}
+                tokens={tokens}
+                onCommit={(v) => each(filled, { fill: v })}
+              />
+            )}
+          </>
         )}
       </Section>
       <Section
         title="Stroke"
         open={stroked.length > 0}
-        onAdd={() => each(parts, { stroke: '#000000', 'stroke-width': '1', ...(nonScaling ? { 'vector-effect': 'non-scaling-stroke' } : {}) })}
+        onAdd={() => each(parts, { stroke: '#000000', 'stroke-width': '1', ...scaling })}
         onRemove={() => each(stroked, { stroke: 'none' })}
       >
         {stroked.length > 0 && (
@@ -512,20 +597,131 @@ function VectorPaintSection({ parts, tokens, onStyles, nonScaling }: { parts: Ve
               tokens={tokens}
               onCommit={(v) => each(stroked, { stroke: v })}
             />
-            <div className="stroke-row vector">
+            <div className="grid2">
               <Num
                 label={<Icon name="strokeWidth" size={12} />}
                 title="Stroke width"
                 value={r1(width)}
                 min={0}
                 mixed={stroked.some((p) => p.strokeWidth !== width)}
-                onCommit={(v) => each(stroked, { 'stroke-width': v === null ? null : String(num(v)), ...(nonScaling ? { 'vector-effect': 'non-scaling-stroke' } : {}) })}
+                onCommit={(v) => each(stroked, { 'stroke-width': v === null ? null : String(num(v)), ...scaling })}
               />
+              <Select<'solid' | 'dashed' | 'dotted'>
+                value={style}
+                onChange={setStyle}
+                options={[
+                  { value: 'solid', label: 'Solid' },
+                  { value: 'dashed', label: 'Dashed' },
+                  { value: 'dotted', label: 'Dotted' }
+                ]}
+              />
+            </div>
+            {style !== 'solid' && (
+              <div className="grid2">
+                {style === 'dashed' && <Num label="Dash" value={r1(dash ?? 0)} min={0} unit="" onCommit={(v) => each(stroked, { 'stroke-dasharray': `${r1(num(v))} ${r1(gap ?? dash ?? 1)}` })} />}
+                <Num label="Gap" value={r1(gap ?? 0)} min={0} unit="" onCommit={(v) => each(stroked, { 'stroke-dasharray': `${style === 'dotted' ? 0 : r1(dash ?? 1)} ${r1(num(v))}` })} />
+                {style === 'dotted' && <span />}
+              </div>
+            )}
+            <div className="grid2">
+              <Select className="full" value={stroked[0].linecap} onChange={(v) => each(stroked, { 'stroke-linecap': v })} options={CAPS} />
+              <Select className="full" value={stroked[0].linejoin} onChange={(v) => each(stroked, { 'stroke-linejoin': v })} options={JOINS} />
             </div>
           </>
         )}
       </Section>
     </>
+  )
+}
+
+const FITS = [
+  { value: '', label: 'Fit' },
+  { value: 'xMidYMid slice', label: 'Fill' },
+  { value: 'none', label: 'Stretch' }
+]
+
+/** An <svg>'s viewBox (which part of its drawing it shows) and how that fits its box. */
+function ViewBoxSection({ info, onAttr }: { info: SvgInfo; onAttr: (name: string, value: string | null) => void }) {
+  const vb = (info.viewBox ?? '').split(/[\s,]+/).filter(Boolean).map(Number)
+  const [x = 0, y = 0, w = 0, h = 0] = vb.length === 4 ? vb : []
+  const set = (i: number, v: number) => {
+    const next = [x, y, w, h]
+    next[i] = v
+    onAttr('viewBox', next.map(r1).join(' '))
+  }
+  const par = info.par && info.par !== 'xMidYMid meet' && info.par !== 'xMidYMid' ? info.par : ''
+  return (
+    <Section title="View box" open={vb.length === 4}>
+      <div className="grid4">
+        <Num label="X" value={r1(x)} unit="" onCommit={(v) => set(0, num(v))} />
+        <Num label="Y" value={r1(y)} unit="" onCommit={(v) => set(1, num(v))} />
+        <Num label="W" value={r1(w)} unit="" min={0} onCommit={(v) => set(2, num(v))} />
+        <Num label="H" value={r1(h)} unit="" min={0} onCommit={(v) => set(3, num(v))} />
+      </div>
+      <div className="grid2">
+        <Select className="full" value={FITS.some((f) => f.value === par) ? par : ''} onChange={(v) => onAttr('preserveAspectRatio', v || null)} options={FITS} />
+        <button
+          className="btn ghost"
+          title="Show exactly what the SVG draws"
+          disabled={!info.bbox || !info.bbox.width || !info.bbox.height}
+          onClick={() => info.bbox && onAttr('viewBox', [info.bbox.x, info.bbox.y, info.bbox.width, info.bbox.height].map(r1).join(' '))}
+        >
+          Fit to content
+        </button>
+      </div>
+    </Section>
+  )
+}
+
+/** Replaces an icon with another one from the project's icon set, keeping its size, colour and stroke. */
+function SwapIcon({ parts, onSwap }: { parts: VectorPaint[]; onSwap: (name: string, svg: string) => void }) {
+  const [open, setOpen] = useState(false)
+  const [query, setQuery] = useState('')
+  const [set, setSet] = useState<string | null>(null)
+  const [results, setResults] = useState<{ name: string; svg: string }[]>([])
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    if (!set) window.api.projectIconSet().then(setSet)
+    const close = (e: PointerEvent) => !ref.current?.contains(e.target as Node) && setOpen(false)
+    window.addEventListener('pointerdown', close)
+    return () => window.removeEventListener('pointerdown', close)
+  }, [open, set])
+  useEffect(() => {
+    if (!open || !set) return
+    const t = window.setTimeout(async () => setResults(await window.api.searchIcons(set, query, 48)), query ? 120 : 0)
+    return () => window.clearTimeout(t)
+  }, [open, set, query])
+  const pick = async (name: string) => {
+    if (!set) return
+    // Keep the stroke the icon has now (its own colour and width, when its shapes set them).
+    const stroked = parts.find((p) => !unpainted(p.stroke))
+    const width = stroked && (parseFloat(stroked.ownStrokeWidth) || stroked.strokeWidth)
+    const color = stroked && stroked.ownStroke && !/currentcolor/i.test(stroked.ownStroke) ? stroked.ownStroke : undefined
+    const svg = await window.api.iconSvg(set, name, { stroke: width || undefined, color })
+    if (svg) onSwap(name, svg)
+    setOpen(false)
+  }
+  return (
+    <div className="swap-icon" ref={ref}>
+      <button className="btn ghost full" onClick={() => setOpen((o) => !o)}>
+        <Icon name="refresh" size={13} /> Swap icon
+      </button>
+      {open && (
+        <div className="menu swap-icon-menu">
+          <label className="icon-search">
+            <Icon name="search" size={13} />
+            <input autoFocus placeholder="Search icons" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && setOpen(false)} />
+          </label>
+          <div className="swap-icon-grid">
+            {results.map((r) => (
+              <button key={r.name} className="swap-icon-cell" title={r.name} onClick={() => pick(r.name)} dangerouslySetInnerHTML={{ __html: r.svg }} />
+            ))}
+            {!results.length && <div className="hint">No icons match.</div>}
+          </div>
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -1043,14 +1239,14 @@ function StopColor({ color, tokens, onChange }: { color: string; tokens: Token[]
   )
 }
 
-function GradientEditor({ fill, tokens, onChange }: { fill: GradientFill; tokens: Token[]; onChange: (f: GradientFill) => void }) {
+function GradientEditor({ fill, tokens, onChange, kinds }: { fill: GradientFill; tokens: Token[]; onChange: (f: GradientFill) => void; kinds?: GradientKind[] }) {
   const stops = fill.stops
   const setStop = (i: number, patch: Partial<{ color: string; at: number | null }>) =>
     onChange({ ...fill, stops: stops.map((s, k) => (k === i ? { ...s, ...patch } : s)) })
   return (
     <div className="fill-editor">
       <div className="grid2">
-        <Select<GradientKind> value={fill.kind} onChange={(kind) => onChange({ ...fill, kind, shape: '' })} options={(Object.keys(KIND_LABEL) as GradientKind[]).map((k) => ({ value: k, label: KIND_LABEL[k] }))} />
+        <Select<GradientKind> value={fill.kind} onChange={(kind) => onChange({ ...fill, kind, shape: '' })} options={(kinds ?? (Object.keys(KIND_LABEL) as GradientKind[])).map((k) => ({ value: k, label: KIND_LABEL[k] }))} />
         {fill.kind !== 'radial' && <Num label={<Icon name="rotate" size={12} />} title="Angle" value={fill.angle} unit="" onCommit={(v) => onChange({ ...fill, angle: Math.round(num(v)) % 360 })} />}
       </div>
       <div className="gradient-bar" style={{ background: gradientCss({ ...fill, kind: 'linear', angle: 90, shape: '' }) }}>
@@ -1583,7 +1779,7 @@ export function Inspector(props: Props) {
               <PointsControl onEditPoints={props.onEditPoints} />
             </Section>
           )}
-          {styles.vector && <VectorPaintSection parts={styles.vector} tokens={tokens} onStyles={props.onStylesAt} nonScaling={false} />}
+          {styles.vector && <VectorPaintSection parts={styles.vector} tokens={tokens} onStyles={props.onStylesAt} onOps={props.onOps} svg={vectorRoot(node.selector)} nonScaling={false} />}
           <Section title="Layer">
             <div className="grid2">
               <Num label={<Icon name="opacity" size={12} />} title="Opacity" mixed={mx('opacity')} value={r1(num(c.opacity) * 100)} unit="%" min={0} max={100} onCommit={(v) => set({ opacity: v === null || num(v) >= 100 ? null : String(num(v) / 100) })} />
@@ -1941,6 +2137,22 @@ export function Inspector(props: Props) {
         <ShapeSection kind={svgShape} data={styles.data} inline={inline} computed={c} tokens={tokens} onStyle={set} onAttr={props.onAttrLive} />
       )}
 
+      {/* An icon (a 24-unit drawing, as the icon sets make them) can be swapped for another. */}
+      {vectorSvg && !svgShape && count === 1 && styles.vector && /^0[\s,]+0[\s,]+24[\s,]+24$/.test(styles.svg?.viewBox ?? '') && (
+        <Section title="Icon">
+          <SwapIcon
+            parts={styles.vector}
+            onSwap={(name, svg) => {
+              const inner = svg.slice(svg.indexOf('>') + 1, svg.lastIndexOf('</svg>'))
+              const ops: EditOp[] = [{ kind: 'text', selector: node.selector, html: inner }]
+              // An icon still named after its icon takes the new icon's name.
+              if (/^[a-z0-9]+(-[a-z0-9]+)*$/.test(node.name)) ops.push({ kind: 'attr', selector: node.selector, name: 'layer-name', value: name })
+              props.onOps(ops)
+            }}
+          />
+        </Section>
+      )}
+
       {/* An SVG with one shape edits that shape's points (e.g. a path drawn with the pen). */}
       {vectorSvg && node.vectorEditable && count === 1 && styles.data.shape !== 'arrow' && (
         <Section title="Points">
@@ -1949,8 +2161,10 @@ export function Inspector(props: Props) {
       )}
 
       {vectorSvg && styles.vector && styles.data.shape !== 'arrow' && (
-        <VectorPaintSection parts={styles.vector} tokens={tokens} onStyles={props.onStylesAt} nonScaling={!!svgShape} />
+        <VectorPaintSection parts={styles.vector} tokens={tokens} onStyles={props.onStylesAt} onOps={props.onOps} svg={node.selector} nonScaling={!!svgShape} />
       )}
+
+      {vectorSvg && !svgShape && count === 1 && styles.svg && <ViewBoxSection info={styles.svg} onAttr={(n, v) => props.onAttrLive(n, v)} />}
 
       {/* On an SVG, the CSS background and border are kept apart from the shapes' fill and stroke. */}
       {(!vectorSvg || hasFill || !!styles.shaderChild) && <Section

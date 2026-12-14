@@ -375,6 +375,42 @@ export interface VectorPaint {
   ownFill: string
   ownStroke: string
   ownStrokeWidth: string
+  /** Computed stroke-linecap / stroke-linejoin, dash pattern ('' when solid) and dash offset */
+  linecap: string
+  linejoin: string
+  dasharray: string
+  dashoffset: number
+  /** The gradient the fill points at (url(#id)), when it is one */
+  gradient?: SvgGradient
+}
+
+/** A <linearGradient> / <radialGradient> a shape is filled with. */
+export interface SvgGradient {
+  id: string
+  selector: string
+  kind: 'linear' | 'radial'
+  /** gradientUnits="userSpaceOnUse" (coordinates in the drawing's units, not the shape's box) */
+  userSpace: boolean
+  x1: number
+  y1: number
+  x2: number
+  y2: number
+  cx: number
+  cy: number
+  r: number
+  /** at: 0–100 */
+  stops: { at: number; color: string; opacity: number }[]
+  /** Elements in the document that use it */
+  uses: number
+  /** The <defs> holding only this gradient, if so */
+  defs?: string
+}
+
+/** An <svg>'s viewBox, preserveAspectRatio and the box of what it draws (its units). */
+export interface SvgInfo {
+  viewBox: string | null
+  par: string | null
+  bbox: { x: number; y: number; width: number; height: number } | null
 }
 
 /** A shape's geometry for point editing (see vectorGeom in the inspector script). */
@@ -409,6 +445,8 @@ export interface NodeStyles {
   attrs: Record<string, string>
   /** An SVG or a shape in one: the paint of each shape it draws (Fill / Stroke change these) */
   vector?: VectorPaint[]
+  /** An <svg>: its viewBox and what it draws */
+  svg?: SvgInfo
   /** Multi-selection: style properties (computed or authored) whose values differ between the layers */
   mixed?: string[]
 }

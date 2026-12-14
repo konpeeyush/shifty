@@ -3635,3 +3635,11 @@ span.swatch { cursor: inherit; }
 .vpoint.ghost { border-radius: 50%; background: var(--accent); border-color: #fff; pointer-events: none; }
 /* Points of a path being drawn with the pen don't take the clicks that add the next ones */
 .vpoint.pen { pointer-events: none; }
+/* Swap icon: a searchable grid of the project's icons */
+.swap-icon { position: relative; }
+.swap-icon-menu { position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 30; padding: 8px; display: flex; flex-direction: column; gap: 8px; }
+.swap-icon-menu .icon-search { margin: 0; }
+.swap-icon-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 2px; max-height: 220px; overflow: auto; }
+.swap-icon-cell { aspect-ratio: 1; display: grid; place-items: center; border: 0; border-radius: 6px; background: transparent; color: var(--text); }
+.swap-icon-cell:hover { background: #ffffff14; }
+.swap-icon-cell svg { width: 18px; height: 18px; }

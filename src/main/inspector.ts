@@ -65,6 +65,36 @@ export const INSPECTOR_JS = String.raw`
     else if (tag === 'line') g.line = [num(t.x1.baseVal.value), num(t.y1.baseVal.value), num(t.x2.baseVal.value), num(t.y2.baseVal.value)];
     return g;
   };
+  /**
+   * A fill of url(#id) pointing at a linear or radial gradient: its kind, direction, stops and how
+   * many elements in the document use it (a shared gradient isn't edited in place).
+   */
+  const gradientOf = (fill) => {
+    const m = /url\(["']?#([^"')]+)["']?\)/.exec(fill || '');
+    const g = m && document.getElementById(m[1]);
+    const tag = g && g.tagName.toLowerCase();
+    if (!g || (tag !== 'lineargradient' && tag !== 'radialgradient')) return undefined;
+    const a = (n, d) => { const v = g.getAttribute(n); if (v === null || v === '') return d; return /%$/.test(v) ? parseFloat(v) / 100 : parseFloat(v); };
+    const stops = Array.prototype.map.call(g.querySelectorAll('stop'), (st) => {
+      const cs = getComputedStyle(st);
+      const off = st.getAttribute('offset') || '0';
+      return { at: Math.round((/%$/.test(off) ? parseFloat(off) : parseFloat(off) * 100) * 10) / 10, color: cs.stopColor, opacity: parseFloat(cs.stopOpacity) };
+    });
+    let uses = 0;
+    const ref = '#' + m[1];
+    document.querySelectorAll('[fill], [style*="fill"], [stroke], [style*="stroke"]').forEach((e) => {
+      const f = (e.getAttribute('fill') || '') + (e.getAttribute('stroke') || '') + (e.getAttribute('style') || '');
+      if (f.indexOf(ref + ')') >= 0 || f.indexOf(ref + '"') >= 0 || f.indexOf(ref + "'") >= 0) uses++;
+    });
+    return {
+      id: m[1], selector: selectorOf(g), kind: tag === 'lineargradient' ? 'linear' : 'radial',
+      userSpace: g.getAttribute('gradientUnits') === 'userSpaceOnUse',
+      x1: a('x1', 0), y1: a('y1', 0), x2: a('x2', 1), y2: a('y2', 0), cx: a('cx', 0.5), cy: a('cy', 0.5), r: a('r', 0.5),
+      stops: stops, uses: uses,
+      // The <defs> it is alone in (removed with it)
+      defs: g.parentElement && g.parentElement.tagName.toLowerCase() === 'defs' && g.parentElement.children.length === 1 ? selectorOf(g.parentElement) : undefined
+    };
+  };
   /** The shape (not a group) inside an SVG under a document point: a painted hit first, else the smallest box around it. */
   const partAt = (root, x, y) => {
     const painted = document.elementsFromPoint(x - scrollX, y - scrollY).find((e) => e !== root && root.contains(e) && isVectorPart(e) && e.tagName.toLowerCase() !== 'g');
@@ -405,11 +435,24 @@ export const INSPECTOR_JS = String.raw`
       ? (tagName === 'svg' || tagName === 'g' ? vectorParts(el) : [el]).filter((p) => p.tagName.toLowerCase() !== 'g').slice(0, 200).map((p) => {
           const ps = getComputedStyle(p);
           const own = (n) => p.style.getPropertyValue(n) || p.getAttribute(n) || '';
-          return { selector: selectorOf(p), fill: ps.fill, stroke: ps.stroke, strokeWidth: parseFloat(ps.strokeWidth) || 0, ownFill: own('fill'), ownStroke: own('stroke'), ownStrokeWidth: own('stroke-width') };
+          return {
+            selector: selectorOf(p), fill: ps.fill, stroke: ps.stroke, strokeWidth: parseFloat(ps.strokeWidth) || 0,
+            ownFill: own('fill'), ownStroke: own('stroke'), ownStrokeWidth: own('stroke-width'),
+            linecap: ps.strokeLinecap, linejoin: ps.strokeLinejoin,
+            dasharray: ps.strokeDasharray === 'none' ? '' : ps.strokeDasharray, dashoffset: parseFloat(ps.strokeDashoffset) || 0,
+            gradient: gradientOf(ps.fill)
+          };
         })
       : undefined;
+    // An <svg>: how its drawing maps to its box, and the box of what it draws (Fit to content).
+    let svgInfo;
+    if (tagName === 'svg') {
+      let bbox = null;
+      try { const b = el.getBBox(); bbox = { x: num(b.x), y: num(b.y), width: num(b.width), height: num(b.height) }; } catch (e) { bbox = null; }
+      svgInfo = { viewBox: el.getAttribute('viewBox'), par: el.getAttribute('preserveAspectRatio'), bbox: bbox };
+    }
     return {
-      vector,
+      vector, svg: svgInfo,
       data, attrs, shaderChild: shader ? selectorOf(shader) : null,
       inline, computed, isText: isText(el), colors: Array.from(seen).slice(0, 12),
       parent: { display: ps ? ps.display : 'block', flexDirection: ps ? ps.flexDirection : 'row', rect: p && p !== document.body ? rectOf(p) : null }

@@ -260,6 +260,17 @@ export function useEditing({ project, selection, selections, select, selectMany,
     [queueAttr, refreshStyles]
   )
 
+  /** Edits that change the markup (e.g. a gradient added to an SVG's defs) as one step; the frame refreshes. */
+  const applyOps = useCallback(
+    async (file: string, ops: EditOp[]) => {
+      flush(file)
+      const ok = await apply(file, ops)
+      refreshStyles()
+      return ok
+    },
+    [apply, flush, refreshStyles]
+  )
+
   /** Several attributes of one element (e.g. a shape's edited points): preview now, write soon. */
   const editAttrsAt = useCallback(
     (file: string, selector: string, attrs: Record<string, string | null>) => {
@@ -1056,6 +1067,7 @@ export function useEditing({ project, selection, selections, select, selectMany,
     editAttrs,
     editAttrLive,
     editAttrsAt,
+    applyOps,
     isOwnCopy,
     copyHtml,
     addShader,
