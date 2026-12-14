@@ -3,7 +3,7 @@ import { FRAME_PRESETS, type FramePreset } from '../shared/types'
 import { Icon, type IconName } from './icons'
 import { SHAPES, type ShapeKind } from './shapes'
 
-export type Tool = 'move' | 'scale' | 'hand' | 'frame' | ShapeKind | 'text' | 'comment'
+export type Tool = 'move' | 'scale' | 'hand' | 'frame' | ShapeKind | 'pen' | 'text' | 'comment'
 /** Tools that draw something by dragging (a click drops a default size). */
 export const DRAW_TOOLS: Tool[] = ['rect', 'ellipse', 'line', 'arrow', 'polygon', 'star', 'text']
 export const isShapeTool = (t: Tool): t is ShapeKind => SHAPES.some((s) => s.kind === t)
@@ -15,6 +15,7 @@ const TOOL_ICON: Partial<Record<Tool, IconName>> = {
   arrow: 'arrowTool',
   polygon: 'polygonTool',
   star: 'starTool',
+  pen: 'penTool',
   text: 'textTool'
 }
 
@@ -151,6 +152,7 @@ export function Toolbar({ tool, onTool, preset, onPreset, onImage, openComments 
           </div>
         )}
       </div>
+      {btn('pen', 'Pen — click for corners, drag for curves', 'P')}
       {btn('text', 'Text', 'T')}
       <button className="tool" onClick={onImage} title="Image (⇧⌘K) — also drop or paste images">
         <Icon name="imageTool" size={18} />

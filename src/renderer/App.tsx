@@ -8,6 +8,7 @@ import {
   type FramePreset,
   type Page,
   type Project,
+  type Rect,
   type ProjectStatus,
   type Selection,
   type NodeInfo,
@@ -38,7 +39,7 @@ import { agentInfo, useAgentTarget } from './agents'
 import { WhatsNewButton, WhatsNewDialog, whatsNewUnseen } from './WhatsNew'
 import { useFrameAgents } from './agentActivity'
 import { placeAt, isContainer, indexFromPoint } from './placement'
-import { shapeHtml, type ShapeKind } from './shapes'
+import { pathHtml, shapeHtml, type ShapeKind } from './shapes'
 import { looksLikeSvg, svgToLayers } from './svgImport'
 import { AssetsPanel } from './AssetsPanel'
 import { parentSelector as parentOf } from './bridge'
@@ -371,6 +372,21 @@ export function App() {
           ? `<div layer-name="Text" style="${place}${d.width ? `width: ${Math.round(d.width)}px; ` : ''}font-size: 16px;">Text</div>`
           : shapeHtml(t, d.width, d.height, place, d.angle)
       editing.insertNode(file, target.parent, index, html, t === 'text')
+    },
+    [editing]
+  )
+
+  /** A path drawn with the pen becomes a vector layer where its first point was placed. */
+  const placePath = useCallback(
+    async (file: string, d: string, box: Rect, first: { x: number; y: number }) => {
+      setTool('move')
+      const target = await dropTarget(file, first.x, first.y, [])
+      if (!target) return
+      const r2 = (n: number) => Math.round(n * 100) / 100
+      const flow = target.flex
+      const place = flow ? 'flex-shrink: 0; ' : `position: absolute; left: ${r2(box.x - target.cb.x)}px; top: ${r2(box.y - target.cb.y)}px; `
+      const index = flow ? indexFromPoint({ direction: target.direction, items: target.items }, first.x, first.y) : target.items.length
+      editing.insertNode(file, target.parent, index, pathHtml(d, box.width, box.height, place))
     },
     [editing]
   )
@@ -772,6 +788,7 @@ export function App() {
       else if (k === 't') setTool('text')
       else if (k === 'v') setTool('move')
       else if (k === 'k') setTool('scale')
+      else if (k === 'p') setTool('pen')
       else if (k === 'h') setTool('hand')
       else if (k === 'f' || k === 'a') setTool('frame')
       else if (e.key === 'Escape') {
@@ -1366,6 +1383,8 @@ export function App() {
             onContextMenu={openMenu}
             onAddFrame={createFrame}
             onPlace={placeTool}
+            onPlacePath={placePath}
+            onTool={setTool}
             onVectorAttrs={editing.editAttrsAt}
             onNotice={notify}
             onDropFiles={async (paths, file, node, x, y) => {
