@@ -626,7 +626,7 @@ Progress:
   in `.canvas/merge.json` until Finish merge (a commit with both parents) or Cancel. Tests: 42 merge
   checks, 318 fuzz merges on template frames, 11 git-level checks, and in the app against a local
   git server (one real conflict resolved, merge commit pushed; a clean merge).
-  Diff view reworked after review (2026-12-14): every visual diff (Changes, Resolve) is
+  Diff view reworked after review (2026-12-14): every visual diff (Changes, Compare, Resolve) is
   one full frame with a before/after slider (`DiffStage` in LayerList.tsx); the layer list (or the
   conflict cards) zooms both sides to a layer, the frames answer `{dc:'focusAsk'}` (`?measure=1`)
   so picking a layer doesn't reload them; −, +, Fit, scroll pans, pinch / ⌘-scroll zooms. Image
@@ -634,8 +634,15 @@ Progress:
   in Changes. Identical changes on alike layers fold into one line (×N, `groupChanges`). Text
   conflicts show the text without markup. The watcher now also reports `assets/`. Use cases
   tested on a copy of anpel-design with screenshots: `../shifty-review/issue-32/sheet.html`.
-- [ ] Next: phases 5 and 6 of #32 (branches and pull requests, Publish preview; branches
-  `branch-compare-pr` and `publish-preview`), then merge the #32 PRs and release 1.5.0. #28 is done: its last part
+- [x] Phase 5, branches and pull requests (issue #32, built 2026-12-14; branch `branch-compare-pr`). Branch
+  menu → Compare branches… (side by side on the canvas, per-layer list, "How they differ" or
+  "What <branch> changed" since it split off). Source control shows the branch's pull request
+  (state, checks, reviewers with their verdicts, comments, Open on GitHub, Compare) or offers Open
+  pull request: title, target branch, description with the changed frames and layers, draft;
+  pushes the branch first. Checked read-only against real GitHub data (a merged and an open PR);
+  no PR was created.
+- [ ] Next: phase 6 of #32 (Publish preview, branch `publish-preview`), then merge the #32 PRs
+  and release 1.5.0. #28 is done: its last part
   merged in PR #43 (2026-12-14), which closed the issue.
   #29 (shapes) merged in PR #39.
 - [ ] Editing and performance issues filed 2026-12-11 (from testing shaders in the example project):
