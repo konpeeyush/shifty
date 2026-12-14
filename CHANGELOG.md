@@ -54,6 +54,11 @@ What changed in each version of Shifty. Downloads and upgrade notes are on the
 - **Corner and smooth points.** Double-click a point, or use **Corner** / **Smooth** in the Inspector, to switch it. A smooth point gets handles on one line; dragging one handle turns the other with it, and ⌥-drag moves a handle on its own. Handles that sit on their point are hidden.
 - **Move and resize a shape inside an SVG** by dragging it or its corners. The edit goes into the shape's own points, so the file stays plain SVG.
 - **Fill and Stroke change the drawing.** For an icon or a shape inside an SVG, the Inspector's Fill and Stroke set the shapes' own fill, stroke colour and stroke width, even when each path sets its own `stroke`. The CSS background and border of an `<svg>` are listed separately, as Background and Border.
+- **Stroke caps, joins and dashes for vectors.** An icon's or shape's Stroke now has Solid, Dashed or Dotted (with Dash and Gap lengths), and Butt, Round or Square caps and Miter, Round or Bevel joins.
+- **Gradient fills on SVG shapes.** Switch a shape's Fill to Gradient for a linear or radial gradient with any number of stops. The gradient is written into the SVG itself, and going back to Solid removes it again.
+- **View box** for an SVG: set its X, Y, width and height, choose Fit, Fill or Stretch for how the drawing sits in its box, or **Fit to content** to crop the view box to the drawing.
+- **Swap icon.** Select an icon and pick **Swap icon** to search your project's icon set and replace it; the new icon keeps the stroke width and colour.
+- Fixed: SVG elements written in mixed case, like `linearGradient`, couldn't be changed or removed from the Inspector.
 
 ### Shapes (#29)
 - **Draw shapes by dragging.** Drag out a rectangle, ellipse, line, arrow, polygon or star, or click to place one at a default size. Shift draws a square or circle (and snaps lines to 45°), and Alt draws from the centre. The size shows while you draw.

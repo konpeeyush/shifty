@@ -611,9 +611,9 @@ Progress:
 - [x] Release 1.4.0 (2026-12-06, published): PRs #30 and #31 merged into main (rebase). CHANGELOG 1.4.0 entry
   (also what the What's new modal shows). Tag v1.4.0 runs the Release workflow (draft release);
   then add the release notes and publish.
-- [ ] Next: phase 3 (node ids on Save version, per-layer diff and merge, conflicts on the canvas),
-  phase 5 (compare branches, open a PR), phase 6 (Pages preview), tracked together in issue #32.
-  Also issue #28 (vector editing, in progress); #29 (shapes) merged in PR #39.
+- [x] GitHub collaboration phases 3, 5 and 6 (issue #32): dropped on 2026-12-14, issue closed as not
+  planned; that approach won't be pursued.
+- [ ] Next: finish issue #28 (vector editing, in progress), then release 1.5.0. #29 (shapes) merged in PR #39.
 - [ ] Editing and performance issues filed 2026-12-11 (from testing shaders in the example project):
   #33 shader fills hang the app (frames reload on every file change, live colour edits recreate
   the shader per pointer move, one WebGPU device per iframe incl. previews, full-resolution
@@ -788,7 +788,22 @@ Progress:
   height and left / top / width / height updated. patch.ts `setAttribute` now finds attributes by
   their lowercased source name (parse5 keys `viewBox` as `viewbox`), so mixed-case SVG attributes
   are replaced instead of duplicated (main process: needs an app restart).
-  Not done yet (rest of #28): pencil, booleans, flatten / outline stroke, gradients per shape, viewBox controls, icon swap.
+  Third part (2026-12-14, branch `vector-props`, not merged): SVG properties and icon controls.
+  The frame script's vector paint also reports linecap / linejoin / dasharray / dashoffset and
+  `gradientOf(fill)` (a `url(#id)` fill's linear / radial gradient: stops, coordinates, how many
+  elements use it, its lone `<defs>` parent); an <svg> reports `svg: {viewBox, par, bbox}`.
+  `VectorPaintSection`: Fill is Solid / Gradient (GradientEditor limited to linear / radial; ours
+  are `sg-xxxxxx` in objectBoundingBox units, `src/renderer/svgGradient.ts`), edited in place when
+  only the selected shapes use it, else a new `<defs>` is appended and the shapes get
+  `fill: url(#id)`; back to Solid removes our gradient when nothing else uses it. Stroke gets
+  Solid / Dashed / Dotted with Dash and Gap, cap and join. `ViewBoxSection` (X / Y / W / H,
+  Fit / Fill / Stretch as preserveAspectRatio, Fit to content from getBBox). `SwapIcon` for a
+  24×24 icon: search the project's icon set, keep the stroke width and colour, rename a slug-like
+  layer. useEditing `applyOps` (several ops, one undo step). patch.ts `locate` compares tag names
+  case-insensitively, so camel-case SVG elements (`linearGradient`, `clipPath`) are found
+  (main process: needs an app restart).
+  Not done yet (rest of #28): pencil, booleans, flatten / outline stroke, simplify, corner radius on
+  points; drop `.svg` inline, tidier SVG export, `canvas` CLI vector commands, shape details in Ask.
 
 ## Session log
 - 2026-11-28 → 29: Steps 1–5 built and committed (see Status). Last commits: 517c108 agent
