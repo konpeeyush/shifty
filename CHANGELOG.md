@@ -83,6 +83,12 @@ What changed in each version of Shifty. Downloads and upgrade notes are on the
 - **Scale tool (K).** Resizes any layer, group or frame with its proportions kept, from a corner or an edge. Pick it from the menu next to Move.
 - **Stroke** in the Inspector is easier to read: the colour comes first, then the width, the style (with a preview of each line) and the per-side toggle.
 
+### Work together on GitHub: layers and merges (#32)
+- **See what changed, layer by layer.** Source control lists each frame's changed layers, like "Headline › font-size 64 → 72". The same change on several alike layers (five list rows) is one line, marked ×5. Click one to select it on the canvas. The changed layers are outlined on the canvas while the panel is open (the eye turns this off).
+- **Before and after as one picture.** A changed frame or image opens as one full frame with a slider: the saved version on one side of the line, the current one on the other. Pick a changed layer in the list to zoom to it, or use −, +, Fit, scroll and pinch. Visual changes (shapes, shaders, images) are only shown, never as code; only text files such as tokens get a line diff.
+- **Sync merges per layer.** Two people editing different layers, or different properties of the same layer, no longer conflict. Layers keep a short id, added when you save a version in a GitHub project.
+- **Resolve conflicts on the canvas.** When you both changed the same thing, Resolve shows the current version (yours) and the incoming one (from GitHub) with the slider, zoomed to the conflicting layer, and the result in its own tab. Pick Current or Incoming for each property or layer, or for all of them at once. The merge waits until you finish or cancel it.
+
 ## 1.4.0 (2026-12-06)
 
 ### Work together on GitHub

@@ -543,8 +543,10 @@ Decisions (with the user):
   on two machines don't collide. Agents' rules don't change (keep ids, don't add them).
 
 Technical choices:
-- Git engine: isomorphic-git (pure JS; no git install needed on any platform). Its merge takes
-  a custom `mergeDriver`, which is where the per-layer (node id) merge goes. No LFS.
+- Git engine: isomorphic-git (pure JS; no git install needed on any platform). No LFS. The
+  per-layer merge is Shifty's own three-way tree merge on its primitives (readTree, writeBlob,
+  writeTree, commit with two parents), not a `mergeDriver`: that gets only the file's basename
+  and add/add throws MergeNotSupportedError (found 2026-12-14).
 - Sign-in: GitHub OAuth device flow (code shown in the app, confirmed in the browser; needs only
   a public client id, no Shifty server). Falls back to the GitHub CLI's token (`gh auth token`)
   when it's installed and signed in. Token kept encrypted with Electron safeStorage.
@@ -611,9 +613,30 @@ Progress:
 - [x] Release 1.4.0 (2026-12-06, published): PRs #30 and #31 merged into main (rebase). CHANGELOG 1.4.0 entry
   (also what the What's new modal shows). Tag v1.4.0 runs the Release workflow (draft release);
   then add the release notes and publish.
-- [ ] GitHub collaboration phases 3, 5 and 6 (issue #32): closed as not planned on 2026-12-14, then
-  back on the same day (issue reopened): the user wants all the phases done properly, right after #28.
-- [ ] Next: merge the last part of #28 (branch `vector-io`), then #32 (all phases), then release 1.5.0.
+- [x] Phase 3, per-layer changes and merging (issue #32, built 2026-12-14; branch `layer-merge`).
+  Node ids on Save version in GitHub projects (6 characters, `n` + 5; history snapshots carry
+  them). `src/main/layers.ts`: layers as the canvas sees them, matched across versions by node id,
+  then by structure (tag + layer name). Changes lists each frame's changed layers ("Headline ›
+  font-size 64 → 72"); a click selects the layer, an eye toggles outlines on the canvas, and the
+  change view outlines them in both frames. `src/main/layerMerge.ts` + `merge.ts`: Sync merges per
+  property (two people editing different layers or properties of the same layer never conflict),
+  child order with diff3, delete-vs-change and move conflicts, the head as keyed lines, tokens.css
+  per declaration, JSON per key path. Conflicts open a Resolve view (Yours / Theirs / Result live
+  on the canvas, Mine / Theirs per property or whole, all mine / all theirs); the session is kept
+  in `.canvas/merge.json` until Finish merge (a commit with both parents) or Cancel. Tests: 42 merge
+  checks, 318 fuzz merges on template frames, 11 git-level checks, and in the app against a local
+  git server (one real conflict resolved, merge commit pushed; a clean merge).
+  Diff view reworked after review (2026-12-14): every visual diff (Changes, Resolve) is
+  one full frame with a before/after slider (`DiffStage` in LayerList.tsx); the layer list (or the
+  conflict cards) zooms both sides to a layer, the frames answer `{dc:'focusAsk'}` (`?measure=1`)
+  so picking a layer doesn't reload them; −, +, Fit, scroll pans, pinch / ⌘-scroll zooms. Image
+  files use the slider too (checkerboard). Words: Current / Incoming in Resolve, Saved / Current
+  in Changes. Identical changes on alike layers fold into one line (×N, `groupChanges`). Text
+  conflicts show the text without markup. The watcher now also reports `assets/`. Use cases
+  tested on a copy of anpel-design with screenshots: `../shifty-review/issue-32/sheet.html`.
+- [ ] Next: phases 5 and 6 of #32 (branches and pull requests, Publish preview; branches
+  `branch-compare-pr` and `publish-preview`), then merge the #32 PRs and release 1.5.0. #28 is done: its last part
+  merged in PR #43 (2026-12-14), which closed the issue.
   #29 (shapes) merged in PR #39.
 - [ ] Editing and performance issues filed 2026-12-11 (from testing shaders in the example project):
   #33 shader fills hang the app (frames reload on every file change, live colour edits recreate
@@ -859,3 +882,8 @@ Progress:
   scratch copy of `examples/Welcome to Shifty!` (SHIFTY_PROJECT=…), drive it over CDP (real mouse/key
   events, screenshots), check the written files, then remove the scratch project from
   recents in userData/settings.json.
+- 2026-12-14: #28 finished. PR #41 (SVG properties), PR #42 (pencil, flatten, booleans, outline
+  stroke, round corners, simplify, smooth frame drag, GitHub icon on Source control) and PR #43
+  (SVG files dropped inline, tidy SVG import, plain SVG export of vectors, `canvas svg` /
+  `canvas shape`, vector kind in Ask) are merged; main at cc489aa. The 1.5.0 release is deferred
+  until #32 is done.
