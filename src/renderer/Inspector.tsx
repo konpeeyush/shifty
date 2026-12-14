@@ -436,6 +436,48 @@ const unpainted = (v: string) => !v || v === 'none' || /^url\(/.test(v)
  * change; + paints every shape. `nonScaling`: drawn shapes, whose viewBox stretches with the box,
  * keep the stroke width in pixels.
  */
+/**
+ * Points of a path, polygon or line: a button that starts editing them and, while editing, the
+ * selected point's type (corner / smooth). The canvas reports the point with `shifty:point` and
+ * changes it on `shifty:point-type`.
+ */
+function PointsControl({ onEditPoints }: { onEditPoints: () => void }) {
+  const [point, setPoint] = useState<{ type: 'corner' | 'smooth' | null; curves: boolean; open?: boolean } | null>(null)
+  useEffect(() => {
+    const on = (e: Event) => setPoint((e as CustomEvent<{ type: 'corner' | 'smooth' | null; curves: boolean; open?: boolean } | null>).detail)
+    window.addEventListener('shifty:point', on)
+    window.dispatchEvent(new Event('shifty:point-ask'))
+    return () => window.removeEventListener('shifty:point', on)
+  }, [])
+  const set = (type: 'corner' | 'smooth') => window.dispatchEvent(new CustomEvent('shifty:point-type', { detail: type }))
+  if (!point)
+    return (
+      <>
+        <button className="btn ghost full" onClick={onEditPoints}>
+          <Icon name="lineTool" size={13} /> Edit points
+        </button>
+        <div className="hint">Or double-click it, or press Enter.</div>
+      </>
+    )
+  const can = point.curves && !!point.type
+  return (
+    <>
+      <div className="seg" title={point.curves ? (point.type ? undefined : 'Select a point first') : 'Polygons and lines only have corner points'}>
+        <button className={point.type === 'corner' ? 'on' : ''} disabled={!can} onClick={() => set('corner')}>Corner</button>
+        <button className={point.type === 'smooth' ? 'on' : ''} disabled={!can} onClick={() => set('smooth')}>Smooth</button>
+      </div>
+      {point.open && (
+        <button className="btn ghost full" onClick={() => window.dispatchEvent(new Event('shifty:close-path'))}>
+          Close path
+        </button>
+      )}
+      <div className="hint">
+        Drag an end point onto the other end to join them. Click the outline to add a point. Double-click a point to switch corner and smooth. Drag a point (⇧ keeps it straight), ⌥-drag a handle to move it on its own, Delete removes a point, Esc finishes.
+      </div>
+    </>
+  )
+}
+
 function VectorPaintSection({ parts, tokens, onStyles, nonScaling }: { parts: VectorPaint[]; tokens: Token[]; onStyles: (items: { selector: string; changes: Changes }[]) => void; nonScaling: boolean }) {
   const filled = parts.filter((p) => !unpainted(p.fill))
   const stroked = parts.filter((p) => !unpainted(p.stroke))
@@ -1100,19 +1142,27 @@ function ShadowList({ shadows, tokens, onChange }: { shadows: Shadow[]; tokens: 
       {shadows.map((s, i) => (
         <div key={i} className="shadow-item">
           <div className="shadow-head">
-            <div className="seg">
-              <button className={!s.inset ? 'on' : ''} onClick={() => set(i, { ...s, inset: false })}>Drop</button>
-              <button className={s.inset ? 'on' : ''} onClick={() => set(i, { ...s, inset: true })}>Inner</button>
-            </div>
-            <button className="icon-btn" title="Remove shadow" onClick={() => set(i, null)}>
-              <Icon name="minus" size={13} />
-            </button>
+            <Select<'drop' | 'inner'>
+              className="full"
+              value={s.inset ? 'inner' : 'drop'}
+              onChange={(v) => set(i, { ...s, inset: v === 'inner' })}
+              options={[
+                { value: 'drop', label: 'Drop shadow' },
+                { value: 'inner', label: 'Inner shadow' }
+              ]}
+            />
+            {/* One shadow is removed with the section's own button. */}
+            {shadows.length > 1 && (
+              <button className="icon-btn" title="Remove this shadow" onClick={() => set(i, null)}>
+                <Icon name="minus" size={13} />
+              </button>
+            )}
           </div>
-          <div className="grid4">
-            <Num label="X" value={s.x} onCommit={(v) => set(i, { ...s, x: num(v) })} />
-            <Num label="Y" value={s.y} onCommit={(v) => set(i, { ...s, y: num(v) })} />
-            <Num label="B" title="Blur" value={s.blur} min={0} onCommit={(v) => set(i, { ...s, blur: num(v) })} />
-            <Num label="S" title="Spread" value={s.spread} onCommit={(v) => set(i, { ...s, spread: num(v) })} />
+          <div className="grid2">
+            <Num label="X" title="Horizontal offset" value={s.x} onCommit={(v) => set(i, { ...s, x: num(v) })} />
+            <Num label="Y" title="Vertical offset" value={s.y} onCommit={(v) => set(i, { ...s, y: num(v) })} />
+            <Num label="Blur" value={s.blur} min={0} onCommit={(v) => set(i, { ...s, blur: num(v) })} />
+            <Num label="Spread" value={s.spread} onCommit={(v) => set(i, { ...s, spread: num(v) })} />
           </div>
           <ColorField raw={s.color} computed={s.color.startsWith('var(') ? (tokens.find((t) => t.name === tokenOf(s.color))?.value ?? 'rgba(0,0,0,0.25)') : s.color} tokens={tokens} onCommit={(col) => set(i, { ...s, color: col })} />
         </div>
@@ -1530,10 +1580,7 @@ export function Inspector(props: Props) {
         <>
           {node.vectorEditable && count === 1 && (
             <Section title="Points">
-              <button className="btn ghost full" onClick={props.onEditPoints}>
-                <Icon name="lineTool" size={13} /> Edit points
-              </button>
-              <div className="hint">Or double-click it, or press Enter. Drag a point (⇧ keeps it straight), Delete removes it, Esc finishes.</div>
+              <PointsControl onEditPoints={props.onEditPoints} />
             </Section>
           )}
           {styles.vector && <VectorPaintSection parts={styles.vector} tokens={tokens} onStyles={props.onStylesAt} nonScaling={false} />}
@@ -1760,6 +1807,8 @@ export function Inspector(props: Props) {
         </Section>
       )}
 
+      {/* An SVG's drawing isn't rounded by a corner radius: only shown when it has a background or a border, which the radius does round. */}
+      {(!vectorSvg || hasFill || hasBorder) && (
       <Section title="Radius">
         <div className={`slider-row with-toggle${showCorners ? ' split' : ''}`}>
           {showCorners ? (
@@ -1798,6 +1847,7 @@ export function Inspector(props: Props) {
           </button>
         </div>
       </Section>
+      )}
 
       <Section title="Blending">
         <div className="grid2">
@@ -1889,6 +1939,13 @@ export function Inspector(props: Props) {
 
       {svgShape && (
         <ShapeSection kind={svgShape} data={styles.data} inline={inline} computed={c} tokens={tokens} onStyle={set} onAttr={props.onAttrLive} />
+      )}
+
+      {/* An SVG with one shape edits that shape's points (e.g. a path drawn with the pen). */}
+      {vectorSvg && node.vectorEditable && count === 1 && styles.data.shape !== 'arrow' && (
+        <Section title="Points">
+          <PointsControl onEditPoints={props.onEditPoints} />
+        </Section>
       )}
 
       {vectorSvg && styles.vector && styles.data.shape !== 'arrow' && (

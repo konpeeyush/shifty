@@ -98,3 +98,16 @@ export function shapeHtml(kind: ShapeKind, w: number, h: number, place: string, 
       )
   }
 }
+
+/**
+ * The markup of a path drawn with the pen (#28): an SVG the size of the path's box, with the path
+ * in its own units (0 0 at the box's corner). Strokes may reach past the box, so it doesn't clip.
+ */
+export function pathHtml(d: string, w: number, h: number, place: string): string {
+  const W = Math.max(1, Math.round(w * 100) / 100)
+  const H = Math.max(1, Math.round(h * 100) / 100)
+  return (
+    `<svg layer-name="Vector" xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" fill="none" style="${place}width: ${W}px; height: ${H}px; overflow: visible;">` +
+    `<path d="${d}" stroke="${STROKE}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+  )
+}

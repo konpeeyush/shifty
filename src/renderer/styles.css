@@ -3589,7 +3589,8 @@ span.swatch { cursor: inherit; }
 .stroke-sample[style*='double'] { border-top-width: 3px; }
 .shadow-item { display: flex; flex-direction: column; gap: 6px; padding-bottom: 8px; border-bottom: 1px solid #ffffff12; }
 .shadow-item:last-of-type { border-bottom: 0; padding-bottom: 0; }
-.shadow-head { display: flex; align-items: center; justify-content: space-between; }
+.shadow-head { display: flex; align-items: center; gap: 4px; }
+.shadow-head .select-trigger { flex: 1; min-width: 0; }
 .text-style-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .text-format { display: flex; align-items: center; gap: 6px; padding: 6px; border-radius: 6px; background: #0d99ff14; box-shadow: inset 0 0 0 1px #0d99ff40; }
 .text-format .sub-label { margin: 0 auto 0 0; }
@@ -3630,3 +3631,7 @@ span.swatch { cursor: inherit; }
 .vpoint { position: absolute; box-sizing: border-box; background: #fff; border: 1.5px solid var(--accent); border-radius: 1px; cursor: default; pointer-events: auto; z-index: 5; }
 .vpoint.control { border-radius: 50%; }
 .vpoint.on { background: var(--accent); }
+/* Where a click on the outline adds a point */
+.vpoint.ghost { border-radius: 50%; background: var(--accent); border-color: #fff; pointer-events: none; }
+/* Points of a path being drawn with the pen don't take the clicks that add the next ones */
+.vpoint.pen { pointer-events: none; }
