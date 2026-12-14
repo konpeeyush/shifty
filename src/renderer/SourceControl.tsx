@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { GitChange, GitCommit, GitState } from '../shared/types'
+import type { FileChanges, GitChange, GitCommit, GitState, MergeSession } from '../shared/types'
 import { Icon } from './icons'
 import { timeAgo } from './Comments'
 import { ConfirmDialog } from './controls'
 import { ChangeView } from './ChangeView'
+import { MergeView } from './MergeView'
+import { changeLine, groupChanges } from '../shared/changes'
 import { openGitHubSignIn, useGitHubUser } from './GitHubAccount'
 
 export { useGitHubUser, setGitHubUser, AccountButton, InlineSignIn } from './GitHubAccount'
@@ -84,6 +86,38 @@ function FileIcon({ path }: { path: string }) {
 }
 
 const KIND = { added: { mark: 'A', label: 'New' }, modified: { mark: 'M', label: 'Changed' }, deleted: { mark: 'D', label: 'Deleted' } } as const
+
+/** The changed layers of a design file, under its row in Changes. */
+function LayerLines({ file, onReveal, onOpen }: { file: FileChanges; onReveal: (selector: string) => void; onOpen: () => void }) {
+  const [all, setAll] = useState(false)
+  const groups = groupChanges(file.layers)
+  const list = all ? groups : groups.slice(0, 12)
+  return (
+    <div className="sc-layers">
+      {list.map(({ c, i, n }) => {
+        const l = changeLine(c)
+        return (
+          <div
+            key={i}
+            className={`sc-layer ${c.kind}`}
+            title={`${l.all}${c.kind === 'removed' ? ' (click to see the last saved version)' : ' (click to select it)'}`}
+            onClick={() => (c.kind === 'removed' || c.selector === 'body' ? onOpen() : onReveal(c.selector))}
+          >
+            <span className="sc-layer-dot" />
+            <span className="sc-layer-name">{l.name}</span>
+            {n > 1 && <span className="sc-layer-times">×{n}</span>}
+            <span className="sc-layer-text dim">› {l.text}</span>
+          </div>
+        )
+      })}
+      {!all && groups.length > 12 && (
+        <button className="sc-layer-more dim" onClick={() => setAll(true)}>
+          {groups.length - 12} more…
+        </button>
+      )}
+    </div>
+  )
+}
 
 /** Collapsible section, remembered per name. `dock`: sits at the bottom and opens upwards. */
 /** Space a docked section leaves for the sections above it (keep in step with styles.css). */
@@ -267,10 +301,22 @@ function BranchBar({ st, onChanged, onError }: { st: GitState; onChanged: () => 
  * Source control view (left sidebar): like VS Code's, for designers. Save version commits
  * every change; Sync gets collaborators' versions and sends yours. Nothing runs on its own.
  */
-export function SourceControl({ projectName }: { projectName: string }) {
+export function SourceControl({ projectName, onReveal, onMarks, onNotice }: {
+  projectName: string
+  /** Select a layer on the canvas (from a line in Changes) */
+  onReveal: (file: string, selector: string) => void
+  /** The changed layers to outline on the canvas (null: none) */
+  onMarks: (marks: Record<string, { selector: string; kind: 'added' | 'changed' }[]> | null) => void
+  onNotice: (text: string) => void
+}) {
   const user = useGitHubUser()
   const [st, setSt] = useState<GitState | null>(null)
   const [log, setLog] = useState<GitCommit[]>([])
+  const [layers, setLayers] = useState<FileChanges[]>([])
+  const [merge, setMerge] = useState<MergeSession | null>(null)
+  const [resolving, setResolving] = useState(false)
+  const [showMarks, setShowMarks] = useState(() => localStorage.getItem('sc-marks') !== '0')
+  const [closed, setClosed] = useState<Set<string>>(() => new Set())
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState<'' | 'save' | 'sync'>('')
   const [note, setNote] = useState<{ text: string; error?: boolean } | null>(null)
@@ -281,8 +327,23 @@ export function SourceControl({ projectName }: { projectName: string }) {
   const refresh = useCallback(async () => {
     const s = await window.api.gitStatus()
     setSt(s)
-    setLog(s?.repo === 'own' ? await window.api.gitHistory() : [])
+    const own = s?.repo === 'own'
+    setLog(own ? await window.api.gitHistory() : [])
+    setLayers(own && s.changes.length ? await window.api.gitLayerChanges() : [])
+    setMerge(own ? await window.api.gitMerge() : null)
   }, [])
+
+  // Changed layers, outlined on the canvas while this panel is open.
+  const marksRef = useRef(onMarks)
+  marksRef.current = onMarks
+  useEffect(() => {
+    if (!showMarks) return marksRef.current(null)
+    const marks: Record<string, { selector: string; kind: 'added' | 'changed' }[]> = {}
+    for (const f of layers)
+      for (const c of f.layers) if (c.side === 'after' && c.kind !== 'removed' && c.selector !== 'body') (marks[f.path] ??= []).push({ selector: c.selector, kind: c.kind })
+    marksRef.current(marks)
+  }, [layers, showMarks])
+  useEffect(() => () => marksRef.current(null), [])
 
   useEffect(() => {
     refresh()
@@ -317,11 +378,12 @@ export function SourceControl({ projectName }: { projectName: string }) {
     const r = await window.api.gitSync()
     setBusy('')
     if (r.error) setNote({ text: r.error, error: true })
-    else if (r.ok && 'conflict' in r.ok)
-      setNote({ text: `Someone changed the same part of ${r.ok.conflict.join(', ') || 'a file'}. Nothing was changed here; resolving conflicts on the canvas is coming next.`, error: true })
-    else if (r.ok) {
+    else if (r.ok && 'conflict' in r.ok) {
+      setMerge(r.ok.conflict)
+      setResolving(true)
+    } else if (r.ok) {
       const { pulled, pushed } = r.ok
-      setNote({ text: pulled || pushed ? [pulled && `Got ${pulled} version${pulled > 1 ? 's' : ''}`, pushed && `sent ${pushed}`].filter(Boolean).join(', ') + '.' : 'Up to date.' })
+      setNote({ text: pulled || pushed ? [pulled && `Got ${pulled} version${pulled > 1 ? 's' : ''}`, pushed && `${pulled ? 'sent' : 'Sent'} ${pushed}`].filter(Boolean).join(', ') + '.' : 'Up to date.' })
     }
     refresh()
   }
@@ -383,10 +445,40 @@ export function SourceControl({ projectName }: { projectName: string }) {
           </button>
         </div>
         {note && <p className={note.error ? 'sc-error' : 'sc-note dim'}>{note.text}</p>}
+        {merge && (
+          <div className="sc-merge">
+            <Icon name="gitMerge" size={14} />
+            <span>
+              Merging GitHub’s changes: {merge.conflicts.length} conflict{merge.conflicts.length === 1 ? '' : 's'} to resolve
+            </span>
+            <button className="btn primary" onClick={() => setResolving(true)}>
+              Resolve
+            </button>
+          </div>
+        )}
       </div>
 
       <div className="sc-sections">
-        <Section id="changes" title="Changes" count={changes.length} grow>
+        <Section
+          id="changes"
+          title="Changes"
+          count={changes.length}
+          grow
+          actions={
+            changes.length > 0 && (
+              <button
+                className={`icon-btn sc-head-btn${showMarks ? ' on' : ''}`}
+                title={showMarks ? 'Hide changed layers on the canvas' : 'Outline changed layers on the canvas'}
+                onClick={() => {
+                  localStorage.setItem('sc-marks', showMarks ? '0' : '1')
+                  setShowMarks(!showMarks)
+                }}
+              >
+                <Icon name={showMarks ? 'view' : 'viewOff'} size={14} />
+              </button>
+            )
+          }
+        >
           {changes.length === 0 && (
             <div className="empty-mini">
               <span className="empty-mini-icon ok">
@@ -398,16 +490,38 @@ export function SourceControl({ projectName }: { projectName: string }) {
           )}
           {changes.map((c) => {
             const i = c.path.lastIndexOf('/')
+            const fl = layers.find((f) => f.path === c.path && f.kind === c.kind)
+            const open = !!fl?.layers.length && !closed.has(c.path)
+            const toggle = (e: React.MouseEvent) => {
+              e.stopPropagation()
+              const next = new Set(closed)
+              if (next.has(c.path)) next.delete(c.path)
+              else next.add(c.path)
+              setClosed(next)
+            }
             return (
-              <div key={c.path} className={`sc-row${viewing?.path === c.path ? ' on' : ''}`} onClick={() => setViewing(c)} title={`${c.path} · ${KIND[c.kind].label}. Click to see what changed.`}>
-                <FileIcon path={c.path} />
-                <span className={`sc-path${c.kind === 'deleted' ? ' deleted' : ''}`}>
-                  {c.path.slice(i + 1)}
-                  {i > 0 && <span className="dim"> {c.path.slice(0, i)}</span>}
-                </span>
-                <span className={`sc-kind ${c.kind}`} title={KIND[c.kind].label}>
-                  {KIND[c.kind].mark}
-                </span>
+              <div key={c.path}>
+                <div className={`sc-row${viewing?.path === c.path ? ' on' : ''}`} onClick={() => setViewing(c)} title={`${c.path} · ${KIND[c.kind].label}. Click to see what changed.`}>
+                  {fl?.layers.length ? (
+                    <button className="sc-row-chevron" onClick={toggle} title={open ? 'Hide changed layers' : 'Show changed layers'} aria-expanded={open}>
+                      <span className={`chevron${open ? ' open' : ''}`}>
+                        <Icon name="chevron" size={10} strokeWidth={2} />
+                      </span>
+                    </button>
+                  ) : (
+                    <span className="sc-row-chevron" />
+                  )}
+                  <FileIcon path={c.path} />
+                  <span className={`sc-path${c.kind === 'deleted' ? ' deleted' : ''}`}>
+                    {fl?.name ?? c.path.slice(i + 1)}
+                    <span className="dim"> {fl?.name ? c.path : i > 0 ? c.path.slice(0, i) : ''}</span>
+                  </span>
+                  {!!fl?.layers.length && <span className="sc-layer-count dim">{groupChanges(fl.layers).length}</span>}
+                  <span className={`sc-kind ${c.kind}`} title={KIND[c.kind].label}>
+                    {KIND[c.kind].mark}
+                  </span>
+                </div>
+                {open && fl && <LayerLines file={fl} onReveal={(sel) => onReveal(c.path, sel)} onOpen={() => setViewing(c)} />}
               </div>
             )
           })}
@@ -446,7 +560,27 @@ export function SourceControl({ projectName }: { projectName: string }) {
 
       <BranchBar st={st} onChanged={refresh} onError={(text) => setNote({ text, error: true })} />
 
-      {viewing && <ChangeView change={viewing} onClose={() => setViewing(null)} onDiscard={() => (setViewing(null), setDiscarding(viewing))} />}
+      {viewing && (
+        <ChangeView
+          change={viewing}
+          layers={layers.find((f) => f.path === viewing.path)?.layers ?? []}
+          onClose={() => setViewing(null)}
+          onDiscard={() => (setViewing(null), setDiscarding(viewing))}
+        />
+      )}
+      {resolving && merge && (
+        <MergeView
+          session={merge}
+          onChange={setMerge}
+          onClose={() => (setResolving(false), refresh())}
+          onDone={(text) => {
+            setResolving(false)
+            onNotice(text)
+            setNote({ text })
+            refresh()
+          }}
+        />
+      )}
       {discarding && (
         <ConfirmDialog
           title={`Discard changes to ${discarding.path.slice(discarding.path.lastIndexOf('/') + 1)}?`}

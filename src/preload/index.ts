@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
-import type { Artboard, Comment, ComponentInfo, DesignToken, EditOp, MoveAcross, ExportFormat, ExportJob, FramePreset, Guides, Page, Project, ProjectStatus, RecentProject, Reference, Selection, Snapshot, TemplateInfo, Token, UpdateState, GitHubUser, DeviceCode, GitState, GitCommit, SyncResult, RepoInfo, CommentsSyncState } from '../shared/types'
+import type { Artboard, Comment, ComponentInfo, DesignToken, EditOp, MoveAcross, ExportFormat, ExportJob, FramePreset, Guides, Page, Project, ProjectStatus, RecentProject, Reference, Selection, Snapshot, TemplateInfo, Token, UpdateState, GitHubUser, DeviceCode, GitState, GitCommit, SyncResult, RepoInfo, CommentsSyncState, FileChanges, MergeSession, MergeChoice } from '../shared/types'
 
 import type { MenuState } from '../shared/links'
 
@@ -183,6 +183,15 @@ const api = {
   githubSignOut: (): Promise<void> => ipcRenderer.invoke('github:signOut'),
   gitStatus: (): Promise<GitState | null> => ipcRenderer.invoke('git:status'),
   gitHistory: (): Promise<GitCommit[]> => ipcRenderer.invoke('git:history'),
+  /** What changed since the last saved version, per layer for design files */
+  gitLayerChanges: (): Promise<FileChanges[]> => ipcRenderer.invoke('git:layerChanges'),
+  /** The open merge (a Sync that stopped on conflicts), or null */
+  gitMerge: (): Promise<MergeSession | null> => ipcRenderer.invoke('git:merge'),
+  /** Choose ours / theirs for a conflict (or per property); null clears the choice */
+  gitMergeChoose: (id: string, choice: MergeChoice | null): Promise<{ ok?: MergeSession | null; error?: string }> => ipcRenderer.invoke('git:mergeChoose', id, choice),
+  /** Write the merge with the choices made and send it to GitHub */
+  gitMergeFinish: (): Promise<{ ok?: { pushed: number }; error?: string }> => ipcRenderer.invoke('git:mergeFinish'),
+  gitMergeCancel: (): Promise<{ ok?: void; error?: string }> => ipcRenderer.invoke('git:mergeCancel'),
   gitBranches: (): Promise<{ name: string; remoteOnly: boolean }[]> => ipcRenderer.invoke('git:branches'),
   gitSwitch: (name: string): Promise<{ ok?: void; error?: string }> => ipcRenderer.invoke('git:switch', name),
   gitCreateBranch: (name: string): Promise<{ ok?: string; error?: string }> => ipcRenderer.invoke('git:createBranch', name),

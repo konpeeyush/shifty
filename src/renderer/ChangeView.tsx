@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import type { GitChange } from '../shared/types'
+import type { GitChange, LayerChange } from '../shared/types'
 import { Icon } from './icons'
+import { DiffStage, LayerList, groupSelector, highlightQuery } from './LayerList'
+import { groupOf } from '../shared/changes'
 
 type Line = { kind: 'same' | 'add' | 'del'; text: string; a?: number; b?: number }
 
@@ -68,15 +70,27 @@ const frameSize = (html: string | null) => {
   return m ? { width: +m[1], height: +m[2] } : { width: 1440, height: 900 }
 }
 
-/** What changed in one file since the last saved version: frames side by side, text as a diff. */
-export function ChangeView({ change, onClose, onDiscard }: { change: GitChange; onClose: () => void; onDiscard: () => void }) {
+/** Files whose change is seen, not read: frames and images show before and after, never code. */
+const IMAGE = /\.(svg|png|jpe?g|gif|webp|avif)$/i
+/** Shifty's own shader runtime: updated by the app, nothing for a person to review. */
+const RUNTIME = 'assets/shifty-shaders.js'
+
+/** What changed in one file since the last saved version: frames and images before and after, other text as a diff. */
+export function ChangeView({ change, layers = [], onClose, onDiscard }: { change: GitChange; layers?: LayerChange[]; onClose: () => void; onDiscard: () => void }) {
   const [texts, setTexts] = useState<{ before: string | null; after: string | null } | null>(null)
   const isFrame = /\.html?$/i.test(change.path)
-  const isText = /\.(html?|css|md|json|js|svg|txt)$/i.test(change.path)
-  const [mode, setMode] = useState<'visual' | 'code'>(isFrame ? 'visual' : 'code')
+  const isImage = IMAGE.test(change.path)
+  const isRuntime = change.path === RUNTIME
+  // Only text that isn't seen as a picture gets a line diff (tokens, notes, data).
+  const isText = !isFrame && !isImage && !isRuntime && /\.(css|md|json|js|txt)$/i.test(change.path)
   const [stamp] = useState(() => Date.now())
-  const stage = useRef<HTMLDivElement>(null)
-  const [w, setW] = useState(0)
+  // The whole frame; picking a changed layer zooms both sides to it (again on a second pick).
+  const [active, setActive] = useState<number | null>(null)
+  const [tick, setTick] = useState(0)
+  const focused = active === null ? null : layers[active]
+  const group = groupOf(layers, active)
+  const focus = focused && focused.selector !== 'body' ? { before: groupSelector(group, 'before'), after: groupSelector(group, 'after') } : null
+  const src = (s: 'before' | 'after') => `canvas://${s === 'before' ? 'githead' : 'project'}/${change.path}?v=${stamp}&still=1&measure=1${highlightQuery(layers, s)}`
 
   useEffect(() => {
     window.api.gitFileDiff(change.path).then(setTexts)
@@ -91,13 +105,6 @@ export function ChangeView({ change, onClose, onDiscard }: { change: GitChange; 
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
   }, [onClose])
-  useEffect(() => {
-    const el = stage.current
-    if (!el) return
-    const ro = new ResizeObserver(() => setW(el.clientWidth))
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [mode, texts])
 
   const lines = useMemo(() => (texts && isText ? withContext(diffLines(texts.before ?? '', texts.after ?? '')) : []), [texts, isText])
   const counts = useMemo(() => {
@@ -108,11 +115,26 @@ export function ChangeView({ change, onClose, onDiscard }: { change: GitChange; 
   }, [lines])
 
   const name = change.path.slice(change.path.lastIndexOf('/') + 1)
-  const sides = (['before', 'after'] as const).filter((s) => (s === 'before' ? change.kind !== 'added' : change.kind !== 'deleted'))
   const size = frameSize(texts?.after ?? texts?.before ?? null)
-  const GAP = 24
-  const colW = sides.length ? (w - GAP * (sides.length - 1)) / sides.length : 0
-  const k = colW > 0 ? Math.min(1, colW / size.width) : 0
+  // Images: the same slider, at the image's own size (the larger of the two versions).
+  const imgSrc = (s: 'before' | 'after') => `canvas://${s === 'before' ? 'githead' : 'project'}/${change.path}?v=${stamp}`
+  const [imgSize, setImgSize] = useState<{ width: number; height: number } | null>(null)
+  useEffect(() => {
+    if (!isImage) return
+    const sides = (['before', 'after'] as const).filter((s) => (s === 'before' ? change.kind !== 'added' : change.kind !== 'deleted'))
+    Promise.all(
+      sides.map(
+        (s) =>
+          new Promise<{ width: number; height: number }>((res) => {
+            const im = new Image()
+            im.onload = () => res({ width: im.naturalWidth || 300, height: im.naturalHeight || 150 })
+            im.onerror = () => res({ width: 0, height: 0 })
+            im.src = imgSrc(s)
+          })
+      )
+    ).then((l) => setImgSize({ width: Math.max(16, ...l.map((x) => x.width)), height: Math.max(16, ...l.map((x) => x.height)) }))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isImage, change.path, change.kind])
 
   return createPortal(
     <div className="dialog-backdrop change-view" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
@@ -127,16 +149,6 @@ export function ChangeView({ change, onClose, onDiscard }: { change: GitChange; 
               <span className="add">+{counts.add}</span> <span className="del">−{counts.del}</span>
             </span>
           )}
-          {isFrame && (
-            <div className="seg">
-              <button className={mode === 'visual' ? 'on' : ''} onClick={() => setMode('visual')}>
-                Visual
-              </button>
-              <button className={mode === 'code' ? 'on' : ''} onClick={() => setMode('code')}>
-                Code
-              </button>
-            </div>
-          )}
           <span className="spacer" />
           <button className="btn" onClick={onDiscard}>
             <Icon name="undo" size={14} />
@@ -148,33 +160,39 @@ export function ChangeView({ change, onClose, onDiscard }: { change: GitChange; 
         </div>
         {!texts ? (
           <div className="change-empty dim">Loading…</div>
-        ) : mode === 'visual' && isFrame ? (
-          <div className="change-visual">
-            <div className="change-cols-head" style={{ gap: GAP }}>
-              {sides.map((s) => (
-                <span key={s} className={`change-col-label ${s}`}>
-                  {s === 'before' ? 'Last saved version' : change.kind === 'added' ? 'New frame' : 'Now'}
-                </span>
-              ))}
+        ) : isFrame ? (
+          <div className="change-visual with-list">
+            <div className="change-visual-main">
+              <DiffStage
+                before={change.kind === 'added' ? null : src('before')}
+                after={change.kind === 'deleted' ? null : src('after')}
+                size={size}
+                labels={['Saved', change.kind === 'added' ? 'New frame' : 'Current']}
+                focus={focus}
+                focusKey={tick}
+              />
             </div>
-            <div className="change-stage" ref={stage}>
-              <div className="change-cols" style={{ gap: GAP }}>
-                {k > 0 &&
-                  sides.map((s) => (
-                    <div key={s} className={`change-frame ${s}`} style={{ width: size.width * k, height: size.height * k }}>
-                      <iframe
-                        title={`${name} (${s})`}
-                        src={s === 'before' ? `canvas://githead/${change.path}?v=${stamp}&still=1` : `canvas://project/${change.path}?v=${stamp}&still=1`}
-                        width={size.width}
-                        height={size.height}
-                        tabIndex={-1}
-                        style={{ transform: `scale(${k})` }}
-                      />
-                    </div>
-                  ))}
-              </div>
+            {layers.length > 0 && <LayerList layers={layers} active={active} onPick={(i) => (setActive(i), setTick((t) => t + 1))} />}
+          </div>
+        ) : isImage ? (
+          <div className="change-visual">
+            <div className="change-visual-main">
+              {imgSize ? (
+                <DiffStage
+                  before={change.kind === 'added' ? null : imgSrc('before')}
+                  after={change.kind === 'deleted' ? null : imgSrc('after')}
+                  size={imgSize}
+                  labels={['Saved', change.kind === 'added' ? 'New image' : 'Current']}
+                  focus={null}
+                  image
+                />
+              ) : (
+                <div className="change-empty dim">Loading…</div>
+              )}
             </div>
           </div>
+        ) : isRuntime ? (
+          <div className="change-empty dim">Shifty updated its shader runtime, the script that draws shader fills. There’s nothing to review: save it with your other changes.</div>
         ) : !isText ? (
           <div className="change-empty dim">{change.kind === 'added' ? 'New file.' : change.kind === 'deleted' ? 'This file was deleted.' : 'This file changed (it isn’t text, so there’s no line-by-line view).'}</div>
         ) : (

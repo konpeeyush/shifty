@@ -5,7 +5,7 @@ import { homedir } from 'node:os'
 import { execFile } from 'node:child_process'
 import * as pty from 'node-pty'
 import { watch, type FSWatcher } from 'chokidar'
-import type { Artboard, Comment, EditOp, FramePreset, Guides, MoveAcross, Page, Project, RecentProject, Selection, Snapshot, Token } from '../shared/types'
+import type { Artboard, Comment, EditOp, FramePreset, Guides, MergeChoice, MoveAcross, Page, Project, RecentProject, Selection, Snapshot, Token } from '../shared/types'
 import { COMPONENTS_PAGE, FRAME_PRESETS } from '../shared/types'
 import { parseLayoutGrid } from '../shared/grid'
 import { applyEdits, moveAcrossFiles, onHistory, readSource, redo, resetHistory, serialized, undo } from './edits'
@@ -31,6 +31,7 @@ import { googleFonts, installGoogleFont, previewFont, projectFonts } from './fon
 import { SHADER_SCRIPT } from '../shared/shaders'
 import * as gh from './github'
 import * as gitops from './git'
+import { highlightCss } from './layerMerge'
 
 
 // Design files are served from the project folder via canvas://project/<relative path>,
@@ -320,7 +321,7 @@ async function watchProject(root: string) {
   watcher.on('all', (_event, p) => {
     if (project?.root !== root) return
     const rel = relative(root, p).split(sep).join('/')
-    if (rel === 'tokens.css' || rel === 'DESIGN.md' || rel === 'design' || rel.startsWith('design/') || rel.startsWith('references') || rel === 'components' || rel.startsWith('components/')) {
+    if (rel === 'tokens.css' || rel === 'DESIGN.md' || rel === 'design' || rel.startsWith('design/') || rel.startsWith('references') || rel === 'components' || rel.startsWith('components/') || rel.startsWith('assets/')) {
       // app = written by Shifty itself; otherwise by something else (usually the agent)
       const app = appWriting > 0 || Date.now() < appWriteUntil
       batch.push({ path: rel, app })
@@ -918,6 +919,44 @@ function injectInspector(html: string) {
 // frames less: a file change patches the frame's DOM instead of reloading it (see `refresh`).
 const scriptResponse = (body: string) => new Response(body, { headers: { 'Content-Type': MIME['.js'], 'Cache-Control': 'no-store' } })
 
+/**
+ * Outlines layers in a preview frame: ?mark=<data-mid>,… (merge previews) and
+ * ?hl=[{"s": selector, "k": "added" | "changed" | "removed"}] (changes, Compare).
+ */
+function withHighlights(html: string, url: URL): string {
+  const marks = (url.searchParams.get('mark') ?? '').split(',').filter((m) => /^[\w-]+$/.test(m))
+  let list: { s: string; k: string }[] = []
+  try {
+    list = JSON.parse(url.searchParams.get('hl') ?? '[]')
+  } catch {
+    list = []
+  }
+  const color: Record<string, string> = { added: '#22c55e', changed: '#f5a524', removed: '#ef4444' }
+  const rules = list
+    .filter((h) => typeof h?.s === 'string' && /^body( > [a-z0-9-]+:nth-child\(\d+\))*$/i.test(h.s) && h.s !== 'body')
+    .map((h) => `${h.s}{outline:2px solid ${color[h.k] ?? color.changed} !important;outline-offset:1px !important;}`)
+  let css = highlightCss(marks) + (rules.length ? `<style data-shifty-hl>${rules.join('')}</style>` : '')
+  // ?measure=1: the frame answers {dc:'focusAsk', sel} with one box around those layers, so a
+  // before/after view can zoom both sides to them without loading the frame again.
+  if (url.searchParams.get('measure') === '1')
+    css += `<script data-shifty-hl>{let ready=false,ask=null;const send=(sel)=>{let a=1/0,b=1/0,c=-1/0,d=-1/0;try{for(const e of document.querySelectorAll(sel)){const r=e.getBoundingClientRect();a=Math.min(a,r.left);b=Math.min(b,r.top);c=Math.max(c,r.right);d=Math.max(d,r.bottom)}}catch{}const f=a<1/0;parent.postMessage({dc:'focusRect',sel,found:f,x:f?a+scrollX:0,y:f?b+scrollY:0,w:f?c-a:0,h:f?d-b:0},'*')};addEventListener('load',()=>setTimeout(()=>{ready=true;if(ask)send(ask)},60));addEventListener('message',(m)=>{if(m.source!==parent||!m.data||m.data.dc!=='focusAsk'||typeof m.data.sel!=='string')return;if(ready)send(m.data.sel);else ask=m.data.sel})}</script>`
+  if (!css) return html
+  // Tells the viewer where the first outlined layer is, so it can scroll to it.
+  const first = marks.length ? `[data-mid="${marks[0]}"]` : rules.length ? list[0].s : ''
+  if (first)
+    css += `<script data-shifty-hl>addEventListener('load',()=>{const e=document.querySelector(${JSON.stringify(first)});if(e){const r=e.getBoundingClientRect();parent.postMessage({dc:'markRect',href:location.href,y:r.top+scrollY,h:r.height},'*')}})</script>`
+  const i = html.search(/<\/head>/i)
+  return i === -1 ? css + html : html.slice(0, i) + css + html.slice(i)
+}
+
+/** A version of a file for a preview: frames get their highlights, the rest is sent as is. */
+function previewResponse(body: Uint8Array | string, rel: string, url: URL) {
+  const type = MIME[extname(rel).toLowerCase()] ?? 'application/octet-stream'
+  const headers = { 'Content-Type': type, 'Cache-Control': 'no-store' }
+  if (/\.html?$/i.test(rel)) return new Response(withHighlights(typeof body === 'string' ? body : Buffer.from(body).toString('utf8'), url), { headers })
+  return new Response(typeof body === 'string' ? body : new Uint8Array(body), { headers })
+}
+
 function registerCanvasProtocol() {
   protocol.handle('canvas', async (req) => {
     // canvas://project/… = the open project; canvas://recent-N/… = Home screen previews.
@@ -944,10 +983,23 @@ function registerCanvasProtocol() {
     // anything that didn't change, e.g. images, comes from the project as it is now.
     if (url.hostname === 'githead' && project) {
       const body = await gitops.readBytesAtHead(project.root, rel)
-      if (body !== null) return new Response(new Uint8Array(body), { headers: { 'Content-Type': typeOf(rel), 'Cache-Control': 'no-store' } })
+      if (body !== null) return previewResponse(body, rel, url)
+    }
+    // canvas://merge-ours|theirs|result/… = the versions of a merge with conflicts (layers marked
+    // with data-mid); canvas://ref-<oid>/… = a file at a version (Compare, pull requests).
+    const mergeSide = /^merge-(ours|theirs|result)$/.exec(url.hostname)?.[1] as 'ours' | 'theirs' | 'result' | undefined
+    if (mergeSide && project) {
+      const body = await gitops.mergePreview(project.root, mergeSide, rel)
+      if (body !== null) return previewResponse(body, rel, url)
+    }
+    const refOid = /^ref-([0-9a-f]{40})$/.exec(url.hostname)?.[1]
+    if (refOid && project) {
+      const body = await gitops.readBytesAt(project.root, refOid, rel)
+      if (body !== null) return previewResponse(body, rel, url)
     }
     const recent = /^recent-(\d+)$/.exec(url.hostname)
-    const root = recent ? recentRoots[Number(recent[1])] : url.hostname === 'project' || url.hostname === 'githead' || hist ? project?.root : undefined
+    const fromProject = url.hostname === 'project' || url.hostname === 'githead' || !!mergeSide || !!refOid || hist
+    const root = recent ? recentRoots[Number(recent[1])] : fromProject ? project?.root : undefined
     if (!root) return new Response('Not found', { status: 404 })
     const abs = resolve(root, rel)
     if (abs !== root && !abs.startsWith(root + sep)) {
@@ -958,9 +1010,9 @@ function registerCanvasProtocol() {
     if (rel === SHADER_SCRIPT) return scriptResponse(existsSync(abs) ? await fs.readFile(abs, 'utf8').catch(() => SHADERS_JS) : SHADERS_JS)
     try {
       const raw = await fs.readFile(abs)
-      const body: BodyInit = !recent && !hist && url.hostname !== 'githead' && /^(design\/.+|components\/[^/]+)\.html?$/i.test(rel)
-        ? injectInspector(raw.toString('utf8'))
-        : new Uint8Array(raw)
+      const frameFile = /^(design\/.+|components\/[^/]+)\.html?$/i.test(rel)
+      if (frameFile && url.hostname !== 'project' && !recent && !hist) return previewResponse(raw, rel, url)
+      const body: BodyInit = !recent && !hist && frameFile ? injectInspector(withHighlights(raw.toString('utf8'), url)) : new Uint8Array(raw)
       return new Response(body, {
         headers: {
           'Content-Type': MIME[extname(abs).toLowerCase()] ?? 'application/octet-stream',
@@ -1102,7 +1154,7 @@ function detectAgents(): Promise<string[]> {
 let appWriteUntil = 0
 /** Writing handlers still running (their writes count as the app's however long they take). */
 let appWriting = 0
-const MUTATING = /^(fonts:install|edit:(apply|undo|redo)|artboard:create|frame:|page:|design:(setToken|deleteToken|renameToken|writeMd|createMd)|project:(create|scaffold)|assets:|refs:|components:(create|detach|reset)|history:restore|nodes:ensure|git:(sync|publish|switch|discard))/
+const MUTATING = /^(fonts:install|edit:(apply|undo|redo)|artboard:create|frame:|page:|design:(setToken|deleteToken|renameToken|writeMd|createMd)|project:(create|scaffold)|assets:|refs:|components:(create|detach|reset)|history:restore|nodes:ensure|git:(sync|publish|switch|discard|mergeFinish))/
 
 /** The repo's star count, fetched once per launch (null when offline or rate-limited). */
 let starsPromise: Promise<number | null> | null = null
@@ -1380,6 +1432,15 @@ function registerIpc() {
       return { error: errorText(e) }
     }
   }
+  handle('git:layerChanges', () => (project ? gitops.layerChanges(project.root) : []))
+  handle('git:merge', () => (project ? gitops.mergeSession(project.root) : null))
+  handle('git:mergeChoose', (_e, id: string, choice: MergeChoice | null) => onRepo((root) => gitops.chooseInMerge(root, String(id), choice ?? null)))
+  handle('git:mergeFinish', async () => {
+    const r = await withUser((root, user) => gitops.finishMerge(root, user))
+    if (r.ok && project) csync.pull(project.root).catch(() => undefined)
+    return r
+  })
+  handle('git:mergeCancel', () => onRepo((root) => gitops.cancelMerge(root)))
   handle('git:branches', () => (project ? gitops.branches(project.root) : []))
   handle('git:switch', (_e, name: string) => onRepo((root) => gitops.switchBranch(root, String(name))))
   handle('git:createBranch', (_e, name: string) => onRepo((root) => gitops.createBranch(root, String(name ?? ''))))

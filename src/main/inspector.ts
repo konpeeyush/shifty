@@ -6,7 +6,7 @@
  * Messages in:  { dc: 'format', id, cmd, value } (while editing text) | { dc: 'hit', id, x, y } | { dc: 'query', id, selector } | { dc: 'tree', id }
  *               | { dc: 'styles', id, selector } | { dc: 'preview', id, selector, changes }
  *               | { dc: 'editText', id, selector } | { dc: 'marquee', id, rect }
- *               | { dc: 'links', id } | { dc: 'pins', id, items } | { dc: 'drop', id, x, y, exclude } (where a dragged layer lands)
+ *               | { dc: 'links', id } | { dc: 'pins', id, items } | { dc: 'rects', id, selectors } (changed layers in Source control) | { dc: 'drop', id, x, y, exclude } (where a dragged layer lands)
  *               | { dc: 'layout', id } | { dc: 'smart', id, from, duration, easing } (Smart Animate)
  *               | { dc: 'hotspots', id, on } (Present: outline what's clickable)
  *               | { dc: 'vgeom', id, selector } | { dc: 'vitems', id, selectors } (outlines for Flatten and path operations)
@@ -951,6 +951,7 @@ export const INSPECTOR_JS = String.raw`
       return { selector: selectorOf(el), rect: rectOf(el), to: l.to, transition: l.transition, trigger: l.trigger, delay: l.delay, overlay: l.overlay };
     }).filter((l) => l.rect.width > 0 || l.rect.height > 0);
     else if (m.dc === 'pins') data = pins(Array.isArray(m.items) ? m.items : []);
+    else if (m.dc === 'rects') data = (Array.isArray(m.selectors) ? m.selectors : []).map((sel) => { const el = find(sel); return el ? rectOf(el) : null; });
     else if (m.dc === 'layout') data = smartLayout();
     else if (m.dc === 'smart') { smartPlay(m.from || {}, Number(m.duration) || 300, String(m.easing || 'ease-out')); data = true; }
     else if (m.dc === 'hotspots') { document.documentElement.classList.toggle('__shifty-hot', !!m.on); data = true; }
