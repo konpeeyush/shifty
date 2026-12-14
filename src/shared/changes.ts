@@ -1,4 +1,4 @@
-import type { LayerChange } from './types'
+import type { FileChanges, LayerChange } from './types'
 
 /** How layer changes read in Source control, Compare and pull request descriptions. */
 
@@ -71,4 +71,38 @@ export function groupChanges(layers: LayerChange[]): { c: LayerChange; i: number
 export function groupOf(layers: LayerChange[], i: number | null): LayerChange[] {
   if (i === null) return []
   return (groupChanges(layers).find((g) => g.all.includes(i))?.all ?? [i]).map((j) => layers[j]).filter(Boolean)
+}
+
+/**
+ * A pull request's description: the person's note, then the changed frames with what changed in
+ * each (Markdown, as GitHub shows it).
+ */
+export function pullRequestBody(note: string, files: FileChanges[], previewUrl?: string): string {
+  const frames = files.filter((f) => /\.html?$/i.test(f.path) && /^(design|components)\//.test(f.path))
+  const other = files.filter((f) => !frames.includes(f))
+  const out: string[] = []
+  if (note.trim()) out.push(note.trim(), '')
+  if (frames.length) {
+    out.push('### Changed frames', '')
+    for (const f of frames) {
+      const name = f.name ?? f.path.replace(/^.*\//, '').replace(/\.html?$/i, '')
+      const what = f.kind === 'added' ? ' (new)' : f.kind === 'deleted' ? ' (deleted)' : ''
+      const link = previewUrl && f.kind !== 'deleted' ? ` · [preview](${previewUrl}#${encodeURI(f.path)})` : ''
+      out.push(`- **${name}**${what} \`${f.path}\`${link}`)
+      const groups = groupChanges(f.layers)
+      const lines = groups.slice(0, 15).map(({ c, n }) => {
+        const l = changeLine(c)
+        return `  - ${c.path.length ? c.path.join(' › ') : l.name}${n > 1 ? ` (×${n})` : ''}: ${l.all.slice(l.all.indexOf(': ') + 2)}`
+      })
+      out.push(...lines)
+      if (groups.length > 15) out.push(`  - …and ${groups.length - 15} more`)
+    }
+    out.push('')
+  }
+  if (other.length) {
+    out.push('### Other files', '')
+    for (const f of other) out.push(`- \`${f.path}\`${f.kind === 'added' ? ' (new)' : f.kind === 'deleted' ? ' (deleted)' : ''}`)
+    out.push('')
+  }
+  return out.join('\n').trim() + '\n'
 }
