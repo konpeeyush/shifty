@@ -3290,6 +3290,14 @@ span.swatch { cursor: inherit; }
 .pr-past { font-size: 11px; text-decoration: none; }
 .pr-past:hover { text-decoration: underline; }
 
+.pv-card { display: flex; flex-direction: column; gap: 8px; padding: 2px 12px 8px; font-size: 12px; }
+.pv-card p { margin: 0; line-height: 1.45; font-size: 11.5px; }
+.pv-url { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--text); text-decoration: none; font-weight: 500; }
+.pv-url > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pv-url svg { flex-shrink: 0; color: var(--dim); }
+.pv-url:hover > span { text-decoration: underline; }
+.pv-note { color: #f5c46a; }
+
 .dialog.pr-dialog { width: min(480px, calc(100vw - 80px)); padding: 22px; display: flex; flex-direction: column; gap: 10px; max-height: calc(100vh - 80px); overflow-y: auto; }
 .dialog.pr-dialog h3 { margin: 0; font-size: 16px; }
 .pr-sub { margin: 0 0 4px; font-size: 12px; line-height: 1.45; }

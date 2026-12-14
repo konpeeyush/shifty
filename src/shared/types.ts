@@ -699,9 +699,12 @@ export interface PullRequestInfo {
 }
 
 export interface PreviewInfo {
+  /** The view-only site (GitHub Pages), e.g. https://owner.github.io/repo/ */
   url: string
-  /** When the site was last published (ms), and from which version */
+  /** When it was last published (ms), from which branch, and the saved version it shows (short id) */
   publishedAt?: number
+  branch?: string
   commit?: string
-  status?: string
+  /** GitHub's build: the site shows the new version once it's built */
+  status?: 'built' | 'building' | 'errored' | null
 }
