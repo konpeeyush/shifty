@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { FRAME_PRESETS, type Artboard, type Comment, type DropTarget, type FramePreset, type Guides, type LinkInfo, type NodeStyles, type Project, type Rect, type Selection, type SizeMode, type Token } from '../shared/types'
 import { gridLines } from '../shared/grid'
 import { childLayout, dropTarget as findDropTarget, frameLinks, framePins, hitTest, marqueeNodes, onFrameReady, parentSelector, queryNode, registerFrame, setFrameView, setFramesMoving, type PinResult } from './bridge'
@@ -171,6 +171,36 @@ const handleCursor = (h: Handle, deg: number) => {
   const base = h === 'n' || h === 's' ? 0 : h === 'ne' || h === 'sw' ? 1 : h === 'e' || h === 'w' ? 2 : 3
   return CURSORS[(((base + Math.round(deg / 45)) % 4) + 4) % 4]
 }
+/**
+ * An outline of `px` screen pixels at any zoom (class "zb"): drawn by a pseudo-element scaled
+ * back to screen size, because borders under 1px are rounded up to whole pixels before the
+ * canvas zoom applies (thick, blurry outlines when zoomed in).
+ */
+const zb = (px: number, radius = 0) => ({ '--bw': `${px}px`, '--br': `${radius}px` }) as CSSProperties
+/**
+ * A handle of w × h screen pixels centred on its left / top at any zoom: laid out at its real
+ * size and scaled by 1 / zoom (sub-pixel boxes and borders break down when zoomed in).
+ */
+/**
+ * A line `px` screen pixels thick at any zoom, centred on `at` across the line: laid out
+ * `px` canvas pixels thick and squashed by 1 / zoom across it.
+ */
+const vline = (at: number, top: number, length: number, px: number, zoom: number): CSSProperties => ({ left: at - px / 2, top, width: px, height: length, scale: `${1 / zoom} 1` })
+const hline = (at: number, left: number, length: number, px: number, zoom: number): CSSProperties => ({ left, top: at - px / 2, width: length, height: px, scale: `1 ${1 / zoom}` })
+const grip = (w: number, h: number, zoom: number): CSSProperties => ({ width: w, height: h, marginLeft: -w / 2, marginTop: -h / 2, translate: 'none', scale: `${1 / zoom}` })
+/** Corner of a radius handle by its index (nw, ne, se, sw). */
+const RADIUS_CORNERS: Handle[] = ['nw', 'ne', 'se', 'sw']
+/**
+ * The rotate cursor for a corner's rotation zone: a curved double arrow around that corner,
+ * turned with the layer (and with the angle while dragging). Steps of 15° keep the URLs cacheable.
+ */
+const ROT_BASE: Record<string, number> = { se: 0, sw: 90, nw: 180, ne: 270 }
+const rotateCursor = (corner: string, deg: number) => {
+  const a = Math.round(((ROT_BASE[corner] ?? 0) + deg) / 15) * 15
+  const d = 'M6 17A11 11 0 0 0 17 6M9 14L6 17L9 20M14 9L17 6L20 9'
+  const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'><g transform='rotate(${a} 12 12)' fill='none' stroke-linecap='round' stroke-linejoin='round'><path d='${d}' stroke='white' stroke-width='4'/><path d='${d}' stroke='black' stroke-width='1.6'/></g></svg>`
+  return `url("data:image/svg+xml,${encodeURIComponent(svg)}") 12 12, alias`
+}
 const rad = (deg: number) => (deg * Math.PI) / 180
 /** Rotates a vector by `deg`. */
 const rot = (x: number, y: number, deg: number) => {
@@ -284,7 +314,9 @@ export function Canvas(props: Props) {
     /** Waiting for the live box (moves wait too, so none is counted from a stale box) */
     pending?: boolean
   } | null>(null)
-  const rotating = useRef<{ cx: number; cy: number; a0: number; r0: number } | null>(null)
+  const rotating = useRef<{ cx: number; cy: number; a0: number; r0: number; corner: string } | null>(null)
+  /** While a handle is dragged, the whole canvas keeps that handle's cursor (the pointer can leave it). */
+  const [holdCursor, setHoldCursor] = useState<string | null>(null)
   /** Padding / gap / radius handle being dragged */
   const spacing = useRef<{ kind: 'pad' | 'gap' | 'radius'; index: number; px: number; py: number; v0: number; before: Changes; alt?: boolean } | null>(null)
   /** Drop place found for the layers being dragged (flow layers, any container) */
@@ -646,6 +678,7 @@ export function Canvas(props: Props) {
   /** Puts back what a resize, rotation, handle or move drag changed; true when a drag was running. */
   const cancelRef = useRef<() => boolean>(() => false)
   cancelRef.current = () => {
+    setHoldCursor(null)
     const sel = selection
     const rz = resizing.current
     if (rz) {
@@ -793,6 +826,8 @@ export function Canvas(props: Props) {
     if ((e.target as HTMLElement).closest('.canvas-controls, .canvas-empty')) return
     const target = e.target as HTMLElement
     cancelled.current = false
+    const grip = e.button === 0 ? target.closest<HTMLElement>('.handle, .rot-handle, .pad-handle, .gap-handle, .radius-handle') : null
+    if (grip) setHoldCursor(getComputedStyle(grip).cursor)
     const inlineNow = (): Changes => {
       const inl = styles?.inline ?? {}
       const keep: Changes = {}
@@ -843,7 +878,7 @@ export function Canvas(props: Props) {
       const w = toWorld(e.clientX, e.clientY)
       const cx = selBox.x + selBox.width / 2
       const cy = selBox.y + selBox.height / 2
-      rotating.current = { cx, cy, a0: Math.atan2(w.y - cy, w.x - cx), r0: sel.node.rotation }
+      rotating.current = { cx, cy, a0: Math.atan2(w.y - cy, w.x - cx), r0: sel.node.rotation, corner: target.closest<HTMLElement>('.rot-handle')?.dataset.corner ?? 'se' }
       return
     }
     const sp = target.closest<HTMLElement>('.pad-handle, .gap-handle, .radius-handle')
@@ -1088,6 +1123,7 @@ export function Canvas(props: Props) {
       if (e.shiftKey) deg = Math.round(deg / 15) * 15
       deg = normDeg(Math.round(deg))
       onRotateNode(deg)
+      setHoldCursor(rotateCursor(ro.corner, deg))
       setTip({ x: w.x, y: w.y, text: `${deg}°` })
       return
     }
@@ -1255,6 +1291,7 @@ export function Canvas(props: Props) {
   const onPointerUp = async (e: React.PointerEvent<HTMLDivElement>) => {
     setSnapLines([])
     setTip(null)
+    setHoldCursor(null)
     if (cancelled.current) {
       cancelled.current = false
       return
@@ -1477,11 +1514,11 @@ export function Canvas(props: Props) {
         />
       ))}
       {CORNER_HANDLES.map((h) => (
-        <div key={h} className={`handle ${h}`} data-handle={h} style={{ width: 8 / z, height: 8 / z, borderWidth: 1.5 / z, cursor: handleCursor(h, deg) }} />
+        <div key={h} className={`handle ${h}`} data-handle={h} style={{ ...grip(8, 8, z), borderWidth: 1.5, cursor: handleCursor(h, deg) }} />
       ))}
       {rotatable &&
         CORNER_HANDLES.map((h) => (
-          <div key={`r${h}`} className={`rot-handle ${h}`} title="Drag to rotate (⇧ 15° steps)" style={{ width: 16 / z, height: 16 / z, margin: `${2 / z}px` }} />
+          <div key={`r${h}`} className={`rot-handle ${h}`} data-corner={h} title="Drag to rotate (⇧ 15° steps)" style={{ width: 16 / z, height: 16 / z, margin: `${2 / z}px`, cursor: rotateCursor(h, deg) }} />
         ))}
     </>
   )
@@ -1537,12 +1574,13 @@ export function Canvas(props: Props) {
     <div
       ref={ref}
       tabIndex={-1}
-      className={`canvas${showRulers ? ' with-rulers' : ''}${narrow ? ' narrow' : ''}`}
-      style={{ cursor }}
+      className={`canvas${showRulers ? ' with-rulers' : ''}${narrow ? ' narrow' : ''}${holdCursor ? ' holding' : ''}`}
+      style={{ cursor: holdCursor ?? cursor }}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerLeave={onPointerLeave}
+      onLostPointerCapture={() => setHoldCursor(null)}
       onContextMenu={async (e) => {
         e.preventDefault()
         if (tool !== 'move') return
@@ -1582,7 +1620,7 @@ export function Canvas(props: Props) {
         if (tool === 'move' && !multi && selection?.node && !locked && !(e.target as HTMLElement).closest('.handle, .ruler, .guide')) onEditText()
       }}
     >
-      <div className="world" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${z})` }}>
+      <div className="world" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${z})`, ['--z' as string]: z } as CSSProperties}>
         {layout.map((a) => (
           <div
             key={a.file}
@@ -1621,24 +1659,24 @@ export function Canvas(props: Props) {
 
         {hoverBox && !(showLinks && onHotspot(hoverBox)) && (
           <div
-            className="overlay hover"
-            style={{ ...pos(hoverNode?.rotation && hoverOuter ? hoverOuter : hoverBox), borderWidth: 1.5 / z, transform: hoverNode?.rotation ? `rotate(${hoverNode.rotation}deg)` : undefined }}
+            className="overlay hover zb"
+            style={{ ...pos(hoverNode?.rotation && hoverOuter ? hoverOuter : hoverBox), ...zb(1.5), transform: hoverNode?.rotation ? `rotate(${hoverNode.rotation}deg)` : undefined }}
           />
         )}
-        {dropBox && <div className="overlay drop-target" style={{ ...pos(dropBox.rect), borderWidth: 2 / z }} />}
+        {dropBox && <div className="overlay drop-target zb" style={{ ...pos(dropBox.rect), ...zb(2) }} />}
         {dropLine && (
           <div
             className="drop-line"
-            style={{ left: dropLine.x, top: dropLine.y, width: dropLine.w || 2 / z, height: dropLine.h || 2 / z }}
+            style={dropLine.w ? hline(dropLine.y + 1 / z, dropLine.x, dropLine.w, 2, z) : vline(dropLine.x + 1 / z, dropLine.y, dropLine.h, 2, z)}
           />
         )}
         {parentBox && !editingText && (
-          <div className="overlay parent" style={{ ...pos(parentBox), borderWidth: 1 / z }} />
+          <div className="overlay parent zb" style={{ ...pos(parentBox), ...zb(1) }} />
         )}
         {multi && !editingText &&
-          allBoxes.map((b, i) => <div key={i} className="overlay selected member" style={{ ...pos(b), borderWidth: 1 / z }} />)}
+          allBoxes.map((b, i) => <div key={i} className="overlay selected member zb" style={{ ...pos(b), ...zb(1) }} />)}
         {groupBox && !editingText && (
-          <div className="overlay selected group" style={{ ...pos(groupBox), borderWidth: 1.5 / z }}>
+          <div className="overlay selected group zb" style={{ ...pos(groupBox), ...zb(1.5) }}>
             {resizeHandles(0, false)}
             <div className="size-badge" style={{ transform: `translateX(-50%) scale(${1 / z})` }}>
               {round(groupBox.width)} × {round(groupBox.height)}
@@ -1652,8 +1690,8 @@ export function Canvas(props: Props) {
           const lay = n?.layout
           return (
             <div
-              className={`overlay selected${locked ? ' locked' : ''}`}
-              style={{ ...pos(selOuter), borderWidth: 1.5 / z, transform: selDeg ? `rotate(${selDeg}deg)` : undefined }}
+              className={`overlay selected zb${locked ? ' locked' : ''}`}
+              style={{ ...pos(selOuter), ...zb(1.5), transform: selDeg ? `rotate(${selDeg}deg)` : undefined }}
             >
               {!locked && resizeHandles(selDeg, !!n)}
               {!locked && n && big && quiet && !n.isText && !/^(img|svg|canvas|video|input)$/.test(n.tag) &&
@@ -1661,7 +1699,7 @@ export function Canvas(props: Props) {
                   const inset = RADIUS_INSET / z + Math.min(c.value, Math.min(selOuter.width, selOuter.height) / 2)
                   const left = i === 0 || i === 3 ? inset : selOuter.width - inset
                   const top = i < 2 ? inset : selOuter.height - inset
-                  return <div key={i} className="radius-handle" data-index={i} title="Drag to round the corners (⌥ one corner)" style={{ left, top, width: 8 / z, height: 8 / z, borderWidth: 1.5 / z }} />
+                  return <div key={i} className="radius-handle" data-index={i} title="Drag to round the corners (⌥ one corner)" style={{ left, top, ...grip(8, 8, z), borderWidth: 1.5, cursor: handleCursor(RADIUS_CORNERS[i], selDeg) }} />
                 })}
               {!locked && lay && big && quiet && n && (() => {
                 const zone = padZone.split(',')
@@ -1689,7 +1727,7 @@ export function Canvas(props: Props) {
                         className={`pad-handle${p.h ? ' v' : ''}`}
                         data-index={p.i}
                         title={`Padding ${['top', 'right', 'bottom', 'left'][p.i]}: ${round(P[p.i])}`}
-                        style={{ left: p.left, top: p.top, width: p.h ? 4 / z : 18 / z, height: p.h ? 18 / z : 4 / z }}
+                        style={{ left: p.left, top: p.top, ...grip(p.h ? 4 : 18, p.h ? 18 : 4, z), cursor: handleCursor(p.h ? 'e' : 'n', selDeg) }}
                       />
                     ))}
                     {gap && (
@@ -1699,7 +1737,7 @@ export function Canvas(props: Props) {
                           className={`gap-handle${row ? ' v' : ''}`}
                           data-index={0}
                           title={`Gap: ${round(lay.gap)}`}
-                          style={{ left: gap.x + gap.width / 2, top: gap.y + gap.height / 2, width: row ? 4 / z : 18 / z, height: row ? 18 / z : 4 / z }}
+                          style={{ left: gap.x + gap.width / 2, top: gap.y + gap.height / 2, ...grip(row ? 4 : 18, row ? 18 : 4, z), cursor: handleCursor(row ? 'e' : 'n', selDeg) }}
                         />
                       </>
                     )}
@@ -1726,8 +1764,8 @@ export function Canvas(props: Props) {
             className="snap-line"
             style={
               l.axis === 'x'
-                ? { left: l.pos - 0.5 / z, top: l.from, width: 1 / z, height: l.to - l.from }
-                : { left: l.from, top: l.pos - 0.5 / z, width: l.to - l.from, height: 1 / z }
+                ? vline(l.pos, l.from, l.to - l.from, 1, z)
+                : hline(l.pos, l.from, l.to - l.from, 1, z)
             }
           />
         ))}
@@ -1737,8 +1775,8 @@ export function Canvas(props: Props) {
               className="measure-line"
               style={
                 m.x1 === m.x2
-                  ? { left: m.x1 - 0.5 / z, top: m.y1, width: 1 / z, height: m.y2 - m.y1 }
-                  : { left: m.x1, top: m.y1 - 0.5 / z, width: m.x2 - m.x1, height: 1 / z }
+                  ? vline(m.x1, m.y1, m.y2 - m.y1, 1, z)
+                  : hline(m.y1, m.x1, m.x2 - m.x1, 1, z)
               }
             />
             <div className="measure-label" style={{ left: (m.x1 + m.x2) / 2, top: (m.y1 + m.y2) / 2, transform: `translate(-50%, -50%) scale(${1 / z})` }}>
@@ -1746,7 +1784,7 @@ export function Canvas(props: Props) {
             </div>
           </div>
         ))}
-        {marquee && <div className="marquee" style={{ ...pos(marquee), borderWidth: 1 / z }} />}
+        {marquee && <div className="marquee zb" style={{ ...pos(marquee), ...zb(1) }} />}
         {showLinks && (
           <LinkArrows
             // With a frame or layer selected, only that frame's links (all of them get noisy).
@@ -1762,7 +1800,7 @@ export function Canvas(props: Props) {
           const t = linkDrag?.target ? byFile.get(linkDrag.target) : undefined
           return (
             <>
-              {t && <div className="link-target" style={{ ...pos({ x: t.left, y: t.top, width: t.width, height: t.height }), borderWidth: 2 / z }} />}
+              {t && <div className="link-target zb" style={{ ...pos({ x: t.left, y: t.top, width: t.width, height: t.height }), ...zb(2) }} />}
               {linkDrag && (
                 <svg className="link-arrows" style={{ overflow: 'visible', position: 'absolute', left: 0, top: 0, width: 1, height: 1 }}>
                   <path d={`M ${hx} ${hy} L ${linkDrag.x} ${linkDrag.y}`} stroke="#0d99ff" strokeWidth={2 / z} strokeDasharray={`${6 / z} ${4 / z}`} fill="none" />
@@ -1772,7 +1810,7 @@ export function Canvas(props: Props) {
               <div
                 className="link-handle"
                 title="Drag onto a frame to link this layer"
-                style={{ left: hx, top: hy, width: 14 / z, height: 14 / z, borderWidth: 2 / z }}
+                style={{ left: hx, top: hy, ...grip(14, 14, z), transform: 'none', borderWidth: 2 }}
                 onPointerDown={startLinkDrag}
               />
             </>
@@ -2086,8 +2124,8 @@ function LinkArrows({ links, byFile, zoom, hover }: { links: Record<string, Link
       {items.map((i) => (
         <div
           key={`h${i.key}`}
-          className={`link-hot${i.key === active ? ' on' : active ? ' dim' : ''}`}
-          style={{ ...pos({ x: i.hot.x - pad, y: i.hot.y - pad, width: i.hot.width + pad * 2, height: i.hot.height + pad * 2 }), borderWidth: (i.key === active ? 1.5 : 1) / zoom, borderRadius: 4 / zoom }}
+          className={`link-hot zb${i.key === active ? ' on' : active ? ' dim' : ''}`}
+          style={{ ...pos({ x: i.hot.x - pad, y: i.hot.y - pad, width: i.hot.width + pad * 2, height: i.hot.height + pad * 2 }), ...zb(i.key === active ? 1.5 : 1, 4), borderRadius: 4 / zoom }}
         />
       ))}
       <svg className="link-arrows" style={{ overflow: 'visible', position: 'absolute', left: 0, top: 0, width: 1, height: 1 }}>
