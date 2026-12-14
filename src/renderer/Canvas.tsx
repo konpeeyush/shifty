@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import { FRAME_PRESETS, type Artboard, type Comment, type DropTarget, type FramePreset, type Guides, type LinkInfo, type NodeStyles, type Project, type Rect, type Selection, type SizeMode, type Token } from '../shared/types'
 import { gridLines } from '../shared/grid'
 import { childLayout, dropTarget as findDropTarget, frameLinks, framePins, hitTest, marqueeNodes, nodeStyles, onFrameReady, parentSelector, previewAttr, queryNode, registerFrame, setFrameView, setFramesMoving, vectorGeom, vectorPartAt, vectorRoot, type PinResult } from './bridge'
-import { apply, appendPen, attrsOf, closeSubpath, deletePoint, insertPoint, invert, mapShape, movePoint, multiply, nearestOnShape, openPathKey, otherEnd, pathBounds, penSegs, reverseSubpath, pointType, pointsOf, prependMatrix, serializePath, shapeOf, togglePointType, translateShape, translateTransform, unapplyDelta, type PenPoint, type Pt, type Seg, type VShape } from './vector'
+import { apply, appendPen, attrsOf, closeSubpath, deletePoint, insertPoint, invert, mapShape, movePoint, multiply, nearestOnShape, openPathKey, otherEnd, pathBounds, penSegs, reverseSubpath, pointType, pointsOf, pencilSegs, roundCorners, simplifyPath, toPathSegs, prependMatrix, serializePath, shapeOf, togglePointType, translateShape, translateTransform, unapplyDelta, type PenPoint, type Pt, type Seg, type VShape } from './vector'
 import { indexFromPoint } from './placement'
 import { measure, snapBox, union, type GuideLine, type Measure } from './snapping'
 import { cornerChanges, nearestToken, paddingChanges, pxTokens, radiusChanges, radiusCorners, splitTop, type Changes } from './cssBox'
@@ -124,7 +124,9 @@ interface Props {
   /** A shape or text drawn in a frame (frame coordinates); a click without a drag is `dragged: false` */
   onPlace: (tool: ShapeKind | 'text', file: string, d: Drawn) => void
   /** A path drawn with the pen: its data (0 0 at the box's corner), its box in the frame and its first point */
-  onPlacePath: (file: string, d: string, box: Rect, first: Pt) => void
+  onPlacePath: (file: string, d: string, box: Rect, first: Pt, keepTool?: boolean) => void
+  /** A polygon or line given path data (shape units): it becomes a <path> (Simplify, Round corners) */
+  onReplacePath: (file: string, selector: string, segs: Seg[]) => void
   /** Switches the tool (the pen continuing a path picks itself, and gives Move back when done) */
   onTool: (t: Tool) => void
   /** A short message for the user (e.g. why a draw tool did nothing) */
@@ -313,6 +315,10 @@ export function Canvas(props: Props) {
      * its matrix to the page, the subpath's last segment and its start (where a click closes it) */
     cont?: { selector: string; shape: VShape; m: number[]; end: number; start: Pt }
   } | null>(null)
+  /** A freehand stroke being drawn with the pencil: its points in frame units. */
+  const [pencil, setPencil] = useState<{ file: string; pts: Pt[] } | null>(null)
+  const pencilRef = useRef(pencil)
+  pencilRef.current = pencil
   /** The selected shape with points, while the pen is picked: a press on one of its open ends continues it. */
   const penTarget = useRef<{ file: string; selector: string; shape: VShape; m: number[] } | null>(null)
   const penRef = useRef(pen)
@@ -955,6 +961,77 @@ export function Canvas(props: Props) {
     }
   }, [tool, selKey, selections.length])
 
+  /** Ends a pencil stroke: fitted with smooth curves, it becomes a new vector layer (closed when it ends on its start). */
+  const finishPencil = (pc: { file: string; pts: Pt[] }) => {
+    const z = viewRef.current.zoom
+    const pts = [...pc.pts]
+    let length = 0
+    for (let i = 1; i < pts.length; i++) length += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y)
+    if (pts.length < 2 || length * z < 4) return
+    const first = pts[0]
+    const near = (p: Pt) => Math.hypot(p.x - first.x, p.y - first.y) * z <= 10
+    const closed = pts.length > 8 && length * z > 40 && near(pts[pts.length - 1])
+    // The points that came back onto the start are the closing curve itself.
+    if (closed) while (pts.length > 4 && near(pts[pts.length - 1])) pts.pop()
+    const segs = pencilSegs(pts, 2 / z, closed)
+    if (segs.length < 2) return
+    const b = pathBounds(segs)
+    const local = translateShape({ kind: 'path', segs }, -b.x, -b.y) as { segs: Seg[] }
+    props.onPlacePath(pc.file, serializePath(local.segs), b, first, true)
+  }
+
+  /**
+   * Changes the shape whose points are being edited (else the selected shape): Simplify and Round
+   * corners. A path is written in place; a polygon or line becomes a path.
+   */
+  const shapeOp = async (fn: (s: VShape, key: string | null, m: number[]) => VShape | null, fail: string) => {
+    const v = vedit
+    let target: { file: string; selector: string; shape: VShape; m: number[] } | null = v
+    if (!target) {
+      const sel = selection
+      if (!sel?.node?.vectorEditable || selections.length > 1) return
+      const g = await vectorGeom(sel.file, sel.node.selector)
+      const shape = g && shapeOf(g)
+      if (!g || !shape) return
+      target = { file: sel.file, selector: g.selector, shape, m: g.m }
+    }
+    const key = v?.sel && !/\.c[12]$/.test(v.sel) ? v.sel : null
+    const out = fn(target.shape, key, target.m)
+    if (!out) return onNotice(fail)
+    if (target.shape.kind === 'path') {
+      if (v) setVedit({ ...v, shape: out, sel: null })
+      return void commitShape(target.file, target.selector, out, target.m)
+    }
+    setVedit(null)
+    props.onReplacePath(target.file, target.selector, toPathSegs(out))
+  }
+  const shapeOpRef = useRef(shapeOp)
+  shapeOpRef.current = shapeOp
+  useEffect(() => {
+    const anchors = (s: VShape) => pointsOf(s).filter((p) => !p.control).length
+    const simplify = () =>
+      shapeOpRef.current((s, _key, m) => {
+        // Within about 1.5 screen pixels, in the shape's own units.
+        const k = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) || 1
+        const out: VShape = { kind: 'path', segs: simplifyPath(toPathSegs(s), Math.max(0.25, 1.5 / viewRef.current.zoom) / k) }
+        return anchors(out) < anchors(s) ? out : null
+      }, 'This path already has as few points as it needs.')
+    const round = (e: Event) => {
+      const r = Number((e as CustomEvent<number>).detail)
+      void shapeOpRef.current((s, key, m) => {
+        // The radius is in pixels on the page.
+        const k = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) || 1
+        return roundCorners(s, r / k, key ?? undefined)
+      }, 'Only corners between two straight sides can be rounded.')
+    }
+    window.addEventListener('shifty:simplify', simplify)
+    window.addEventListener('shifty:round-corners', round)
+    return () => {
+      window.removeEventListener('shifty:simplify', simplify)
+      window.removeEventListener('shifty:round-corners', round)
+    }
+  }, [])
+
   /** A pointer position in a frame's units. */
   const framePt = (file: string, clientX: number, clientY: number): Pt => {
     const a = byFile.get(file)
@@ -1073,6 +1150,12 @@ export function Canvas(props: Props) {
       const back = vd.shape0 ? attrsOf(vd.shape0) : { transform: vd.geom.transform }
       for (const [k, v] of Object.entries(back)) previewAttr(vd.file, vd.selector, k, v || null)
       if (vd.key && vd.shape0) setVedit((v) => (v ? { ...v, shape: vd.shape0! } : v))
+      return true
+    }
+    if (pencilRef.current) {
+      pencilRef.current = null
+      cancelled.current = true
+      setPencil(null)
       return true
     }
     if (drawing.current) {
@@ -1279,6 +1362,18 @@ export function Canvas(props: Props) {
         return
       }
       setVedit(null)
+    }
+    // The pencil: press and draw.
+    if (tool === 'pencil' && e.button === 0 && !panMode) {
+      const hit = pick(e.clientX, e.clientY)
+      if (!hit) return onNotice('Draw inside a frame. Make one with the Frame tool (F) first.')
+      e.currentTarget.setPointerCapture(e.pointerId)
+      pointer.current = null
+      cancelled.current = false
+      const pc = { file: hit.a.file, pts: [{ x: hit.x, y: hit.y }] }
+      pencilRef.current = pc
+      setPencil(pc)
+      return
     }
     // The pen: a click adds a corner, a drag pulls out the point's handles, the first point closes.
     if (tool === 'pen' && e.button === 0 && !panMode) {
@@ -1558,6 +1653,23 @@ export function Canvas(props: Props) {
     if (e.altKey !== altHeld) setAltHeld(e.altKey)
     const z = viewRef.current.zoom
     if (cancelled.current) return
+    const pc = pencilRef.current
+    if (pc) {
+      // Every pointer sample (coalesced ones too), at least 1.5 screen pixels apart.
+      const events = e.nativeEvent.getCoalescedEvents?.() ?? []
+      const pts = [...pc.pts]
+      for (const ev of events.length ? events : [e.nativeEvent]) {
+        const q = framePt(pc.file, ev.clientX, ev.clientY)
+        const last = pts[pts.length - 1]
+        if (Math.hypot(q.x - last.x, q.y - last.y) * z >= 1.5) pts.push(q)
+      }
+      if (pts.length !== pc.pts.length) {
+        const next = { ...pc, pts }
+        pencilRef.current = next
+        setPencil(next)
+      }
+      return
+    }
     const pn = penRef.current
     if (tool === 'pen' && pn) {
       const q = framePt(pn.file, e.clientX, e.clientY)
@@ -1963,6 +2075,13 @@ export function Canvas(props: Props) {
       if (vd.attrs) props.onVectorAttrs(vd.file, vd.selector, vd.attrs)
       return
     }
+    const pc = pencilRef.current
+    if (pc) {
+      pencilRef.current = null
+      setPencil(null)
+      if (!cancelled.current) finishPencil(pc)
+      return
+    }
     const pd = penDrag.current
     if (pd) {
       penDrag.current = null
@@ -2253,7 +2372,7 @@ export function Canvas(props: Props) {
     return { ...pill, area, preview, label: `${name} · ${frame}` }
   }
 
-  const cursor = panning || drag ? 'grabbing' : nodeDragging ? (dropBox?.copy ? 'copy' : 'move') : panMode ? 'grab' : tool === 'frame' || tool === 'pen' || (DRAW_TOOLS.includes(tool) && tool !== 'text') ? 'crosshair' : tool === 'text' ? 'text' : tool === 'comment' ? 'copy' : 'default'
+  const cursor = panning || drag ? 'grabbing' : nodeDragging ? (dropBox?.copy ? 'copy' : 'move') : panMode ? 'grab' : tool === 'frame' || tool === 'pen' || tool === 'pencil' || (DRAW_TOOLS.includes(tool) && tool !== 'text') ? 'crosshair' : tool === 'text' ? 'text' : tool === 'comment' ? 'copy' : 'default'
   const gridTip = `Layout grids (${window.api.platform === 'darwin' ? '⌃G' : 'Ctrl+Shift+4'})`
   const askBox = selBox ?? groupBox
   const askFile = selection?.file
@@ -2558,6 +2677,16 @@ export function Canvas(props: Props) {
                   <div key={k} className={`vpoint pen${(k === 0 && closing && !pen.cont) || p === last ? ' on' : ''}`} style={{ left: W(p.p).x, top: W(p.p).y, ...grip(8, 8, z) }} />
                 ))}
               </>
+            )
+          })()}
+        {pencil &&
+          (() => {
+            const a = byFile.get(pencil.file)
+            if (!a) return null
+            return (
+              <svg className="vector-edit" width={1} height={1}>
+                <path d={`M${pencil.pts.map((p) => `${p.x + a.left} ${p.y + a.top}`).join('L')}`} strokeWidth={1.5 / z} strokeLinejoin="round" strokeLinecap="round" />
+              </svg>
             )
           })()}
         {vedit &&

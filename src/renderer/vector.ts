@@ -4,6 +4,7 @@
  * x1 y1 x2 y2), so the file stays plain SVG.
  */
 import type { VectorGeom } from '../shared/types'
+import { fitCurve } from './fit'
 
 export interface Pt {
   x: number
@@ -829,3 +830,212 @@ export function mapShape(s: VShape, fn: (p: Pt) => Pt, kx = 1, ky = 1): VShape {
 
 /** An element's transform with a matrix in front of it. */
 export const prependMatrix = (transform: string, m: number[]) => `matrix(${m.map(f).join(' ')})${transform.trim() ? ' ' + transform.trim() : ''}`
+
+// ---------- pencil, simplify, round corners, convert to path ----------
+
+/** Any shape as path segments (a polygon's corners as lines, closed with Z). */
+export function toPathSegs(s: VShape): Seg[] {
+  if (s.kind === 'path') return s.segs
+  if (s.kind === 'line') return [{ c: 'M', p: s.a }, { c: 'L', p: s.b }]
+  if (!s.pts.length) return []
+  const segs: Seg[] = [{ c: 'M', p: s.pts[0] }, ...s.pts.slice(1).map((p): Seg => ({ c: 'L', p }))]
+  if (s.closed) segs.push({ c: 'Z' })
+  return segs
+}
+
+/** Path segments as lines and cubics only (quadratics and arcs turned into cubics). */
+export function cubicSegs(segs: Seg[]): Seg[] {
+  const out: Seg[] = []
+  segs.forEach((g, i) => {
+    if (g.c === 'Q' || g.c === 'A') {
+      const from = startOf(segs, i)
+      if (from) return out.push(...toCubics(from, g))
+    }
+    out.push(g)
+  })
+  return out
+}
+
+/** Path segments through a matrix (curves stay exact: arcs become cubics first). */
+export function transformSegs(segs: Seg[], m: number[]): Seg[] {
+  return (mapShape({ kind: 'path', segs: cubicSegs(segs) }, (p) => apply(m, p)) as { segs: Seg[] }).segs
+}
+
+/** A freehand stroke as smooth curves within `error` of it; `closed` joins its ends. */
+export function pencilSegs(pts: Pt[], error: number, closed: boolean): Seg[] {
+  if (pts.length < 2) return []
+  const run = closed ? [...pts, pts[0]] : pts
+  // A closed stroke leaves and arrives in one direction, so the join is smooth.
+  const tan = closed ? { x: run[1].x - run[run.length - 2].x, y: run[1].y - run[run.length - 2].y } : undefined
+  const cubics = fitCurve(run, error, tan, tan && { x: -tan.x, y: -tan.y })
+  const segs: Seg[] = [{ c: 'M', p: run[0] }, ...cubics.map((c): Seg => ({ c: 'C', ...c }))]
+  if (closed) segs.push({ c: 'Z' })
+  return segs
+}
+
+type Cub = { p0: Pt; c1: Pt; c2: Pt; p: Pt }
+
+/** A subpath's drawing segments as cubics (a Z's straight way back written out). */
+function subpathCubics(segs: Seg[], m: number): { cubics: Cub[]; closed: boolean; end: number } {
+  const out: Cub[] = []
+  const start = (segs[m] as { p: Pt }).p
+  let k = m + 1
+  let cur = start
+  for (; k < segs.length && segs[k].c !== 'M' && segs[k].c !== 'Z'; k++) {
+    const g = segs[k]
+    for (const c of toCubics(cur, g)) {
+      const cc = c as { c1: Pt; c2: Pt; p: Pt }
+      out.push({ p0: cur, c1: cc.c1, c2: cc.c2, p: cc.p })
+      cur = cc.p
+    }
+  }
+  const closed = segs[k]?.c === 'Z'
+  if (closed && !near(cur, start)) out.push({ p0: cur, c1: cur, c2: start, p: start })
+  return { cubics: out, closed, end: closed ? k + 1 : k }
+}
+
+const unitV = (x: number, y: number): Pt => {
+  const l = Math.hypot(x, y)
+  return l > 1e-12 ? { x: x / l, y: y / l } : { x: 0, y: 0 }
+}
+/** The direction a cubic leaves its start, and the direction back from its end. */
+const tanOut = (c: Cub) => (!near(c.c1, c.p0) ? unitV(c.c1.x - c.p0.x, c.c1.y - c.p0.y) : !near(c.c2, c.p0) ? unitV(c.c2.x - c.p0.x, c.c2.y - c.p0.y) : unitV(c.p.x - c.p0.x, c.p.y - c.p0.y))
+const tanIn = (c: Cub) => (!near(c.c2, c.p) ? unitV(c.c2.x - c.p.x, c.c2.y - c.p.y) : !near(c.c1, c.p) ? unitV(c.c1.x - c.p.x, c.c1.y - c.p.y) : unitV(c.p0.x - c.p.x, c.p0.y - c.p.y))
+
+/**
+ * Redraws a path with fewer points, staying within `error` of its outline. Corners (where the
+ * outline turns by more than about 20°) are kept; the points between them are fitted again, and a
+ * run that is nearly straight becomes one line.
+ */
+export function simplifyPath(segs0: Seg[], error: number): Seg[] {
+  const out: Seg[] = []
+  const segs = segs0
+  for (let m = 0; m < segs.length; m++) {
+    if (segs[m].c !== 'M') continue
+    const { cubics, closed, end } = subpathCubics(segs, m)
+    if (!cubics.length) {
+      out.push(segs[m])
+      continue
+    }
+    // Breaks: corners, plus the start of an open subpath (and of a closed one without corners).
+    const n = cubics.length
+    const corner = (j: number) => {
+      // Between cubics j - 1 and j.
+      const a = cubics[(j - 1 + n) % n]
+      const b = cubics[j]
+      const u = tanIn(a)
+      const v = tanOut(b)
+      // Short pieces (a dense, shaky polyline) don't make corners: their turns are noise.
+      const short = (c: Cub) => Math.hypot(c.p.x - c.p0.x, c.p.y - c.p0.y) < 3 * error
+      if (short(a) && short(b)) return false
+      return u.x * v.x + u.y * v.y > -Math.cos((20 * Math.PI) / 180)
+    }
+    const breaks: number[] = []
+    for (let j = closed ? 0 : 1; j < n; j++) if (corner(j)) breaks.push(j)
+    if (!closed || !breaks.length) breaks.unshift(0)
+    const first = breaks[0]
+    out.push({ c: 'M', p: cubics[first].p0 })
+    const runs = breaks.map((b, i) => [b, i + 1 < breaks.length ? breaks[i + 1] : closed ? first + n : n] as const)
+    for (const [from, to] of runs) {
+      const run: Cub[] = []
+      for (let j = from; j < to; j++) run.push(cubics[j % n])
+      const pts: Pt[] = [run[0].p0]
+      for (const c of run) {
+        const l = Math.hypot(c.c1.x - c.p0.x, c.c1.y - c.p0.y) + Math.hypot(c.c2.x - c.c1.x, c.c2.y - c.c1.y) + Math.hypot(c.p.x - c.c2.x, c.p.y - c.c2.y)
+        const steps = Math.min(64, Math.max(4, Math.ceil(l / Math.max(error, 1e-3))))
+        for (let s = 1; s <= steps; s++) pts.push(cubicAt(c.p0, c.c1, c.c2, c.p, s / steps))
+      }
+      const a = pts[0]
+      const b = pts[pts.length - 1]
+      // A nearly straight run is a line.
+      const chord = Math.hypot(b.x - a.x, b.y - a.y)
+      const straight = chord > 1e-9 && pts.every((q) => Math.abs((b.x - a.x) * (a.y - q.y) - (a.x - q.x) * (b.y - a.y)) / chord <= error)
+      if (straight) out.push({ c: 'L', p: b })
+      else for (const c of fitCurve(pts, error, tanOut(run[0]), tanIn(run[run.length - 1]))) out.push({ c: 'C', ...c })
+    }
+    if (closed) {
+      // The last segment ends on the start: a straight one is the Z itself.
+      const last = out[out.length - 1]
+      if (last.c === 'L') out.pop()
+      out.push({ c: 'Z' })
+    }
+    m = end - 1
+  }
+  return out
+}
+
+/** A segment that is drawn straight (a line, or a curve whose handles sit on its ends). */
+const straightSeg = (from: Pt, g: Seg) => g.c === 'L' || (g.c === 'C' && near(g.c1, from) && near(g.c2, g.p))
+
+/**
+ * Rounds corners between two straight segments with radius `r`: the point `key` only, or every
+ * such corner. A corner becomes a quarter-circle-like curve (two points); the radius is cut down so
+ * a curve takes at most half of each side. Null when no corner could be rounded.
+ */
+export function roundCorners(s: VShape, r: number, key?: string): VShape | null {
+  if (r <= 0) return null
+  const segs = toPathSegs(s).map((g) => ({ ...g })) as Seg[]
+  // Write out each closed subpath's straight way back, so its start is a corner like the others.
+  for (let i = segs.length - 1; i >= 0; i--) {
+    if (segs[i].c !== 'Z') continue
+    const m = [...segs.slice(0, i)].reverse().find((x) => x.c === 'M') as { p: Pt } | undefined
+    const last = segs[i - 1] as { p?: Pt } | undefined
+    if (m && last?.p && !near(last.p, m.p)) segs.splice(i, 0, { c: 'L', p: { ...m.p } })
+  }
+  const want = key && s.kind === 'path' ? Number(key.split('.')[0]) : null
+  // A polygon's point p3 is the anchor of segment 3 once it is a path.
+  const wantPts = key && s.kind === 'points' ? Number(key.slice(1)) : null
+  type Job = { i: number; inSeg: number; isM: boolean; p1: Pt; p2: Pt; c1: Pt; c2: Pt }
+  const jobs: Job[] = []
+  segs.forEach((g, i) => {
+    if (g.c === 'Z') return
+    if (want !== null && want !== i) return
+    if (wantPts !== null && wantPts !== i) return
+    const a = around(segs, i)
+    if (a.inSeg === null || a.outSeg === null) return
+    const prev = startOf(segs, a.inSeg)
+    const out = segs[a.outSeg] as Seg & { p: Pt }
+    if (!prev || !straightSeg(prev, segs[a.inSeg]) || !straightSeg(a.p, out)) return
+    const P = a.p
+    const lin = Math.hypot(prev.x - P.x, prev.y - P.y)
+    const lout = Math.hypot(out.p.x - P.x, out.p.y - P.y)
+    if (lin < ZERO || lout < ZERO) return
+    const u = { x: (prev.x - P.x) / lin, y: (prev.y - P.y) / lin }
+    const v = { x: (out.p.x - P.x) / lout, y: (out.p.y - P.y) / lout }
+    const theta = Math.acos(Math.max(-1, Math.min(1, u.x * v.x + u.y * v.y)))
+    if (theta < 1e-3 || theta > Math.PI - 1e-3) return
+    const t = Math.min(r / Math.tan(theta / 2), Math.min(lin, lout) / 2)
+    const R = t * Math.tan(theta / 2)
+    const k = (4 / 3) * Math.tan((Math.PI - theta) / 4) * R
+    const p1 = { x: P.x + u.x * t, y: P.y + u.y * t }
+    const p2 = { x: P.x + v.x * t, y: P.y + v.y * t }
+    jobs.push({ i, inSeg: a.inSeg, isM: g.c === 'M', p1, p2, c1: { x: p1.x - u.x * k, y: p1.y - u.y * k }, c2: { x: p2.x - v.x * k, y: p2.y - v.y * k } })
+  })
+  if (!jobs.length) return null
+  // Latest insertion first, so the indices of the ones still to do stay put.
+  jobs.sort((a, b) => b.inSeg - a.inSeg)
+  for (const j of jobs) {
+    const g = segs[j.inSeg] as Seg & { p: Pt; c2?: Pt }
+    const corner = g.p
+    g.p = j.p1
+    if (g.c === 'C') g.c2 = j.p1
+    segs.splice(j.inSeg + 1, 0, { c: 'C', c1: j.c1, c2: j.c2, p: j.p2 })
+    if (j.isM) (segs[j.i] as { p: Pt }).p = j.p2
+    // A straight curve leaving the corner had its first handle on it: move it with its start.
+    const o = segs[j.isM ? j.i + 1 : j.inSeg + 2]
+    if (o?.c === 'C' && near(o.c1, corner)) o.c1 = j.p2
+  }
+  // Corners rounded as far as they go meet: drop the empty lines between them.
+  for (let k = segs.length - 1; k > 0; k--) {
+    const g = segs[k]
+    const from = startOf(segs, k)
+    if (g.c === 'L' && from && near(from, g.p)) segs.splice(k, 1)
+  }
+  // A straight way back to the start is the Z itself again.
+  for (let k = segs.length - 1; k > 0; k--) {
+    if (segs[k].c !== 'Z' || segs[k - 1].c !== 'L') continue
+    const m = [...segs.slice(0, k)].reverse().find((x) => x.c === 'M') as { p: Pt } | undefined
+    if (m && near(m.p, (segs[k - 1] as { p: Pt }).p)) segs.splice(k - 1, 1)
+  }
+  return { kind: 'path', segs }
+}

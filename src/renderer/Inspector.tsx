@@ -447,6 +447,63 @@ const unpainted = (v: string) => !v || v === 'none' || /^url\(/.test(v)
  * selected point's type (corner / smooth). The canvas reports the point with `shifty:point` and
  * changes it on `shifty:point-type`.
  */
+/**
+ * Round corners (the selected point, else every corner between straight sides) and Simplify
+ * (fewer points). The canvas does both, on `shifty:round-corners` and `shifty:simplify`.
+ */
+function PathTools() {
+  const [r, setR] = useState('8')
+  const round = () => {
+    const v = parseFloat(r)
+    if (v > 0) window.dispatchEvent(new CustomEvent('shifty:round-corners', { detail: v }))
+  }
+  return (
+    <>
+      <div className="grid2">
+        <label className="field" title="Corner radius (px)">
+          <span className="field-label">
+            <Icon name="radiusCorner" size={12} />
+          </span>
+          <input value={r} inputMode="decimal" onChange={(e) => setR(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && round()} />
+        </label>
+        <button className="btn ghost" onClick={round} title="Rounds the selected point, or every corner between two straight sides">
+          Round corners
+        </button>
+      </div>
+      <button className="btn ghost full" onClick={() => window.dispatchEvent(new Event('shifty:simplify'))} title="Redraws the path with fewer points">
+        Simplify
+      </button>
+    </>
+  )
+}
+
+const BOOLEANS = [
+  { op: 'union', label: 'Union', key: '⌥⇧U', icon: 'boolUnion' },
+  { op: 'subtract', label: 'Subtract', key: '⌥⇧S', icon: 'boolSubtract' },
+  { op: 'intersect', label: 'Intersect', key: '⌥⇧I', icon: 'boolIntersect' },
+  { op: 'exclude', label: 'Exclude', key: '⌥⇧X', icon: 'boolExclude' }
+] as const
+
+/** Several vectors or shapes selected: combine them (the App does it, on `shifty:vector-op`). */
+function BooleanSection() {
+  const run = (op: string) => window.dispatchEvent(new CustomEvent('shifty:vector-op', { detail: op }))
+  return (
+    <Section title="Boolean">
+      <div className="bool-row">
+        {BOOLEANS.map((b) => (
+          <button key={b.op} className="btn ghost icon" title={`${b.label} (${b.key})`} aria-label={b.label} onClick={() => run(b.op)}>
+            <Icon name={b.icon} size={16} />
+          </button>
+        ))}
+        <button className="btn ghost" title="Combine into one path, overlaps kept (⌘E)" onClick={() => run('flatten')}>
+          Flatten
+        </button>
+      </div>
+      <div className="hint wrap">The result is one path, painted like the bottom-most shape. Subtract takes the others away from it.</div>
+    </Section>
+  )
+}
+
 function PointsControl({ onEditPoints }: { onEditPoints: () => void }) {
   const [point, setPoint] = useState<{ type: 'corner' | 'smooth' | null; curves: boolean; open?: boolean } | null>(null)
   useEffect(() => {
@@ -463,6 +520,7 @@ function PointsControl({ onEditPoints }: { onEditPoints: () => void }) {
           <Icon name="lineTool" size={13} /> Edit points
         </button>
         <div className="hint">Or double-click it, or press Enter.</div>
+        <PathTools />
       </>
     )
   const can = point.curves && !!point.type
@@ -477,6 +535,7 @@ function PointsControl({ onEditPoints }: { onEditPoints: () => void }) {
           Close path
         </button>
       )}
+      <PathTools />
       <div className="hint">
         Drag an end point onto the other end to join them. Click the outline to add a point. Double-click a point to switch corner and smooth. Drag a point (⇧ keeps it straight), ⌥-drag a handle to move it on its own, Delete removes a point, Esc finishes.
       </div>
@@ -627,6 +686,9 @@ function VectorPaintSection({
               <Select className="full" value={stroked[0].linecap} onChange={(v) => each(stroked, { 'stroke-linecap': v })} options={CAPS} />
               <Select className="full" value={stroked[0].linejoin} onChange={(v) => each(stroked, { 'stroke-linejoin': v })} options={JOINS} />
             </div>
+            <button className="btn ghost full" title="Turns the stroke into a filled shape (⌥⌘O)" onClick={() => window.dispatchEvent(new CustomEvent('shifty:vector-op', { detail: 'outline' }))}>
+              <Icon name="outlineStroke" size={13} /> Outline stroke
+            </button>
           </>
         )}
       </Section>
@@ -1771,6 +1833,7 @@ export function Inspector(props: Props) {
         <span className="dim tag">{node.tag}</span>
       </div>
       {count > 1 && <div className="insp-multi">{count} layers selected · edits apply to all</div>}
+      {count > 1 && (node.tag === 'svg' || node.vectorPart || !!styles.data.shape) && <BooleanSection />}
 
       {node.vectorPart ? (
         <>

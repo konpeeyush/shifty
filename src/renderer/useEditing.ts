@@ -343,6 +343,16 @@ export function useEditing({ project, selection, selections, select, selectMany,
     [select]
   )
 
+  /** Applies several ops as one step, then selects `selector` once the frame shows the result. */
+  const applyOpsAndSelect = useCallback(
+    async (file: string, ops: EditOp[], selector: string) => {
+      const ok = await applyOps(file, ops)
+      if (ok) selectAfterReload(file, selector)
+      return ok
+    },
+    [applyOps, selectAfterReload]
+  )
+
   /** Selects several layers once their frames have reloaded (multi duplicate). */
   const selectManyAfterReload = useCallback(
     (items: { file: string; selector: string }[]) => {
@@ -1068,6 +1078,7 @@ export function useEditing({ project, selection, selections, select, selectMany,
     editAttrLive,
     editAttrsAt,
     applyOps,
+    applyOpsAndSelect,
     isOwnCopy,
     copyHtml,
     addShader,
