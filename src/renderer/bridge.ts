@@ -1,4 +1,4 @@
-import type { ChildLayout, DropTarget, LayerNode, LinkInfo, NodeInfo, NodeStyles, Rect, VectorGeom } from '../shared/types'
+import type { ChildLayout, DropTarget, LayerNode, LinkInfo, NodeInfo, NodeStyles, Rect, VectorGeom, VectorItems } from '../shared/types'
 
 /**
  * Talks to the inspector script injected into each artboard iframe (see main/inspector.ts).
@@ -69,6 +69,8 @@ export const previewAttr = (file: string, selector: string, name: string, value:
   ask<boolean>(file, { dc: 'attr', selector, name, value })
 /** A shape's points and matrices, for point editing and moving (an SVG with one shape gives that shape). */
 export const vectorGeom = (file: string, selector: string) => ask<VectorGeom>(file, { dc: 'vgeom', selector })
+/** The outlines of selected layers (null for one that isn't a vector or drawn shape), for Flatten and path operations. */
+export const vectorItems = (file: string, selectors: string[]) => ask<(VectorItems | null)[]>(file, { dc: 'vitems', selectors })
 /** The shape inside the SVG of `selector` at a frame point (x, y), for entering an icon. */
 export const vectorPartAt = (file: string, selector: string, x: number, y: number) => ask<NodeInfo>(file, { dc: 'part', selector, x, y })
 export const startTextEdit = (file: string, selector: string) => ask<boolean>(file, { dc: 'editText', selector })

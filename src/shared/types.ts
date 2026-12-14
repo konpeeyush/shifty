@@ -25,7 +25,7 @@ export interface LayoutGrid {
   columns: number
   gutter: number
   margin: number
-  rows: number
+  rows: number  
   rowGutter: number
 }
 
@@ -425,6 +425,51 @@ export interface VectorGeom {
   d?: string
   points?: string
   line?: [number, number, number, number]
+}
+
+/** How a shape is painted (computed), for the outline Flatten and the path operations write. */
+export interface VectorItemPaint {
+  fill: string
+  fillOpacity: string
+  fillRule: string
+  stroke: string
+  /** In the shape's own units */
+  strokeWidth: number
+  strokeOpacity: string
+  linecap: string
+  linejoin: string
+  dasharray: string
+  opacity: string
+  nonScaling: boolean
+}
+
+/** One shape of a selected layer: its outline in its own units and its matrix to the page. */
+export interface VectorItem {
+  selector: string
+  /** The shape's tag, or 'div' for a drawn rectangle / ellipse / line */
+  tag: string
+  d: string
+  /** Shape units → frame document coordinates */
+  m: number[]
+  /** The parent's matrix (shapes inside an SVG) */
+  pm?: number[]
+  paint: VectorItemPaint
+  /** The shape's attributes (shapes inside an SVG) */
+  attrs?: Record<string, string>
+  /** Document order */
+  order: number
+}
+
+/** A selected layer as outlines: an SVG (or shapes in it) or a drawn CSS shape. */
+export interface VectorItems {
+  kind: 'svg' | 'box'
+  /** The whole layer was selected (not just some shapes inside it) */
+  whole: boolean
+  /** The layer's selector (the outermost <svg>, or the CSS shape) */
+  root: string
+  layer: { selector: string; rect: Rect; absolute: boolean; order: number; origin: { x: number; y: number } | null }
+  rootData: { shape: string | null }
+  items: VectorItem[]
 }
 
 export interface NodeStyles {

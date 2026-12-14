@@ -9,6 +9,7 @@
  *               | { dc: 'links', id } | { dc: 'pins', id, items } | { dc: 'drop', id, x, y, exclude } (where a dragged layer lands)
  *               | { dc: 'layout', id } | { dc: 'smart', id, from, duration, easing } (Smart Animate)
  *               | { dc: 'hotspots', id, on } (Present: outline what's clickable)
+ *               | { dc: 'vgeom', id, selector } | { dc: 'vitems', id, selectors } (outlines for Flatten and path operations)
  *               | { dc: 'refresh', id, html, tokens } (the file changed: patch the DOM in place)
  *               | { dc: 'view', visible, scale, animate, moving } (read by the shader runtime, see runtime/shaders.ts)
  * Messages out: { dc: 'reply', id, data } | { dc: 'ready' } (loaded, or refreshed in place)
@@ -522,6 +523,132 @@ export const INSPECTOR_JS = String.raw`
     return true;
   };
 
+  // ---------- outlines for Flatten and the path operations (#28) ----------
+  const KAPPA = 0.5522847498;
+  const n2 = (v) => Math.round(v * 1000) / 1000;
+  /** A box with corner radii [[rx, ry] top-left, top-right, bottom-right, bottom-left] as path data. */
+  const roundRectD = (x, y, w, h, r) => {
+    let k = 1;
+    const fit = (len, a, b) => { if (a + b > len && a + b > 0) k = Math.min(k, len / (a + b)); };
+    fit(w, r[0][0], r[1][0]); fit(w, r[3][0], r[2][0]); fit(h, r[0][1], r[3][1]); fit(h, r[1][1], r[2][1]);
+    const c = r.map((q) => [q[0] * k, q[1] * k]);
+    const P = (a, b) => n2(a) + ' ' + n2(b);
+    // Sides the corners use up completely get no line (a circle is four curves).
+    const L = (len, a, b) => (len - a - b > 1e-6 ? 'L' : '');
+    let d = 'M' + P(x + c[0][0], y);
+    if (L(w, c[0][0], c[1][0])) d += 'L' + P(x + w - c[1][0], y);
+    if (c[1][0] || c[1][1]) d += 'C' + P(x + w - c[1][0] * (1 - KAPPA), y) + ' ' + P(x + w, y + c[1][1] * (1 - KAPPA)) + ' ' + P(x + w, y + c[1][1]);
+    if (L(h, c[1][1], c[2][1])) d += 'L' + P(x + w, y + h - c[2][1]);
+    if (c[2][0] || c[2][1]) d += 'C' + P(x + w, y + h - c[2][1] * (1 - KAPPA)) + ' ' + P(x + w - c[2][0] * (1 - KAPPA), y + h) + ' ' + P(x + w - c[2][0], y + h);
+    if (L(w, c[3][0], c[2][0])) d += 'L' + P(x + c[3][0], y + h);
+    if (c[3][0] || c[3][1]) d += 'C' + P(x + c[3][0] * (1 - KAPPA), y + h) + ' ' + P(x, y + h - c[3][1] * (1 - KAPPA)) + ' ' + P(x, y + h - c[3][1]);
+    if (L(h, c[0][1], c[3][1])) d += 'L' + P(x, y + c[0][1]);
+    if (c[0][0] || c[0][1]) d += 'C' + P(x, y + c[0][1] * (1 - KAPPA)) + ' ' + P(x + c[0][0] * (1 - KAPPA), y) + ' ' + P(x + c[0][0], y);
+    return d + 'Z';
+  };
+  const ellipseD = (cx, cy, rx, ry) => {
+    const P = (a, b) => n2(a) + ' ' + n2(b);
+    const kx = rx * KAPPA, ky = ry * KAPPA;
+    return 'M' + P(cx + rx, cy) +
+      'C' + P(cx + rx, cy + ky) + ' ' + P(cx + kx, cy + ry) + ' ' + P(cx, cy + ry) +
+      'C' + P(cx - kx, cy + ry) + ' ' + P(cx - rx, cy + ky) + ' ' + P(cx - rx, cy) +
+      'C' + P(cx - rx, cy - ky) + ' ' + P(cx - kx, cy - ry) + ' ' + P(cx, cy - ry) +
+      'C' + P(cx + kx, cy - ry) + ' ' + P(cx + rx, cy - ky) + ' ' + P(cx + rx, cy) + 'Z';
+  };
+  /** A shape inside an SVG as path data in its own units (rectangles and ellipses as curves). */
+  const shapeD = (t) => {
+    const tag = t.tagName.toLowerCase();
+    if (tag === 'path') return t.getAttribute('d') || '';
+    if (tag === 'line') return 'M' + n2(t.x1.baseVal.value) + ' ' + n2(t.y1.baseVal.value) + 'L' + n2(t.x2.baseVal.value) + ' ' + n2(t.y2.baseVal.value);
+    if (tag === 'polygon' || tag === 'polyline') {
+      const pts = Array.prototype.map.call(t.points, (p) => n2(p.x) + ' ' + n2(p.y));
+      return pts.length ? 'M' + pts.join('L') + (tag === 'polygon' ? 'Z' : '') : '';
+    }
+    let b;
+    try { b = t.getBBox(); } catch { return null; }
+    if (tag === 'circle' || tag === 'ellipse') return ellipseD(b.x + b.width / 2, b.y + b.height / 2, b.width / 2, b.height / 2);
+    if (tag === 'rect') {
+      const cs = getComputedStyle(t);
+      let rx = cs.rx === 'auto' ? NaN : parseFloat(cs.rx), ry = cs.ry === 'auto' ? NaN : parseFloat(cs.ry);
+      if (isNaN(rx)) rx = isNaN(ry) ? 0 : ry;
+      if (isNaN(ry)) ry = rx;
+      return roundRectD(b.x, b.y, b.width, b.height, [[rx, ry], [rx, ry], [rx, ry], [rx, ry]]);
+    }
+    return null;
+  };
+  /** A CSS corner radius ("8px", "50%", "8px 4px") as [rx, ry] for a w × h box. */
+  const cornerOf = (v, w, h) => {
+    const parts = String(v || '0').trim().split(/\s+/);
+    const one = (s, len) => (/%$/.test(s) ? (parseFloat(s) / 100) * len : parseFloat(s) || 0);
+    return [one(parts[0], w), one(parts[1] || parts[0], h)];
+  };
+  const outerSvg = (el) => { let s = el.ownerSVGElement; while (s && s.ownerSVGElement) s = s.ownerSVGElement; return s; };
+  const docIndex = (el) => Array.prototype.indexOf.call(document.getElementsByTagName('*'), el);
+  /** Where a layer sits: its box, unrotated size and centre, and what its left / top are measured from. */
+  const layerOf = (el) => {
+    const cs = getComputedStyle(el);
+    const r = rectOf(el);
+    // An <svg> has no offset size; its CSS box is its client size (unrotated, like offsetWidth).
+    const svg = el instanceof SVGElement;
+    const box = { width: svg ? el.clientWidth || r.width : el.offsetWidth, height: svg ? el.clientHeight || r.height : el.offsetHeight };
+    const cx = r.x + r.width / 2, cy = r.y + r.height / 2;
+    const absolute = cs.position === 'absolute' || cs.position === 'fixed';
+    const left = parseFloat(cs.left), top = parseFloat(cs.top);
+    return {
+      selector: selectorOf(el), rect: r, absolute, order: docIndex(el),
+      origin: absolute && isFinite(left) && isFinite(top) ? { x: cx - box.width / 2 - left, y: cy - box.height / 2 - top } : null
+    };
+  };
+  const svgPaint = (t) => {
+    const cs = getComputedStyle(t);
+    return { fill: cs.fill, fillOpacity: cs.fillOpacity, fillRule: cs.fillRule, stroke: cs.stroke, strokeWidth: parseFloat(cs.strokeWidth) || 0, strokeOpacity: cs.strokeOpacity, linecap: cs.strokeLinecap, linejoin: cs.strokeLinejoin, dasharray: cs.strokeDasharray === 'none' ? '' : cs.strokeDasharray, opacity: cs.opacity, nonScaling: cs.vectorEffect === 'non-scaling-stroke' };
+  };
+  const attrsOfEl = (t) => { const o = {}; for (const a of Array.prototype.slice.call(t.attributes)) o[a.name] = a.value; return o; };
+  /**
+   * The outlines of the selected layers, for Flatten and the path operations: each shape's path
+   * data in its own units, its matrix to the page and its paint. Shapes inside an SVG, whole SVGs
+   * (every shape in them) and drawn rectangles, ellipses and lines (CSS boxes) count; null for
+   * anything else.
+   */
+  const vectorItems = (selectors) => selectors.map((sel) => {
+    let el = null;
+    try { el = document.querySelector(sel); } catch { el = null; }
+    if (!el) return null;
+    const tag = el.tagName.toLowerCase();
+    const SHAPE = /^(path|circle|ellipse|rect|line|polyline|polygon)$/;
+    if (tag === 'svg' || isVectorPart(el)) {
+      const root = tag === 'svg' && !el.ownerSVGElement ? el : outerSvg(el);
+      if (!root) return null;
+      const shapes = SHAPE.test(tag) ? [el] : vectorParts(el).filter((p) => SHAPE.test(p.tagName.toLowerCase()));
+      const items = shapes.filter((t) => getComputedStyle(t).display !== 'none').map((t) => ({
+        selector: selectorOf(t), tag: t.tagName.toLowerCase(), d: shapeD(t), m: matrixOf(t.getScreenCTM()),
+        pm: matrixOf(t.parentElement && t.parentElement.getScreenCTM ? t.parentElement.getScreenCTM() : null),
+        paint: svgPaint(t), attrs: attrsOfEl(t), order: docIndex(t)
+      })).filter((it) => it.d);
+      return { kind: 'svg', whole: el === root, root: selectorOf(root), layer: layerOf(root), rootData: { shape: root.getAttribute('data-shape') }, items };
+    }
+    if (!isShape(el)) return null;
+    const cs = getComputedStyle(el);
+    const w = el.offsetWidth, h = el.offsetHeight;
+    const r = rectOf(el);
+    let ang = 0;
+    const rot = /(-?[\d.]+)deg/.exec(cs.rotate || '');
+    if (rot) ang += parseFloat(rot[1]) * Math.PI / 180;
+    const tm = /matrix\(([^)]+)\)/.exec(cs.transform || '');
+    if (tm) { const v = tm[1].split(',').map(Number); ang += Math.atan2(v[1], v[0]); }
+    const cos = Math.cos(ang), sin = Math.sin(ang);
+    const cx = r.x + r.width / 2, cy = r.y + r.height / 2;
+    const radii = [cs.borderTopLeftRadius, cs.borderTopRightRadius, cs.borderBottomRightRadius, cs.borderBottomLeftRadius].map((v) => cornerOf(v, w, h));
+    const bw = parseFloat(cs.borderTopWidth) || 0;
+    const paint = {
+      fill: cs.backgroundColor, fillOpacity: '1', fillRule: 'nonzero',
+      stroke: bw && cs.borderTopStyle !== 'none' ? cs.borderTopColor : 'none', strokeWidth: bw, strokeOpacity: '1',
+      linecap: 'butt', linejoin: 'miter', dasharray: '', opacity: cs.opacity, nonScaling: false
+    };
+    const item = { selector: selectorOf(el), tag: 'div', d: roundRectD(0, 0, w, h, radii), m: [cos, sin, -sin, cos, cx - cos * w / 2 + sin * h / 2, cy - sin * w / 2 - cos * h / 2], paint, order: docIndex(el) };
+    return { kind: 'box', whole: true, root: item.selector, layer: layerOf(el), rootData: { shape: el.getAttribute('data-shape') }, items: [item] };
+  });
+
   const find = (selector) => {
     try {
       const el = document.querySelector(selector);
@@ -795,6 +922,7 @@ export const INSPECTOR_JS = String.raw`
       data = !!el;
     }
     else if (m.dc === 'vgeom') data = vectorGeom(find(m.selector));
+    else if (m.dc === 'vitems') data = vectorItems(Array.isArray(m.selectors) ? m.selectors : []);
     else if (m.dc === 'part') {
       const root = find(m.selector);
       const svg = root && (root.tagName.toLowerCase() === 'svg' ? root : root.ownerSVGElement);

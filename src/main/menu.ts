@@ -153,6 +153,17 @@ export function buildMenu(getWin: () => BrowserWindow | null, checkForUpdates: (
         cmd('wrap', 'Wrap in Frame', 'Alt+CmdOrCtrl+G'),
         cmd('unwrap', 'Remove Wrapper', 'Shift+CmdOrCtrl+G'),
         cmd('autoLayout', 'Toggle Auto Layout', 'Shift+A'),
+        cmd('flatten', 'Flatten / Convert to Path', 'CmdOrCtrl+E'),
+        cmd('outlineStroke', 'Outline Stroke', 'Alt+CmdOrCtrl+O'),
+        {
+          label: 'Boolean',
+          submenu: [
+            cmd('bool:union', 'Union', 'Alt+Shift+U'),
+            cmd('bool:subtract', 'Subtract', 'Alt+Shift+S'),
+            cmd('bool:intersect', 'Intersect', 'Alt+Shift+I'),
+            cmd('bool:exclude', 'Exclude', 'Alt+Shift+X')
+          ]
+        },
         sep,
         cmd('createComponent', 'Create Component', 'Alt+CmdOrCtrl+K'),
         cmd('detach', 'Detach Instance', 'Alt+CmdOrCtrl+B'),

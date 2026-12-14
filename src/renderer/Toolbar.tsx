@@ -3,7 +3,7 @@ import { FRAME_PRESETS, type FramePreset } from '../shared/types'
 import { Icon, type IconName } from './icons'
 import { SHAPES, type ShapeKind } from './shapes'
 
-export type Tool = 'move' | 'scale' | 'hand' | 'frame' | ShapeKind | 'pen' | 'text' | 'comment'
+export type Tool = 'move' | 'scale' | 'hand' | 'frame' | ShapeKind | 'pen' | 'pencil' | 'text' | 'comment'
 /** Tools that draw something by dragging (a click drops a default size). */
 export const DRAW_TOOLS: Tool[] = ['rect', 'ellipse', 'line', 'arrow', 'polygon', 'star', 'text']
 export const isShapeTool = (t: Tool): t is ShapeKind => SHAPES.some((s) => s.kind === t)
@@ -16,6 +16,7 @@ const TOOL_ICON: Partial<Record<Tool, IconName>> = {
   polygon: 'polygonTool',
   star: 'starTool',
   pen: 'penTool',
+  pencil: 'pencilTool',
   text: 'textTool'
 }
 
@@ -30,15 +31,18 @@ interface Props {
 }
 
 export function Toolbar({ tool, onTool, preset, onPreset, onImage, openComments }: Props) {
-  const [menu, setMenu] = useState<'move' | 'frame' | 'shape' | null>(null)
+  const [menu, setMenu] = useState<'move' | 'frame' | 'shape' | 'pen' | null>(null)
   /** What the first button does: Move, or Scale (the last one picked) */
   const [pointerTool, setPointerTool] = useState<'move' | 'scale'>('move')
   /** The shape the shape button draws: the last one picked */
   const [shape, setShape] = useState<ShapeKind>('rect')
+  /** What the pen button does: Pen, or Pencil (the last one picked) */
+  const [penTool, setPenTool] = useState<'pen' | 'pencil'>('pen')
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (isShapeTool(tool)) setShape(tool)
     if (tool === 'move' || tool === 'scale') setPointerTool(tool)
+    if (tool === 'pen' || tool === 'pencil') setPenTool(tool)
   }, [tool])
 
   useEffect(() => {
@@ -54,7 +58,7 @@ export function Toolbar({ tool, onTool, preset, onPreset, onImage, openComments 
     <button
       className={`tool${tool === t ? ' active' : ''}`}
       onClick={() => onTool(t)}
-      title={`${label} (${key})`}
+      title={key ? `${label} (${key})` : label}
       aria-pressed={tool === t}
     >
       <Icon name={TOOL_ICON[t] ?? (t as IconName)} size={18} />
@@ -152,7 +156,34 @@ export function Toolbar({ tool, onTool, preset, onPreset, onImage, openComments 
           </div>
         )}
       </div>
-      {btn('pen', 'Pen — click for corners, drag for curves', 'P')}
+      <div className="tool-group">
+        {penTool === 'pencil' ? btn('pencil', 'Pencil — draw freehand', '') : btn('pen', 'Pen — click for corners, drag for curves', 'P')}
+        <button className="tool caret" onClick={() => setMenu((m) => (m === 'pen' ? null : 'pen'))} title="Pen tools">
+          <Icon name="caret" size={12} strokeWidth={2} />
+        </button>
+        {menu === 'pen' && (
+          <div className="menu toolbar-menu" role="menu">
+            {([['pen', 'Pen', 'P'], ['pencil', 'Pencil', '']] as const).map(([t, label, key]) => (
+              <button
+                key={t}
+                role="menuitemradio"
+                aria-checked={penTool === t}
+                className={`menu-item${penTool === t ? ' checked' : ''}`}
+                onClick={() => {
+                  onTool(t)
+                  setMenu(null)
+                }}
+              >
+                <span className="menu-icon-label">
+                  <Icon name={TOOL_ICON[t]!} size={14} />
+                  {label}
+                </span>
+                <span className="dim">{key}</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
       {btn('text', 'Text', 'T')}
       <button className="tool" onClick={onImage} title="Image (⇧⌘K) — also drop or paste images">
         <Icon name="imageTool" size={18} />

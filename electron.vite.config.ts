@@ -2,6 +2,7 @@ import { defineConfig } from 'electron-vite'
 import type { Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { resolve } from 'node:path'
+import { readFileSync } from 'node:fs'
 
 /**
  * `import runtime from 'virtual:shifty-shaders-runtime'` (main process): the shader runtime
@@ -38,6 +39,24 @@ function shaderRuntime(): Plugin {
   }
 }
 
+/**
+ * `import wasm from 'virtual:pathkit-wasm'` (renderer): Skia's PathKit wasm (booleans, outline
+ * stroke) as a base64 string. The packaged app loads its pages from file://, where fetch can't
+ * read the .wasm, so the bytes travel inside the bundle.
+ */
+function pathKitWasm(): Plugin {
+  const id = 'virtual:pathkit-wasm'
+  return {
+    name: 'shifty-pathkit-wasm',
+    resolveId: (source) => (source === id ? '\0' + id : null),
+    load(source) {
+      if (source !== '\0' + id) return null
+      const file = resolve(__dirname, 'node_modules/pathkit-wasm/bin/pathkit.wasm')
+      return `export default ${JSON.stringify(readFileSync(file).toString('base64'))}`
+    }
+  }
+}
+
 // Defaults: src/main/index.ts, src/preload/index.ts, src/renderer/index.html.
 // Dependencies (node-pty, chokidar) are externalized for main/preload.
 export default defineConfig({
@@ -46,6 +65,6 @@ export default defineConfig({
   },
   preload: {},
   renderer: {
-    plugins: [react()]
+    plugins: [react(), pathKitWasm()]
   }
 })

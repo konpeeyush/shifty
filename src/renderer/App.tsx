@@ -29,6 +29,9 @@ import { ThemeList, type ThemeMode } from './Theme'
 import { SourceControl } from './SourceControl'
 import { AccountButton, GitHubAccountDialogs } from './GitHubAccount'
 import { setFrameTheme } from './bridge'
+import { booleanOps, flattenOps, outlineStrokeOps, replaceWithPathOps } from './vectorOps'
+import type { BooleanOp } from './pathOps'
+import type { Seg } from './vector'
 import { Icon } from './icons'
 import { ConfirmDialog } from './controls'
 import { UpdateNotice } from './UpdateNotice'
@@ -378,8 +381,8 @@ export function App() {
 
   /** A path drawn with the pen becomes a vector layer where its first point was placed. */
   const placePath = useCallback(
-    async (file: string, d: string, box: Rect, first: { x: number; y: number }) => {
-      setTool('move')
+    async (file: string, d: string, box: Rect, first: { x: number; y: number }, keepTool = false) => {
+      if (!keepTool) setTool('move')
       const target = await dropTarget(file, first.x, first.y, [])
       if (!target) return
       const r2 = (n: number) => Math.round(n * 100) / 100
@@ -387,6 +390,43 @@ export function App() {
       const place = flow ? 'flex-shrink: 0; ' : `position: absolute; left: ${r2(box.x - target.cb.x)}px; top: ${r2(box.y - target.cb.y)}px; `
       const index = flow ? indexFromPoint({ direction: target.direction, items: target.items }, first.x, first.y) : target.items.length
       editing.insertNode(file, target.parent, index, pathHtml(d, box.width, box.height, place))
+    },
+    [editing]
+  )
+
+  /**
+   * Path operations on the selected vectors and shapes: Flatten (⌘E, one shape is converted to a
+   * path), the booleans (⌥⇧U / S / I / X) and Outline stroke (⌥⌘O).
+   */
+  const vectorOp = useCallback(
+    async (op: 'flatten' | 'outline' | BooleanOp) => {
+      const list = selectionsRef.current.filter((s) => s.node)
+      if (!list.length) return
+      const file = list[0].file
+      if (list.some((s) => s.file !== file)) return notify('Path operations work on layers in one frame.')
+      const selectors = list.map((s) => s.node!.selector)
+      const r = op === 'flatten' ? await flattenOps(file, selectors) : op === 'outline' ? await outlineStrokeOps(file, selectors) : await booleanOps(file, selectors, op)
+      if ('error' in r) return notify(r.error)
+      await editing.applyOpsAndSelect(file, r.ops, r.select)
+    },
+    [editing]
+  )
+  const flatten = useCallback(() => vectorOp('flatten'), [vectorOp])
+  const vectorOpRef = useRef(vectorOp)
+  vectorOpRef.current = vectorOp
+  // The Inspector's Boolean and Outline stroke buttons.
+  useEffect(() => {
+    const on = (e: Event) => void vectorOpRef.current((e as CustomEvent<'flatten' | 'outline' | BooleanOp>).detail)
+    window.addEventListener('shifty:vector-op', on)
+    return () => window.removeEventListener('shifty:vector-op', on)
+  }, [])
+
+  /** A polygon or line given new path data (Simplify, Round corners) becomes a <path>. */
+  const replacePath = useCallback(
+    async (file: string, selector: string, segs: Seg[]) => {
+      const r = await replaceWithPathOps(file, selector, segs)
+      if ('error' in r) return notify(r.error)
+      await editing.applyOpsAndSelect(file, r.ops, r.select)
     },
     [editing]
   )
@@ -733,6 +773,10 @@ export function App() {
       if (cmd && code === 'KeyD') return run(act.duplicate)
       if (cmd && e.shiftKey && code === 'KeyL') return run(() => editing.toggleLocked())
       if (cmd && e.shiftKey && code === 'KeyE') return run(() => exportSelection())
+      if (cmd && !e.shiftKey && !e.altKey && code === 'KeyE') return run(flatten)
+      if (cmd && e.altKey && !e.shiftKey && code === 'KeyO') return run(() => vectorOp('outline'))
+      const bool: Record<string, BooleanOp> = { KeyU: 'union', KeyS: 'subtract', KeyI: 'intersect', KeyX: 'exclude' }
+      if (!cmd && e.altKey && e.shiftKey && bool[code]) return run(() => vectorOp(bool[code]))
       if (cmd && !e.shiftKey && !e.altKey && code === 'KeyA') return run(act.selectAll)
       if (cmd && e.shiftKey && code === 'KeyK') return run(pickImage)
       if (cmd && e.altKey && code === 'KeyK') return run(createComponent)
@@ -897,6 +941,12 @@ export function App() {
       pasteStyles: editing.pasteStyles,
       placeImage: pickImage,
       wrap: editing.wrapSelected,
+      flatten: () => flatten(),
+      outlineStroke: () => vectorOp('outline'),
+      'bool:union': () => vectorOp('union'),
+      'bool:subtract': () => vectorOp('subtract'),
+      'bool:intersect': () => vectorOp('intersect'),
+      'bool:exclude': () => vectorOp('exclude'),
       unwrap: editing.unwrapSelected,
       autoLayout: act.toggleFlex,
       createComponent,
@@ -1041,6 +1091,18 @@ export function App() {
         { label: 'Duplicate', shortcut: '⌘D', onClick: act.duplicate },
         { label: 'Deselect', shortcut: '⇧Esc', onClick: act.deselect },
         'separator',
+        {
+          label: 'Boolean',
+          submenu: [
+            { label: 'Union', shortcut: '⌥⇧U', onClick: () => vectorOp('union') },
+            { label: 'Subtract', shortcut: '⌥⇧S', onClick: () => vectorOp('subtract') },
+            { label: 'Intersect', shortcut: '⌥⇧I', onClick: () => vectorOp('intersect') },
+            { label: 'Exclude', shortcut: '⌥⇧X', onClick: () => vectorOp('exclude') }
+          ]
+        },
+        { label: 'Flatten', shortcut: '⌘E', onClick: () => flatten() },
+        { label: 'Outline stroke', shortcut: '⌥⌘O', onClick: () => vectorOp('outline') },
+        'separator',
         { label: isLocked ? 'Unlock' : 'Lock', shortcut: '⇧⌘L', onClick: () => editing.toggleLocked() },
         { label: isHidden ? 'Show' : 'Hide', shortcut: '⇧⌘H', onClick: editing.toggleHidden },
         { label: 'Delete', shortcut: '⌫', danger: true, onClick: act.del }
@@ -1128,6 +1190,13 @@ export function App() {
       { label: 'Frame selection', shortcut: '⌥⌘G', onClick: editing.wrapSelected },
       { label: isFlex ? 'Remove flex' : 'Add flex', shortcut: '⇧A', onClick: act.toggleFlex },
       { label: 'Ungroup', shortcut: '⇧⌘G', disabled: !node.childCount, onClick: editing.unwrapSelected },
+      // An SVG or group is flattened into one path; a single shape (or a drawn box) is converted.
+      ...((node.tag === 'svg' || node.vectorPart || /^<div[^>]*data-shape=/.test(node.html)) && node.tag !== 'path'
+        ? [
+            { label: node.tag === 'svg' || node.tag === 'g' ? 'Flatten' : 'Convert to path', shortcut: '⌘E', onClick: () => flatten() },
+            ...(node.tag !== 'div' ? [{ label: 'Outline stroke', shortcut: '⌥⌘O', onClick: () => vectorOp('outline') }] : [])
+          ]
+        : []),
       'separator',
       { label: 'Bring to front', shortcut: ']', onClick: () => editing.moveSelected('front') },
       { label: 'Send to back', shortcut: '[', onClick: () => editing.moveSelected('back') },
@@ -1384,6 +1453,7 @@ export function App() {
             onAddFrame={createFrame}
             onPlace={placeTool}
             onPlacePath={placePath}
+            onReplacePath={replacePath}
             onTool={setTool}
             onVectorAttrs={editing.editAttrsAt}
             onNotice={notify}
