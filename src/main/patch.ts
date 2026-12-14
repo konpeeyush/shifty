@@ -97,7 +97,8 @@ const escapeAttr = (v: string) => v.replace(/&/g, '&amp;').replace(/"/g, '&quot;
 export function setAttribute(html: string, selector: string, name: string, value: string | null): string {
   const el = locate(html, selector)
   const loc = el.sourceCodeLocation!
-  const attrLoc = loc.attrs?.[name]
+  // The parser keys attributes by their lowercased source name (SVG's viewBox is "viewbox").
+  const attrLoc = loc.attrs?.[name] ?? loc.attrs?.[name.toLowerCase()]
   if (attrLoc) {
     if (value === null) {
       // also eat the whitespace before the attribute
