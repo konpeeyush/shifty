@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { FileChanges, GitChange, GitCommit, GitState, MergeSession, PullRequestInfo } from '../shared/types'
+import type { FileChanges, GitChange, GitCommit, GitState, MergeSession, PreviewInfo, PullRequestInfo } from '../shared/types'
 import { Icon } from './icons'
 import { timeAgo } from './Comments'
 import { ConfirmDialog } from './controls'
@@ -7,6 +7,7 @@ import { ChangeView } from './ChangeView'
 import { MergeView } from './MergeView'
 import { CompareView } from './CompareView'
 import { PullRequestCard, PullRequestDialog } from './PullRequest'
+import { PreviewCard } from './Preview'
 import { changeLine, groupChanges } from '../shared/changes'
 import { openGitHubSignIn, useGitHubUser } from './GitHubAccount'
 
@@ -332,6 +333,7 @@ export function SourceControl({ projectName, onReveal, onMarks, onNotice }: {
   const [discarding, setDiscarding] = useState<GitChange | null>(null)
   const [pull, setPull] = useState<{ pr: PullRequestInfo | null; defaultBranch: string; branch: string } | null>(null)
   const [pullStamp, setPullStamp] = useState(0)
+  const [preview, setPreview] = useState<PreviewInfo | null | undefined>(undefined)
   const [comparing, setComparing] = useState<{ from: string; to: string; branches: string[] } | null>(null)
   const [opening, setOpening] = useState<string[] | null>(null)
   const timer = useRef<number | undefined>(undefined)
@@ -373,12 +375,16 @@ export function SourceControl({ projectName, onReveal, onMarks, onNotice }: {
   const github = st?.github
   const branch = st?.branch
   useEffect(() => {
-    if (!github || !branch || !user) return setPull(null)
+    if (!github || !branch || !user) return (setPull(null), setPreview(undefined))
     let alive = true
-    const load = () =>
+    const load = () => {
       window.api.githubPull().then((r) => {
         if (alive && r.ok !== undefined) setPull(r.ok)
       })
+      window.api.previewInfo().then((r) => {
+        if (alive && r.ok !== undefined) setPreview(r.ok)
+      })
+    }
     load()
     window.addEventListener('focus', load)
     return () => {
@@ -386,6 +392,11 @@ export function SourceControl({ projectName, onReveal, onMarks, onNotice }: {
       window.removeEventListener('focus', load)
     }
   }, [github, branch, user, pullStamp])
+  useEffect(() => {
+    if (preview?.status !== 'building') return
+    const t = window.setTimeout(() => setPullStamp((n) => n + 1), 20000)
+    return () => window.clearTimeout(t)
+  }, [preview])
   const branchNames = async () => [...new Set((await window.api.gitBranches()).map((b) => b.name))]
   const compare = async (from?: string, to?: string) => {
     const names = await branchNames()
@@ -505,6 +516,21 @@ export function SourceControl({ projectName, onReveal, onMarks, onNotice }: {
               base={pull.defaultBranch}
               onOpen={async () => setOpening(await branchNames())}
               onCompare={() => compare(pull.pr?.state === 'open' ? pull.pr.base : pull.defaultBranch, pull.branch)}
+            />
+          </Section>
+        )}
+        {preview !== undefined && (
+          <Section id="preview" title="Preview">
+            <PreviewCard
+              preview={preview}
+              branch={st.branch}
+              version={log[0]?.oid.slice(0, 7)}
+              unsaved={changes.length}
+              onPublished={(p) => {
+                setPreview(p)
+                setNote({ text: p.status === 'building' ? 'Published. GitHub is building the preview: it’s ready in about a minute.' : 'The preview is up to date.' })
+              }}
+              onError={(text) => setNote({ text, error: true })}
             />
           </Section>
         )}
@@ -638,6 +664,7 @@ export function SourceControl({ projectName, onReveal, onMarks, onNotice }: {
           branches={opening}
           lastMessage={log[0]?.message.split('\n')[0]}
           unsaved={changes.length}
+          previewUrl={preview && preview.branch === pull.branch ? preview.url : undefined}
           onClose={() => setOpening(null)}
           onCreated={(pr) => {
             setOpening(null)

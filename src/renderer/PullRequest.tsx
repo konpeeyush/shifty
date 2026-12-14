@@ -97,7 +97,7 @@ const titleFromBranch = (b: string) => {
 }
 
 /** Open a pull request: title, the branch it goes into, a description listing the changed frames. */
-export function PullRequestDialog({ branch, base: base0, branches, lastMessage, unsaved, onClose, onCreated }: { branch: string; base: string; branches: string[]; lastMessage?: string; unsaved: number; onClose: () => void; onCreated: (pr: PullRequestInfo) => void }) {
+export function PullRequestDialog({ branch, base: base0, branches, lastMessage, unsaved, previewUrl, onClose, onCreated }: { branch: string; base: string; branches: string[]; lastMessage?: string; unsaved: number; previewUrl?: string; onClose: () => void; onCreated: (pr: PullRequestInfo) => void }) {
   const [title, setTitle] = useState(lastMessage && !/^Merge\b/.test(lastMessage) ? lastMessage : titleFromBranch(branch))
   const [base, setBase] = useState(base0)
   const [note, setNote] = useState('')
@@ -122,8 +122,8 @@ export function PullRequestDialog({ branch, base: base0, branches, lastMessage, 
   }, [base, branch])
   // The description follows the changes until it's edited by hand.
   useEffect(() => {
-    if (changes && !edited) setBody(pullRequestBody(note, changes.files))
-  }, [changes, note, edited])
+    if (changes && !edited) setBody(pullRequestBody(note, changes.files, previewUrl))
+  }, [changes, note, edited, previewUrl])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !busy && (e.stopPropagation(), onClose())
     window.addEventListener('keydown', onKey, true)

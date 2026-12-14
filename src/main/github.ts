@@ -373,3 +373,67 @@ export async function createPull(fullName: string, opts: { title: string; body: 
   const p = await api<PullData>(`${repoPath(fullName)}/pulls`, { method: 'POST', body: { title: opts.title, body: opts.body, head: opts.head, base: opts.base, draft: opts.draft } })
   return toPull(fullName, p)
 }
+
+// ---------- GitHub Pages (Publish preview) ----------
+
+export interface PagesSite {
+  url: string
+  /** null: never built yet */
+  status: 'built' | 'building' | 'errored' | null
+  /** Where it's published from: a branch and folder, or a GitHub Actions workflow */
+  source?: { branch: string; path: string }
+  workflow: boolean
+}
+
+interface PagesData {
+  html_url?: string
+  status?: string | null
+  build_type?: string
+  source?: { branch: string; path: string }
+}
+
+const toSite = (fullName: string, d: PagesData): PagesSite => {
+  const [owner, name] = fullName.split('/')
+  return {
+    url: (d.html_url ?? `https://${owner.toLowerCase()}.github.io/${name}/`).replace(/\/?$/, '/'),
+    status: d.status === 'built' || d.status === 'building' || d.status === 'errored' ? d.status : null,
+    source: d.source,
+    workflow: d.build_type === 'workflow'
+  }
+}
+
+/** The repository's GitHub Pages site, or null when it has none. */
+export async function pagesSite(fullName: string): Promise<PagesSite | null> {
+  try {
+    return toSite(fullName, await api<PagesData>(`${repoPath(fullName)}/pages`))
+  } catch (e) {
+    if ((e as { status?: number }).status === 404) return null
+    throw e
+  }
+}
+
+/** Turns on GitHub Pages, published from the root of `branch`. */
+export async function enablePages(fullName: string, branch: string): Promise<PagesSite> {
+  try {
+    return toSite(fullName, await api<PagesData>(`${repoPath(fullName)}/pages`, { method: 'POST', body: { build_type: 'legacy', source: { branch, path: '/' } } }))
+  } catch (e) {
+    const err = e as Error & { status?: number }
+    if (err.status === 409) return (await pagesSite(fullName))!
+    if (err.status === 422 && /plan|private/i.test(err.message))
+      throw new Error('GitHub Pages isn’t available for this private repository on your GitHub plan. Make the repository public, or use a plan that includes Pages for private repositories.')
+    if (err.status === 403 || err.status === 404) throw new Error('Only the repository’s owner or an admin can turn on GitHub Pages for it.')
+    throw err
+  }
+}
+
+/** The latest commit on a branch on GitHub: when, and its message (null: no such branch). */
+export async function branchHead(fullName: string, branch: string): Promise<{ time: number; message: string } | null> {
+  try {
+    const c = await api<{ commit: { message: string; committer: { date: string } } }>(`${repoPath(fullName)}/commits/${encodeURIComponent(branch)}`)
+    return { time: Date.parse(c.commit.committer.date), message: c.commit.message }
+  } catch (e) {
+    const status = (e as { status?: number }).status
+    if (status === 404 || status === 422) return null
+    throw e
+  }
+}
