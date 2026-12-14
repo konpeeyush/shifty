@@ -1441,6 +1441,36 @@ function registerIpc() {
     return r
   })
   handle('git:mergeCancel', () => onRepo((root) => gitops.cancelMerge(root)))
+  handle('git:fileAt', async (_e, oid: string, path: string) => {
+    if (!project || !/^[0-9a-f]{40}$/.test(String(oid))) return null
+    const b = await gitops.readBytesAt(project.root, String(oid), String(path))
+    return b ? Buffer.from(b).toString('utf8') : null
+  })
+  handle('git:compare', (_e, from: string, to: string, sinceSplit?: boolean) => onRepo((root) => gitops.compareBranches(root, String(from), String(to), !!sinceSplit)))
+  /** The current branch's pull request and the repo's default branch (pull requests go into it). */
+  const defaultBranches = new Map<string, string>()
+  handle('github:pull', async () => {
+    if (!project) return { error: 'No project open' }
+    const repo = await gitops.githubRepoOf(project.root)
+    if (!repo?.branch) return { ok: null }
+    try {
+      if (!defaultBranches.has(repo.fullName)) defaultBranches.set(repo.fullName, (await gh.repoInfo(repo.fullName)).defaultBranch)
+      const base = defaultBranches.get(repo.fullName)!
+      const pr = repo.branch === base ? null : await gh.pullForBranch(repo.fullName, repo.branch)
+      return { ok: { pr, defaultBranch: base, branch: repo.branch, repo: repo.fullName } }
+    } catch (e) {
+      return { error: errorText(e) }
+    }
+  })
+  handle('github:createPull', (_e, opts: { title: string; body: string; base: string; draft: boolean }) =>
+    withUser(async (root) => {
+      const repo = await gitops.githubRepoOf(root)
+      if (!repo) throw new Error('This project isn’t on GitHub')
+      const head = await gitops.pushBranch(root)
+      if (head === opts.base) throw new Error('Switch to the branch with your changes first')
+      return gh.createPull(repo.fullName, { title: String(opts.title).trim() || head, body: String(opts.body ?? ''), head, base: String(opts.base), draft: !!opts.draft })
+    })
+  )
   handle('git:branches', () => (project ? gitops.branches(project.root) : []))
   handle('git:switch', (_e, name: string) => onRepo((root) => gitops.switchBranch(root, String(name))))
   handle('git:createBranch', (_e, name: string) => onRepo((root) => gitops.createBranch(root, String(name ?? ''))))

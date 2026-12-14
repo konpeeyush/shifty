@@ -37,7 +37,7 @@ export interface MergePlan {
 }
 
 /** Every file of a commit: path → object. */
-async function flatTree(dir: string, oid: string | null): Promise<Map<string, Entry>> {
+export async function flatTree(dir: string, oid: string | null): Promise<Map<string, Entry>> {
   const out = new Map<string, Entry>()
   if (!oid) return out
   const walk = async (tree: string, prefix: string) => {
