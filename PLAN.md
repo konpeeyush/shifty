@@ -641,8 +641,21 @@ Progress:
   pull request: title, target branch, description with the changed frames and layers, draft;
   pushes the branch first. Checked read-only against real GitHub data (a merged and an open PR);
   no PR was created.
-- [ ] Next: phase 6 of #32 (Publish preview, branch `publish-preview`), then merge the #32 PRs
-  and release 1.5.0. #28 is done: its last part
+- [x] Phase 6, Publish preview (issue #32, built 2026-12-14; branch `publish-preview`). `src/main/pages.ts`
+  + `previewSite.ts`: the latest saved version as a view-only site on GitHub Pages, built from git
+  objects (design files keep their blobs; a viewer page, `.nojekyll` and `shifty-preview.json`
+  are added), committed on gh-pages via the hidden ref `refs/shifty/preview` and pushed. Then
+  Pages is turned on from gh-pages. It never replaces another site: refused when Pages is
+  published from another branch, folder or workflow, or gh-pages lacks the marker. Viewer: frame
+  grid in canvas order, deep links `#design/x.html`, the prototype as in Present (links, back,
+  close, overlays, push / move-in / dissolve, hover / press / delay, fixed layers, device-shaped
+  screens). Source control → Preview card (Publish preview with a "public address" confirm,
+  Update preview, Copy link, building status); comment issues and PR descriptions link to the
+  frame in the preview. Remote gh-pages is hidden from the branch list. Tests: 24 checks against a
+  local git server with a fake Pages API, and the site clicked through in headless Chrome. Not
+  yet published to a real repository.
+- [ ] Next: review and merge the three #32 PRs in order (`layer-merge`, `branch-compare-pr`, then
+  `publish-preview`, which closes #32); then release 1.5.0. #28 is done: its last part
   merged in PR #43 (2026-12-14), which closed the issue.
   #29 (shapes) merged in PR #39.
 - [ ] Editing and performance issues filed 2026-12-11 (from testing shaders in the example project):
@@ -894,3 +907,12 @@ Progress:
   (SVG files dropped inline, tidy SVG import, plain SVG export of vectors, `canvas svg` /
   `canvas shape`, vector kind in Ask) are merged; main at cc489aa. The 1.5.0 release is deferred
   until #32 is done.
+- 2026-12-14: #32 phases 3, 5 and 6 built and opened as three stacked PRs (branches `layer-merge`,
+  `branch-compare-pr`, `publish-preview`; see Status).
+  Testing setup: a local smart-HTTP git server (`git http-backend` behind a small Node server) as
+  the remote, two clones as two people; TS tests run with jiti, electron swapped for a stub (fake
+  token, fake Pages API) where main-process GitHub code is involved. PR and Pages checks against
+  real GitHub stayed read-only.
+- Next session: once the three #32 PRs are merged, release 1.5.0
+  (CHANGELOG, version bump, tag, notes; show the plan first). Worth a real-world try before the
+  release: Publish preview on a public test repo, and a two-person Sync with a conflict.
