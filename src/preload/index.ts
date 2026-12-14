@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
-import type { Artboard, Comment, ComponentInfo, DesignToken, EditOp, MoveAcross, ExportFormat, ExportJob, FramePreset, Guides, Page, Project, ProjectStatus, RecentProject, Reference, Selection, Snapshot, TemplateInfo, Token, UpdateState, GitHubUser, DeviceCode, GitState, GitCommit, SyncResult, RepoInfo, CommentsSyncState, FileChanges, MergeSession, MergeChoice, CompareResult, PullRequestInfo } from '../shared/types'
+import type { Artboard, Comment, ComponentInfo, DesignToken, EditOp, MoveAcross, ExportFormat, ExportJob, FramePreset, Guides, Page, Project, ProjectStatus, RecentProject, Reference, Selection, Snapshot, TemplateInfo, Token, UpdateState, GitHubUser, DeviceCode, GitState, GitCommit, SyncResult, RepoInfo, CommentsSyncState, FileChanges, MergeSession, MergeChoice, CompareResult, PullRequestInfo, PreviewInfo } from '../shared/types'
 
 import type { MenuState } from '../shared/links'
 
@@ -200,6 +200,10 @@ const api = {
   githubPull: (): Promise<{ ok?: { pr: PullRequestInfo | null; defaultBranch: string; branch: string; repo: string } | null; error?: string }> => ipcRenderer.invoke('github:pull'),
   /** Sends this branch to GitHub and opens a pull request for it */
   githubCreatePull: (opts: { title: string; body: string; base: string; draft: boolean }): Promise<{ ok?: PullRequestInfo; error?: string }> => ipcRenderer.invoke('github:createPull', opts),
+  /** The published preview (GitHub Pages) of this repo, null when there is none */
+  previewInfo: (): Promise<{ ok?: PreviewInfo | null; error?: string }> => ipcRenderer.invoke('preview:info'),
+  /** Publishes the latest saved version as a view-only site on GitHub Pages */
+  previewPublish: (): Promise<{ ok?: PreviewInfo; error?: string }> => ipcRenderer.invoke('preview:publish'),
   gitBranches: (): Promise<{ name: string; remoteOnly: boolean }[]> => ipcRenderer.invoke('git:branches'),
   gitSwitch: (name: string): Promise<{ ok?: void; error?: string }> => ipcRenderer.invoke('git:switch', name),
   gitCreateBranch: (name: string): Promise<{ ok?: string; error?: string }> => ipcRenderer.invoke('git:createBranch', name),

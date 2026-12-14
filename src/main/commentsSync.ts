@@ -4,6 +4,7 @@ import type { Comment, CommentReply, CommentsSyncState } from '../shared/types'
 import * as gh from './github'
 import { githubRepoOf } from './git'
 import { readComments, transformComments } from './comments'
+import { previewInfo } from './pages'
 
 /**
  * Comments as GitHub Issues, for projects that are GitHub repos. `.canvas/comments.json` stays
@@ -114,10 +115,23 @@ function issueTitle(body: string) {
   return line.length > 80 ? `${line.slice(0, 77)}…` : line || 'Design comment'
 }
 
-async function issueBody(root: string, c: Comment, branch?: string, commit?: string) {
+/** The published preview's address per project (Publish preview), so issues can link to the frame. */
+const previews = new Map<string, string | null>()
+export function setPreviewUrl(root: string, url: string | null) {
+  previews.set(root, url)
+}
+async function previewUrl(root: string, fullName: string) {
+  if (!previews.has(root)) previews.set(root, (await previewInfo(fullName).catch(() => null))?.url ?? null)
+  return previews.get(root) ?? null
+}
+
+async function issueBody(root: string, c: Comment, t: Target) {
+  const { branch, head: commit } = t
   const meta: PinMeta = { v: 1, file: c.file, selector: c.selector, path: c.path, snippet: c.snippet, fx: c.fx, fy: c.fy, branch, commit }
   const where = `On **${layerName(c)}** in **${await frameTitle(root, c.file)}** · \`${c.file}\`${branch ? ` · branch \`${branch}\`` : ''}`
-  return `${c.body.trim()}${SEP}${where}\n\n<!-- shifty-comment ${JSON.stringify(meta)} -->`
+  const site = /^(design|components)\/[^?#]+\.html?$/i.test(c.file) ? await previewUrl(root, t.fullName) : null
+  const view = site ? ` · [View in the preview](${site}#${c.file})` : ''
+  return `${c.body.trim()}${SEP}${where}${view}\n\n<!-- shifty-comment ${JSON.stringify(meta)} -->`
 }
 
 /** The comment text and pin from an issue body (null = not a Shifty comment). */
@@ -153,7 +167,7 @@ async function post(root: string, c: Comment, t: Target) {
     await gh.ensureLabel(t.fullName, LABEL, 'fcd21f', 'Design comment from Shifty')
     // The latest text and state: it may have been edited or resolved since it was queued.
     const cur = (await readComments(root)).find((x) => x.id === c.id) ?? c
-    const issue = await gh.createIssue(t.fullName, issueTitle(cur.body), await issueBody(root, cur, t.branch, t.head), [LABEL])
+    const issue = await gh.createIssue(t.fullName, issueTitle(cur.body), await issueBody(root, cur, t), [LABEL])
     if (cur.resolved) await gh.updateIssue(t.fullName, issue.number, { state: 'closed', state_reason: 'completed' })
     const list = await patchOne(root, c.id, {
       issue: { number: issue.number, url: issue.html_url, updatedAt: Date.parse(issue.updated_at) },
@@ -177,7 +191,7 @@ async function sendChange(root: string, c: Comment, t: Target) {
   try {
     await gh.updateIssue(t.fullName, c.issue.number, {
       title: issueTitle(c.body),
-      body: await issueBody(root, c, t.branch, t.head),
+      body: await issueBody(root, c, t),
       ...(c.resolved ? { state: 'closed', state_reason: 'completed' } : { state: 'open', state_reason: 'reopened' })
     })
     // Clear the mark only if nothing changed again while this was on its way.
