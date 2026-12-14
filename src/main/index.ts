@@ -487,6 +487,8 @@ async function createArtboard(page: string, preset: FramePreset): Promise<string
   for (let i = 2; existing.includes(file); i++) file = `${String(n).padStart(2, '0')}-${slug(preset.name)}-${i}.html`
   const width = Math.max(1, Math.round(preset.width))
   const height = Math.max(1, Math.round(preset.height))
+  // Like a new Figma frame: no auto layout, so shapes drawn in it stay where they're drawn and
+  // move freely (Layout → auto layout turns it on).
   const html = `<!doctype html>
 <html>
   <head>
@@ -496,7 +498,7 @@ async function createArtboard(page: string, preset: FramePreset): Promise<string
     <link rel="stylesheet" href="${page && page !== COMPONENTS_PAGE ? '../../' : '../'}tokens.css" />
   </head>
   <body>
-    <div layer-name="${preset.name} ${n}" style="display: flex; flex-direction: column; height: 100%;"></div>
+    <div layer-name="${preset.name} ${n}" style="position: relative; height: 100%;"></div>
   </body>
 </html>
 `

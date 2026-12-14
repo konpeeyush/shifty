@@ -1,5 +1,5 @@
 import type { ChildLayout, NodeInfo } from '../shared/types'
-import { childLayout, parentSelector } from './bridge'
+import { childLayout, parentSelector, vectorRoot } from './bridge'
 
 /** Tags that can't hold child layers. */
 const LEAF = /^(img|svg|input|textarea|select|br|hr|video|canvas|iframe)$/
@@ -43,7 +43,9 @@ export function indexFromPoint(layout: ChildLayout, x: number, y: number, skip?:
  */
 export async function placeAt(file: string, node: NodeInfo | null, x: number, y: number) {
   let parent: string
-  if (node && isContainer(node)) parent = node.selector
+  // A shape inside an SVG: next to the whole SVG.
+  if (node?.vectorPart) parent = parentSelector(vectorRoot(node.selector)) ?? 'body'
+  else if (node && isContainer(node)) parent = node.selector
   else if (node) parent = parentSelector(node.selector) ?? 'body'
   else {
     const body = await childLayout(file, 'body')

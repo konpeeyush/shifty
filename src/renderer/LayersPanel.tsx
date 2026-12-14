@@ -60,8 +60,21 @@ const Chevron = ({ open }: { open: boolean }) => (
   </span>
 )
 
+/** Shapes inside an SVG, by tag. */
+const VECTOR_GLYPH: Record<string, IconName> = {
+  path: 'layerPath',
+  polyline: 'layerPath',
+  g: 'layerGroup',
+  circle: 'ellipseTool',
+  ellipse: 'ellipseTool',
+  rect: 'layerBox',
+  line: 'lineTool',
+  polygon: 'polygonTool',
+  text: 'layerText'
+}
+
 const glyph = (n: LayerNode): IconName =>
-  n.component
+  VECTOR_GLYPH[n.tag] && n.tag !== 'text' ? VECTOR_GLYPH[n.tag] : n.component
     ? 'component'
     : n.text
       ? 'layerText'

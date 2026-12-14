@@ -22,7 +22,8 @@ import {
   type SizeMode,
   type Token,
   type Transition,
-  type Trigger
+  type Trigger,
+  type VectorPaint
 } from '../shared/types'
 import { DEFAULT_GRID, formatLayoutGrid } from '../shared/grid'
 import type { AlignKind } from './useEditing'
@@ -34,6 +35,7 @@ import { Checkbox, ColorPicker, Slider } from './controls'
 import { PrototypePreview } from './PrototypePreview'
 import { DEFAULT_GRADIENT, fillsChanges, gradientCss, readFills, stopAt, type Fill, type GradientFill, type GradientKind, type ImageFill, type ImageFit } from './fills'
 import { cornerChanges, paddingChanges } from './cssBox'
+import { polygonPoints, starPoints } from './shapes'
 
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1)
 const BLEND_MODES = ['normal', 'multiply', 'screen', 'overlay', 'darken', 'lighten', 'color-dodge', 'color-burn', 'hard-light', 'soft-light', 'difference', 'exclusion', 'hue', 'saturation', 'color', 'luminosity']
@@ -63,7 +65,11 @@ interface Props {
   /** Resolves to true once the code is on the clipboard */
   onCopyCode: (tailwind: boolean) => Promise<boolean>
   /** data-* change with live preview (shader settings) */
-  onAttrLive: (name: string, value: string | null) => void
+  onAttrLive: (name: string, value: string | null, child?: string) => void
+  /** Styles on other elements of the selected layer's frame (the shapes inside an SVG) */
+  onStylesAt: (items: { selector: string; changes: Changes }[]) => void
+  /** Start editing the selected shape's points on the canvas */
+  onEditPoints: () => void
   onAddShader: (preset: ShaderPreset) => void
   /** Removes the shader fill at this <canvas> selector */
   onRemoveShader: (selector: string) => void
@@ -355,6 +361,129 @@ function ShaderSection({ data, onAttr, onRemove }: { data: Record<string, string
       </div>
       <div className="hint">Speed 0 (or reduced motion) shows a still frame. Exports capture one frame.</div>
     </section>
+  )
+}
+
+/**
+ * Controls of an SVG shape (arrow, polygon, star): its colour (CSS `fill`, or `color` for an
+ * arrow's stroke), the polygon's sides, the star's points and inner radius. The corners are written
+ * into the <polygon> inside, so the file stays plain SVG.
+ */
+function ShapeSection({
+  kind,
+  data,
+  inline,
+  computed,
+  tokens,
+  onStyle,
+  onAttr
+}: {
+  kind: string
+  data: Record<string, string>
+  inline: Record<string, string>
+  computed: Record<string, string>
+  tokens: Token[]
+  onStyle: (changes: Changes) => void
+  onAttr: (name: string, value: string | null, child?: string) => void
+}) {
+  const arrow = kind === 'arrow'
+  const prop = arrow ? 'color' : 'fill'
+  const count = Math.round(num(data[kind === 'star' ? 'points' : 'sides']) || (kind === 'star' ? 5 : 3))
+  const ratio = Number.isFinite(parseFloat(data.ratio ?? '')) ? parseFloat(data.ratio!) : 0.38
+  const setCount = (n: number) => {
+    onAttr(kind === 'star' ? 'data-points' : 'data-sides', String(n))
+    onAttr('points', kind === 'star' ? starPoints(n, ratio) : polygonPoints(n), 'polygon:nth-child(1)')
+  }
+  return (
+    <section className="insp-section">
+      <div className="insp-head">
+        <span>{arrow ? 'Stroke' : kind === 'star' ? 'Star' : 'Polygon'}</span>
+      </div>
+      {arrow && <ColorField raw={inline[prop]} computed={computed[prop]} tokens={tokens} onCommit={(v) => onStyle({ [prop]: v })} />}
+      {!arrow && (
+        <div className="shader-slider">
+          <span className="dim">{kind === 'star' ? 'Points' : 'Sides'}</span>
+          <Slider min={3} max={kind === 'star' ? 20 : 12} step={1} value={count} onChange={(v) => setCount(Math.round(v))} />
+          <span className="shader-value">{count}</span>
+        </div>
+      )}
+      {kind === 'star' && (
+        <div className="shader-slider">
+          <span className="dim">Ratio</span>
+          <Slider
+            min={0.1}
+            max={1}
+            step={0.01}
+            value={ratio}
+            onChange={(v) => {
+              const r = Math.round(v * 100) / 100
+              onAttr('data-ratio', String(r))
+              onAttr('points', starPoints(count, r), 'polygon:nth-child(1)')
+            }}
+          />
+          <span className="shader-value">{Math.round(ratio * 100)}%</span>
+        </div>
+      )}
+    </section>
+  )
+}
+
+const unpainted = (v: string) => !v || v === 'none' || /^url\(/.test(v)
+
+/**
+ * Fill and Stroke of an SVG's shapes (an icon's paths, a polygon), written on each shape, so an
+ * icon whose paths carry their own stroke="…" changes too. Only shapes already painted that way
+ * change; + paints every shape. `nonScaling`: drawn shapes, whose viewBox stretches with the box,
+ * keep the stroke width in pixels.
+ */
+function VectorPaintSection({ parts, tokens, onStyles, nonScaling }: { parts: VectorPaint[]; tokens: Token[]; onStyles: (items: { selector: string; changes: Changes }[]) => void; nonScaling: boolean }) {
+  const filled = parts.filter((p) => !unpainted(p.fill))
+  const stroked = parts.filter((p) => !unpainted(p.stroke))
+  const each = (list: VectorPaint[], changes: Changes) => onStyles(list.map((p) => ({ selector: p.selector, changes })))
+  const own = (v: string) => (v && v !== 'currentColor' && v !== 'currentcolor' ? v : undefined)
+  const width = stroked.length ? stroked[0].strokeWidth : 0
+  return (
+    <>
+      <Section title="Fill" open={filled.length > 0} onAdd={() => each(parts, { fill: '#000000' })} onRemove={() => each(filled, { fill: 'none' })}>
+        {filled.length > 0 && (
+          <ColorField
+            raw={own(filled[0].ownFill)}
+            computed={filled[0].fill}
+            mixed={filled.some((p) => p.fill !== filled[0].fill)}
+            tokens={tokens}
+            onCommit={(v) => each(filled, { fill: v })}
+          />
+        )}
+      </Section>
+      <Section
+        title="Stroke"
+        open={stroked.length > 0}
+        onAdd={() => each(parts, { stroke: '#000000', 'stroke-width': '1', ...(nonScaling ? { 'vector-effect': 'non-scaling-stroke' } : {}) })}
+        onRemove={() => each(stroked, { stroke: 'none' })}
+      >
+        {stroked.length > 0 && (
+          <>
+            <ColorField
+              raw={own(stroked[0].ownStroke)}
+              computed={stroked[0].stroke}
+              mixed={stroked.some((p) => p.stroke !== stroked[0].stroke)}
+              tokens={tokens}
+              onCommit={(v) => each(stroked, { stroke: v })}
+            />
+            <div className="stroke-row vector">
+              <Num
+                label={<Icon name="strokeWidth" size={12} />}
+                title="Stroke width"
+                value={r1(width)}
+                min={0}
+                mixed={stroked.some((p) => p.strokeWidth !== width)}
+                onCommit={(v) => each(stroked, { 'stroke-width': v === null ? null : String(num(v)), ...(nonScaling ? { 'vector-effect': 'non-scaling-stroke' } : {}) })}
+              />
+            </div>
+          </>
+        )}
+      </Section>
+    </>
   )
 }
 
@@ -1272,6 +1401,9 @@ export function Inspector(props: Props) {
   const setPad = (i: number, v: string | null) => setPer((st) => paddingChanges(st.inline, st.computed, i, v))
 
   // ----- fill / border / outline / shadows -----
+  /** An SVG shape (arrow, polygon, star) is coloured by its own Fill section, not a background. */
+  const svgShape = node.tag === 'svg' && /^(arrow|polygon|star)$/.test(styles.data.shape ?? '') ? styles.data.shape : null
+  const vectorSvg = node.tag === 'svg'
   const hasFill = !isTransparent(c['background-color']) || (c['background-image'] && c['background-image'] !== 'none')
   const fills = readFills(inline, c)
   const hasColor = !isTransparent(c['background-color'])
@@ -1393,6 +1525,27 @@ export function Inspector(props: Props) {
         <span className="dim tag">{node.tag}</span>
       </div>
       {count > 1 && <div className="insp-multi">{count} layers selected · edits apply to all</div>}
+
+      {node.vectorPart ? (
+        <>
+          {node.vectorEditable && count === 1 && (
+            <Section title="Points">
+              <button className="btn ghost full" onClick={props.onEditPoints}>
+                <Icon name="lineTool" size={13} /> Edit points
+              </button>
+              <div className="hint">Or double-click it, or press Enter. Drag a point (⇧ keeps it straight), Delete removes it, Esc finishes.</div>
+            </Section>
+          )}
+          {styles.vector && <VectorPaintSection parts={styles.vector} tokens={tokens} onStyles={props.onStylesAt} nonScaling={false} />}
+          <Section title="Layer">
+            <div className="grid2">
+              <Num label={<Icon name="opacity" size={12} />} title="Opacity" mixed={mx('opacity')} value={r1(num(c.opacity) * 100)} unit="%" min={0} max={100} onCommit={(v) => set({ opacity: v === null || num(v) >= 100 ? null : String(num(v) / 100) })} />
+            </div>
+          </Section>
+          {exportSection(false)}
+        </>
+      ) : (
+      <>
 
       {(count > 1 || absolute) && (
         <Section title="Align">
@@ -1734,8 +1887,17 @@ export function Inspector(props: Props) {
         <ShaderSection data={styles.data} onAttr={props.onAttrLive} onRemove={() => props.onRemoveShader(node.selector)} />
       )}
 
-      <Section
-        title="Fill"
+      {svgShape && (
+        <ShapeSection kind={svgShape} data={styles.data} inline={inline} computed={c} tokens={tokens} onStyle={set} onAttr={props.onAttrLive} />
+      )}
+
+      {vectorSvg && styles.vector && styles.data.shape !== 'arrow' && (
+        <VectorPaintSection parts={styles.vector} tokens={tokens} onStyles={props.onStylesAt} nonScaling={!!svgShape} />
+      )}
+
+      {/* On an SVG, the CSS background and border are kept apart from the shapes' fill and stroke. */}
+      {(!vectorSvg || hasFill || !!styles.shaderChild) && <Section
+        title={vectorSvg ? 'Background' : 'Fill'}
         open={!!hasFill || !!styles.shaderChild}
         onAdd={() => set({ 'background-color': '#ffffff' })}
         onRemove={() => {
@@ -1813,7 +1975,7 @@ export function Inspector(props: Props) {
         ) : (
           canShader && <ShaderAdd onAdd={props.onAddShader} />
         )}
-      </Section>
+      </Section>}
       {!hasFill && !styles.shaderChild && canShader && (
         <div className="insp-section tight">
           <ShaderAdd onAdd={props.onAddShader} />
@@ -1833,13 +1995,14 @@ export function Inspector(props: Props) {
         <ColorField raw={inline['outline-color']} computed={c['outline-color']} tokens={tokens} onCommit={(v) => set({ 'outline-color': v })} />
       </Section>
 
-      <Section
-        title="Stroke"
+      {(!vectorSvg || hasBorder) && <Section
+        title={vectorSvg ? 'Border' : 'Stroke'}
         open={hasBorder}
         onAdd={() => setPer(() => ({ ...BORDER_CLEAR, 'border-width': '1px', 'border-style': 'solid', 'border-color': '#000000' }))}
         onRemove={() => setPer(() => BORDER_CLEAR)}
       >
-        <div className={`slider-row with-toggle${showSides ? ' split' : ''}`}>
+        <ColorField raw={borderColorRaw} computed={c['border-top-color']} mixed={mx('border-top-color')} tokens={tokens} onCommit={(v) => setBorderPart({ color: v })} />
+        <div className={`stroke-row${showSides ? ' split' : ''}`}>
           {showSides ? (
             <div className="grid2 corners">
               {(['top', 'right', 'bottom', 'left'] as const).map((side, i) => (
@@ -1855,14 +2018,22 @@ export function Inspector(props: Props) {
               ))}
             </div>
           ) : (
-            <div className="grid2 stroke-main">
+            <>
               <Num label={<Icon name="strokeWidth" size={12} />} title="Width" value={Math.max(...borderW)} min={0} mixed={mx('border-top-width')} onCommit={(v) => setBorderPart({ width: num(v) })} />
               <Select
                 value={c['border-top-style'] === 'none' ? 'solid' : c['border-top-style']}
                 onChange={(style) => setBorderPart({ style })}
-                options={['solid', 'dashed', 'dotted', 'double'].map((v) => ({ value: v, label: cap(v) }))}
+                options={['solid', 'dashed', 'dotted', 'double'].map((v) => ({
+                  value: v,
+                  label: (
+                    <span className="stroke-style">
+                      <span className="stroke-sample" style={{ borderTopStyle: v as 'solid' }} />
+                      {cap(v)}
+                    </span>
+                  )
+                }))}
               />
-            </div>
+            </>
           )}
           <button
             className={`icon-btn corner-toggle${showSides ? ' on' : ''}`}
@@ -1878,8 +2049,7 @@ export function Inspector(props: Props) {
             <Icon name="padTop" size={14} />
           </button>
         </div>
-        <ColorField raw={borderColorRaw} computed={c['border-top-color']} mixed={mx('border-top-color')} tokens={tokens} onCommit={(v) => setBorderPart({ color: v })} />
-      </Section>
+      </Section>}
 
       <Section
         title="Shadows"
@@ -2038,6 +2208,8 @@ export function Inspector(props: Props) {
         </Section>
       )}
       {exportSection(false)}
+      </>
+      )}
     </aside>
     </CreateTokenCtx.Provider>
   )
