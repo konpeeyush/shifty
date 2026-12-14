@@ -613,7 +613,7 @@ Progress:
   then add the release notes and publish.
 - [ ] GitHub collaboration phases 3, 5 and 6 (issue #32): closed as not planned on 2026-12-14, then
   back on the same day (issue reopened): the user wants all the phases done properly, right after #28.
-- [ ] Next: finish issue #28 (vector editing, in progress), then #32 (all phases), then release 1.5.0.
+- [ ] Next: merge the last part of #28 (branch `vector-io`), then #32 (all phases), then release 1.5.0.
   #29 (shapes) merged in PR #39.
 - [ ] Editing and performance issues filed 2026-12-11 (from testing shaders in the example project):
   #33 shader fills hang the app (frames reload on every file change, live colour edits recreate
@@ -830,8 +830,22 @@ Progress:
   outline inserted after it). App `vectorOp` (⌥⇧U / S / I / X, ⌥⌘O, Object menu Boolean submenu,
   context menu, `shifty:vector-op` from the Inspector's Boolean section and Stroke's Outline
   stroke button).
-  Not done yet (rest of #28): drop `.svg` inline, tidier SVG export, `canvas` CLI vector commands,
-  shape details in Ask.
+  Last part (2026-12-14, branch `vector-io`, not merged): Canvas drop reads `.svg` files up to
+  200 KB (`SVG_INLINE_MAX`) as text → App `onDropFiles(paths, svgs, …)` → `svgToLayers(text, name)`
+  inline (unreadable ones fall back to `importAssets`). svgImport `tidy()`: comments and foreign-
+  namespace attributes out, `inlineStyles` (CSSStyleSheet.replaceSync; rules sorted by specificity
+  then order, one declaration per property, own style on top; pseudo-class / @media rules dropped,
+  @font-face / @keyframes kept; classes used by inlined rules removed), `prefixIds` (`s<time><seq>-`,
+  url(#…), href="#…", aria-labelledby), blank lines collapsed; a dropped file names the root layer.
+  export.ts `vectorSvg`: an SVGGraphicsElement layer exports as a standalone SVG (its shapes in a
+  <g> with the screen matrix, inherited paint from the page resolved, var() / currentColor
+  resolved per attribute and style declaration, data-* / layer-name / class dropped, used defs
+  copied, strokes padded unless the <svg> clips them, one element per line outside <text>); other
+  layers keep the foreignObject export. `src/renderer/shapes.ts` moved to `src/shared/shapes.ts`;
+  `shapeHtml(…, opts)` takes sides / points / ratio / radius / fill / stroke. CLI `canvas svg
+  <file> [--name]` (main runs `window.__shiftySvgToLayers` in the app window via
+  executeJavaScript) and `canvas shape <kind> …`; agent guide mentions both. Sidebar `vectorKind`
+  adds "(star, 5 points)", "(path in an SVG)", "(vector)" to the Ask selection reference.
 
 ## Session log
 - 2026-11-28 → 29: Steps 1–5 built and committed (see Status). Last commits: 517c108 agent
