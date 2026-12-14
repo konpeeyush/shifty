@@ -33,7 +33,7 @@ export function locate(html: string, selector: string): Element {
     if (!m) throw new Error(`Unsupported selector step: ${step}`)
     const kids: Element[] = el.childNodes.filter(isElement)
     const next = kids[Number(m[2]) - 1]
-    if (!next || next.tagName !== m[1].toLowerCase()) {
+    if (!next || next.tagName.toLowerCase() !== m[1].toLowerCase()) {
       throw new Error(`Element not found in source (${step}); the file may have changed`)
     }
     el = next
