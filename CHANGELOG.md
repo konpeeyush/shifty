@@ -3,7 +3,7 @@
 What changed in each version of Shifty. Downloads and upgrade notes are on the
 [Releases](https://github.com/konpeeyush/shifty/releases) page.
 
-## Unreleased
+## 1.5.0 (2026-12-16)
 
 ### Shader fills no longer slow the app down (#33)
 - **Frames update in place.** When a file changes on disk (the agent, Sync, your own structural edits) the canvas patches the frame instead of reloading it: no flash, scroll and selection survive, and shader fills keep running. A `tokens.css` change only swaps the stylesheet.
@@ -91,6 +91,9 @@ What changed in each version of Shifty. Downloads and upgrade notes are on the
 - **Compare two branches** from the branch menu, with the same slider: what differs now, or only what one branch changed since it split off, with the changed layers listed and outlined.
 - **Pull requests from Shifty.** Source control shows your branch's pull request with its status, checks and reviews. Without one, Open pull request sends the branch and writes a description that lists the changed frames and layers.
 - **Publish preview.** A view-only site of your frames and prototype on GitHub Pages, for people who don't have Shifty: frame links, overlays and transitions work as in Present. Update it from Source control. Shared comments and pull requests link to the frame in it. The preview has a public address, even when the repository is private; it holds only the design, components and assets folders, `tokens.css` and other files your frames load.
+
+### Fixes
+- **Present** no longer crashes when it opens a desktop frame.
 
 ## 1.4.0 (2026-12-06)
 
