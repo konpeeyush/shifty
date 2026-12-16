@@ -654,7 +654,7 @@ Progress:
   frame in the preview. Remote gh-pages is hidden from the branch list. Tests: 24 checks against a
   local git server with a fake Pages API, and the site clicked through in headless Chrome. Not
   yet published to a real repository.
-- [ ] Next: release 1.5.0. The three #32 PRs (#44 `layer-merge`, #45 `branch-compare-pr`, #46
+- [x] Release 1.5.0 (2026-12-16, published; tag v1.5.0 at f816d51). The three #32 PRs (#44 `layer-merge`, #45 `branch-compare-pr`, #46
   `publish-preview`) merged on 2026-12-14, which closed #32. Review fixes to Publish preview
   (2026-12-16): only the design files and what they load are published, a failed Pages build can be
   retried, and the viewer handles plain links, quick navigation, delay links, `mailto:` and missing
@@ -916,6 +916,8 @@ Progress:
   the remote, two clones as two people; TS tests run with jiti, electron swapped for a stub (fake
   token, fake Pages API) where main-process GitHub code is involved. PR and Pages checks against
   real GitHub stayed read-only.
-- Next session: once the three #32 PRs are merged, release 1.5.0
-  (CHANGELOG, version bump, tag, notes; show the plan first). Worth a real-world try before the
-  release: Publish preview on a public test repo, and a two-person Sync with a conflict.
+- 2026-12-16: 1.5.0 published. The macOS release job was cancelled once (no free GitHub runner);
+  `gh run rerun <id> --failed` added the Mac files to the same draft.
+- Next session: still worth a real-world try: Publish preview on a public test repo, and a
+  two-person Sync with a conflict. Layer merging, branch compare and pull requests haven't had a
+  code review.
