@@ -426,6 +426,11 @@ export async function enablePages(fullName: string, branch: string): Promise<Pag
   }
 }
 
+/** Builds the GitHub Pages site again from its branch (after a failed build). */
+export async function requestPagesBuild(fullName: string): Promise<void> {
+  await api(`${repoPath(fullName)}/pages/builds`, { method: 'POST' })
+}
+
 /** The latest commit on a branch on GitHub: when, and its message (null: no such branch). */
 export async function branchHead(fullName: string, branch: string): Promise<{ time: number; message: string } | null> {
   try {

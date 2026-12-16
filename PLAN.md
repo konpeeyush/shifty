@@ -654,8 +654,11 @@ Progress:
   frame in the preview. Remote gh-pages is hidden from the branch list. Tests: 24 checks against a
   local git server with a fake Pages API, and the site clicked through in headless Chrome. Not
   yet published to a real repository.
-- [ ] Next: review and merge the three #32 PRs in order (`layer-merge`, `branch-compare-pr`, then
-  `publish-preview`, which closes #32); then release 1.5.0. #28 is done: its last part
+- [ ] Next: release 1.5.0. The three #32 PRs (#44 `layer-merge`, #45 `branch-compare-pr`, #46
+  `publish-preview`) merged on 2026-12-14, which closed #32. Review fixes to Publish preview
+  (2026-12-16): only the design files and what they load are published, a failed Pages build can be
+  retried, and the viewer handles plain links, quick navigation, delay links, `mailto:` and missing
+  targets. #28 is done: its last part
   merged in PR #43 (2026-12-14), which closed the issue.
   #29 (shapes) merged in PR #39.
 - [ ] Editing and performance issues filed 2026-12-11 (from testing shaders in the example project):

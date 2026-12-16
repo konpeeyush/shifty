@@ -36,7 +36,8 @@ export function PreviewCard({ preview, branch, version, unsaved, onPublished, on
     window.setTimeout(() => setCopied(false), 1500)
   }
 
-  const current = !!preview && preview.branch === branch && !!version && preview.commit === version
+  // A failed build can be tried again, also when there's nothing new to publish.
+  const current = !!preview && preview.status !== 'errored' && preview.branch === branch && !!version && preview.commit === version
   return (
     <div className="pv-card">
       {preview ? (
@@ -81,7 +82,7 @@ export function PreviewCard({ preview, branch, version, unsaved, onPublished, on
       {confirming && (
         <ConfirmDialog
           title="Publish a preview?"
-          message={`Shifty publishes the latest saved version of ${branch ?? 'this branch'} on GitHub Pages, at a public address. Anyone with the link can see the frames, even when the repository is private. You can update it any time.`}
+          message={`Shifty publishes the latest saved version of ${branch ?? 'this branch'} on GitHub Pages, at a public address. Anyone can open it, even when the repository is private. It contains everything in the design, components and assets folders, tokens.css, and any other file your frames load. Nothing else from the repository is published. You can update it any time.`}
           confirmLabel="Publish"
           onConfirm={publish}
           onCancel={() => setConfirming(false)}

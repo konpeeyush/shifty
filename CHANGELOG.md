@@ -90,7 +90,7 @@ What changed in each version of Shifty. Downloads and upgrade notes are on the
 - **Resolve conflicts on the canvas.** When you both changed the same thing, Resolve shows the current version (yours) and the incoming one (from GitHub) with the slider, zoomed to the conflicting layer, and the result in its own tab. Pick Current or Incoming for each property or layer, or for all of them at once. The merge waits until you finish or cancel it.
 - **Compare two branches** from the branch menu, with the same slider: what differs now, or only what one branch changed since it split off, with the changed layers listed and outlined.
 - **Pull requests from Shifty.** Source control shows your branch's pull request with its status, checks and reviews. Without one, Open pull request sends the branch and writes a description that lists the changed frames and layers.
-- **Publish preview.** A view-only site of your frames and prototype on GitHub Pages, for people who don't have Shifty: frame links, overlays and transitions work as in Present. Update it from Source control. Shared comments and pull requests link to the frame in it. The preview has a public address, even when the repository is private.
+- **Publish preview.** A view-only site of your frames and prototype on GitHub Pages, for people who don't have Shifty: frame links, overlays and transitions work as in Present. Update it from Source control. Shared comments and pull requests link to the frame in it. The preview has a public address, even when the repository is private; it holds only the design, components and assets folders, `tokens.css` and other files your frames load.
 
 ## 1.4.0 (2026-12-06)
 

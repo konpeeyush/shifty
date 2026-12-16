@@ -99,6 +99,7 @@ body{background:#1e1e1e;color:#f2f2f2;font:13px/1.4 system-ui,-apple-system,"Seg
 .overlay iframe{display:block;border:0;width:100%;height:100%}
 .hint{position:absolute;pointer-events:none;border-radius:4px;background:rgba(13,153,255,.18);box-shadow:0 0 0 2px rgba(13,153,255,.85);animation:hint .9s ease-out forwards}
 @keyframes hint{0%,55%{opacity:1}100%{opacity:0}}
+.toast{position:absolute;left:50%;bottom:24px;transform:translateX(-50%);padding:8px 12px;border-radius:8px;background:#000c;color:#fff;font-size:12px;pointer-events:none}
 .empty{padding:48px;color:#8f8f8f}
 `
 
@@ -167,6 +168,14 @@ const JS = String.raw`
   var stack = [];      // how each history entry arrived: { path, link }
   var current = -1;   // the history entry on show
   var timers = [];
+  var settle = null;   // ends the running transition now: its new screen stays, the others go
+
+  // Leaving a screen: its delay links no longer fire, and a running transition is over.
+  var leave = function () {
+    timers.forEach(clearTimeout);
+    timers = [];
+    if (settle) settle();
+  };
 
   // A device-shaped screen per width (phone, tablet, 16:10 desktop): taller frames scroll inside it,
   // and frames of the same width share it, so links between them animate.
@@ -204,6 +213,7 @@ const JS = String.raw`
     if (reduce || link.transition === 'instant' || !el.animate) { if (done) done(); return; }
     var a = el.animate([from, to], { duration: link.duration, easing: EASE[link.easing] || 'ease-out', fill: 'both' });
     a.onfinish = function () { a.cancel(); if (done) done(); };
+    return a;
   };
 
   // Links inside a frame (same origin): like Present, with a flash of what's clickable on a miss.
@@ -215,14 +225,20 @@ const JS = String.raw`
     st.textContent = '[data-link]:not([data-trigger="delay"]){cursor:pointer}';
     doc.head.appendChild(st);
     var target = function (e) { return e.target && e.target.closest && e.target.closest('[data-link]'); };
-    var live = function () { return isOverlay ? overlays.length && overlays[overlays.length - 1].frame === iframe : !overlays.length; };
+    // Only the frame in charge acts: the top overlay, else the screen on show (not one that's leaving).
+    var live = function () {
+      if (isOverlay) return overlays.length > 0 && overlays[overlays.length - 1].frame === iframe;
+      return !overlays.length && panes.length > 0 && panes[panes.length - 1].contains(iframe);
+    };
     doc.addEventListener('click', function (e) {
+      // Also for plain links and buttons: they'd take the frame away from the design.
+      e.preventDefault();
       var el = target(e);
       if (!el) { if (live()) hint(doc, iframe); return; }
-      e.preventDefault();
       var l = linkOf(el);
       if (l.trigger === 'click' && live()) go(l);
     }, true);
+    doc.addEventListener('submit', function (e) { e.preventDefault(); }, true);
     doc.addEventListener('pointerdown', function (e) {
       var el = target(e);
       if (el && live() && linkOf(el).trigger === 'press') go(linkOf(el));
@@ -296,9 +312,8 @@ const JS = String.raw`
     pane.className = 'pane';
     pane.appendChild(frameEl(path, false));
     closeOverlays(true);
+    leave();
     if (!screen || screen.w !== sc.w || screen.h !== sc.h || !link || link.transition === 'instant') {
-      timers.forEach(clearTimeout);
-      timers = [];
       stage.innerHTML = '';
       var el = document.createElement('div');
       el.className = 'screen' + (sc.phone ? ' phone' : '');
@@ -315,15 +330,23 @@ const JS = String.raw`
     var dir = back ? OPP[link.direction] : link.direction;
     screen.el.appendChild(pane);
     panes.push(pane);
-    var drop = function () { panes.filter(function (p) { return p !== pane; }).forEach(function (p) { p.remove(); }); panes = [pane]; };
-    if (link.transition === 'dissolve') return anim(pane, { opacity: 0 }, { opacity: 1 }, link, drop);
+    var running = [];
+    var drop = function () {
+      settle = null;
+      running.forEach(function (a) { if (a) a.cancel(); });
+      panes.forEach(function (p) { if (p !== pane) p.remove(); });
+      panes = [pane];
+    };
+    settle = drop;
+    if (link.transition === 'dissolve') { running.push(anim(pane, { opacity: 0 }, { opacity: 1 }, link, drop)); return; }
     if (back && link.transition === 'move-in') {
       // The screen that moved in moves out again, uncovering the one below.
       screen.el.insertBefore(pane, old);
-      return anim(old, { transform: 'none' }, { transform: OFFSET[OPP[dir]] }, link, drop);
+      running.push(anim(old, { transform: 'none' }, { transform: OFFSET[OPP[dir]] }, link, drop));
+      return;
     }
-    anim(pane, { transform: OFFSET[dir] }, { transform: 'none' }, link, drop);
-    if (link.transition === 'push') anim(old, { transform: 'none' }, { transform: OFFSET[OPP[dir]] }, link);
+    running.push(anim(pane, { transform: OFFSET[dir] }, { transform: 'none' }, link, drop));
+    if (link.transition === 'push') running.push(anim(old, { transform: 'none' }, { transform: OFFSET[OPP[dir]] }, link));
   };
 
   var openOverlay = function (link) {
@@ -365,12 +388,23 @@ const JS = String.raw`
     }
   };
 
+  var say = function (text) {
+    var d = document.createElement('div');
+    d.className = 'toast';
+    d.setAttribute('role', 'status');
+    d.textContent = text;
+    $('view').appendChild(d);
+    setTimeout(function () { d.remove(); }, 2500);
+  };
+
   var go = function (link) {
     var to = link.to;
     if (to === 'close') return closeOverlay();
     if (to === 'back') return overlays.length ? closeOverlay() : history.back();
     if (/^https?:\/\//i.test(to)) return window.open(to, '_blank', 'noopener');
+    if (/^mailto:/i.test(to)) { location.href = to; return; }
     to = to.replace(/^\.?\//, '');
+    if (!byPath[to] && !SITE.sizes[to]) return say('Link target not found: ' + to);
     if (link.overlay) return openOverlay(Object.assign({}, link, { to: to }));
     stack = stack.slice(0, (history.state && history.state.i) + 1 || 1);
     stack.push({ path: to, link: link });
@@ -389,7 +423,10 @@ const JS = String.raw`
       $('nav').hidden = true;
       $('crumb').textContent = '';
       document.title = SITE.name + ' · Preview';
+      closeOverlays(true);
+      leave();
       stage.innerHTML = '';
+      panes = [];
       screen = null;
       stack = [];
       current = -1;

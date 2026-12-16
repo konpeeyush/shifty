@@ -1475,11 +1475,13 @@ function registerIpc() {
   // Publish preview (GitHub Pages): the latest saved version as a view-only site.
   handle('preview:info', async () => {
     if (!project) return { error: 'No project open' }
-    const repo = await gitops.githubRepoOf(project.root)
+    // Another project may be opened while GitHub answers.
+    const root = project.root
+    const repo = await gitops.githubRepoOf(root)
     if (!repo) return { ok: null }
     try {
       const info = await pages.previewInfo(repo.fullName)
-      csync.setPreviewUrl(project.root, info?.url ?? null)
+      csync.setPreviewUrl(root, info?.url ?? null)
       return { ok: info }
     } catch (e) {
       return { error: errorText(e) }
@@ -1487,9 +1489,10 @@ function registerIpc() {
   })
   handle('preview:publish', () =>
     withUser(async (root, user) => {
+      const name = project?.root === root ? project.name : basename(root)
       const repo = await gitops.githubRepoOf(root)
       if (!repo) throw new Error('This project isn’t on GitHub')
-      const info = await pages.publishPreview(root, user, repo, project?.name ?? basename(root))
+      const info = await pages.publishPreview(root, user, repo, name)
       csync.setPreviewUrl(root, info.url)
       return info
     })

@@ -130,7 +130,7 @@ async function issueBody(root: string, c: Comment, t: Target) {
   const meta: PinMeta = { v: 1, file: c.file, selector: c.selector, path: c.path, snippet: c.snippet, fx: c.fx, fy: c.fy, branch, commit }
   const where = `On **${layerName(c)}** in **${await frameTitle(root, c.file)}** · \`${c.file}\`${branch ? ` · branch \`${branch}\`` : ''}`
   const site = /^(design|components)\/[^?#]+\.html?$/i.test(c.file) ? await previewUrl(root, t.fullName) : null
-  const view = site ? ` · [View in the preview](${site}#${c.file})` : ''
+  const view = site ? ` · [View in the preview](${site}#${encodeURI(c.file)})` : ''
   return `${c.body.trim()}${SEP}${where}${view}\n\n<!-- shifty-comment ${JSON.stringify(meta)} -->`
 }
 
